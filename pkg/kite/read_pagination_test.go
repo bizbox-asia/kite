@@ -147,10 +147,10 @@ func TestReadDoesNotSplitFenceOrLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	body, _, _, _, _, _, _ := splitReadChunk(t, first)
-	if strings.Count(body, "~~~")%2 != 0 {
+	if strings.Count(body, "```")%2 != 0 {
 		t.Fatalf("first chunk split a fence:\n%s", body)
 	}
-	if !strings.Contains(body, "~~~") {
+	if !strings.Contains(body, "```") {
 		t.Fatalf("first chunk did not include the fence:\n%s", body)
 	}
 	offset := 0
@@ -164,7 +164,7 @@ func TestReadDoesNotSplitFenceOrLink(t *testing.T) {
 		if strings.Contains(bdy, "[long link text]") && !strings.Contains(bdy, "](https://example.com/long)") {
 			t.Fatalf("chunk split a link:\n%s", bdy)
 		}
-		if strings.Count(bdy, "~~~")%2 != 0 {
+		if strings.Count(bdy, "```")%2 != 0 {
 			t.Fatalf("chunk split a fence:\n%s", bdy)
 		}
 		rebuilt.WriteString(bdy)

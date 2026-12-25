@@ -365,6 +365,13 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			if match(m.Type) {
 				if !s.opts.IncludeSecrets {
 					m.Text = redactTelemetryText(m.Text)
+					if len(m.Args) > 0 {
+						redacted := make([]string, len(m.Args))
+						for i, a := range m.Args {
+							redacted[i] = redactTelemetryText(a)
+						}
+						m.Args = redacted
+					}
 				}
 				out.Messages = append(out.Messages, m)
 			}

@@ -12,7 +12,8 @@ import (
 
 func TestMCPCrashAutoRecovery(t *testing.T) {
 	srv := New(Options{
-		OutputDir: t.TempDir(),
+		OutputDir:       t.TempDir(),
+		AllowPrivateNet: true,
 		BrowserOptions: []kite.Option{
 			kite.WithHeadless(true),
 			kite.WithNoSandbox(true),

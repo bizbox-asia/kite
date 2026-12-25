@@ -243,8 +243,14 @@ func TestToolNames(t *testing.T) {
 		"handle_dialog": true, "upload_file": true, "get_html": true,
 		"clear_cookies": true, "fill_form": true, "resize": true,
 		"emulate": true, "close_browser": true,
-		"act":            true,
-		"profile_create": true, "profile_show": true, "profile_export": true, "profile_list": true,
+		"act":                 true,
+		"type":                true,
+		"extract":             true,
+		"export_har":          true,
+		"performance_metrics": true,
+		"downloads":           true,
+		"fingerprint_report":  true,
+		"profile_create":      true, "profile_show": true, "profile_export": true, "profile_list": true,
 	}
 
 	defs := toolDefs()

@@ -1,6 +1,6 @@
 # Kite MCP Tools
 
-Total: 63 tools.
+Total: 67 tools.
 
 ### `navigate`
 
@@ -45,6 +45,10 @@ Input schema:
       ],
       "type": "string"
     },
+    "compact": {
+      "description": "Emit a denser line format without YAML list/bracket framing",
+      "type": "boolean"
+    },
     "depth": {
       "description": "Max tree depth (default 14)",
       "type": "number"
@@ -59,6 +63,10 @@ Input schema:
     },
     "max_inline": {
       "description": "Auto-save to snapshots/ when the snapshot exceeds this many bytes: range [1024, 4194304], default 65536",
+      "type": "number"
+    },
+    "max_nodes": {
+      "description": "Max refs/nodes to capture (default 400, max 2000)",
       "type": "number"
     },
     "mode": {
@@ -164,6 +172,14 @@ Input schema:
         "type": "string"
       },
       "type": "array"
+    },
+    "offset_x": {
+      "description": "Horizontal offset in pixels from element center",
+      "type": "number"
+    },
+    "offset_y": {
+      "description": "Vertical offset in pixels from element center",
+      "type": "number"
     },
     "ref": {
       "description": "Ref from snapshot, e.g. e12",
@@ -305,7 +321,7 @@ Input schema:
 ### `expect`
 
 - Title: Expect page state
-- Description: Assert page state: selector exists (optionally with an exact count), text is present, or a ref's value equals a string.
+- Description: Assert page state: selector exists (optionally with an exact count including 0), text is present, or a ref's value/state matches.
 - Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -313,9 +329,17 @@ Input schema:
 ```json
 {
   "properties": {
+    "checked": {
+      "description": "Assert ref/selector checked state",
+      "type": "boolean"
+    },
     "count": {
-      "description": "Exact number of selector matches",
+      "description": "Exact number of selector matches (supports 0)",
       "type": "number"
+    },
+    "enabled": {
+      "description": "Assert ref/selector enabled state",
+      "type": "boolean"
     },
     "ref": {
       "description": "Ref that must exist",
@@ -329,9 +353,17 @@ Input schema:
       "description": "Substring that must appear in body innerText",
       "type": "string"
     },
+    "timeout_ms": {
+      "description": "Poll/retry timeout in ms (default 2000)",
+      "type": "number"
+    },
     "value": {
       "description": "Expected value of ref (requires ref)",
       "type": "string"
+    },
+    "visible": {
+      "description": "Assert ref/selector visibility",
+      "type": "boolean"
     }
   },
   "type": "object"
@@ -500,6 +532,10 @@ Input schema:
       "description": "Frame ref for wait (main, f1, ...)",
       "type": "string"
     },
+    "idle_ms": {
+      "description": "Quiet window in ms for network_idle (default 300)",
+      "type": "number"
+    },
     "js": {
       "description": "JavaScript expression that must become truthy",
       "type": "string"
@@ -507,6 +543,18 @@ Input schema:
     "network_idle": {
       "description": "Wait until the network is idle",
       "type": "boolean"
+    },
+    "network_method": {
+      "description": "Filter network_url wait by HTTP method",
+      "type": "string"
+    },
+    "network_status": {
+      "description": "Filter network_url wait by HTTP status code",
+      "type": "number"
+    },
+    "network_url": {
+      "description": "Wait for a captured network request whose URL contains this substring",
+      "type": "string"
     },
     "selector": {
       "description": "CSS selector to wait for",
@@ -593,14 +641,27 @@ Input schema:
 ### `get_cookies`
 
 - Title: Get cookies
-- Description: List cookies visible to the current page.
+- Description: List cookies visible to the current page, optionally filtered by domain, url, or name.
 - Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "domain": {
+      "description": "Filter cookies matching this domain",
+      "type": "string"
+    },
+    "name": {
+      "description": "Filter cookies with this exact name",
+      "type": "string"
+    },
+    "url": {
+      "description": "Filter cookies matching this URL",
+      "type": "string"
+    }
+  },
   "type": "object"
 }
 ```
@@ -1493,7 +1554,7 @@ Input schema:
 ### `scroll`
 
 - Title: Scroll page or element
-- Description: Scroll a ref into view, or scroll the page by x/y pixels.
+- Description: Scroll a ref into view, scroll a container ref by x/y, dispatch a mouse wheel event, or scroll the page by x/y pixels.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -1502,8 +1563,12 @@ Input schema:
 {
   "properties": {
     "ref": {
-      "description": "Ref to scroll into view",
+      "description": "Ref to scroll into view (or container ref when x/y are also given)",
       "type": "string"
+    },
+    "wheel": {
+      "description": "Dispatch a native mouseWheel event instead of scrollBy",
+      "type": "boolean"
     },
     "x": {
       "description": "Horizontal pixels",
@@ -1577,7 +1642,7 @@ Input schema:
 ### `upload_file`
 
 - Title: Upload files
-- Description: Set files on an <input type=file> identified by ref. Files must be inside an upload root.
+- Description: Set files on an <input type=file> (by ref or CSS selector, including hidden inputs) or via a button/element that opens a file chooser (trigger_ref). Files must be inside an upload root.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -1595,10 +1660,17 @@ Input schema:
     "ref": {
       "description": "Ref of the file input",
       "type": "string"
+    },
+    "selector": {
+      "description": "CSS selector of an \u003cinput type=file\u003e (works even when display:none)",
+      "type": "string"
+    },
+    "trigger_ref": {
+      "description": "Ref of a button/element to click that opens the native file chooser",
+      "type": "string"
     }
   },
   "required": [
-    "ref",
     "paths"
   ],
   "type": "object"
@@ -1628,14 +1700,27 @@ Input schema:
 ### `clear_cookies`
 
 - Title: Clear cookies
-- Description: Clear all browser cookies.
+- Description: Clear all browser cookies, or only those matching optional domain, url, or name filters.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "domain": {
+      "description": "Only clear cookies matching this domain",
+      "type": "string"
+    },
+    "name": {
+      "description": "Only clear cookies with this exact name",
+      "type": "string"
+    },
+    "url": {
+      "description": "Only clear cookies matching this URL",
+      "type": "string"
+    }
+  },
   "type": "object"
 }
 ```
@@ -1804,7 +1889,10 @@ Input schema:
         "click",
         "fill",
         "press",
-        "select"
+        "select",
+        "check",
+        "uncheck",
+        "toggle"
       ],
       "type": "string"
     },
@@ -1970,6 +2058,101 @@ Input schema:
   "required": [
     "root"
   ],
+  "type": "object"
+}
+```
+
+### `export_har`
+
+- Title: Export HAR
+- Description: Export captured network traffic as a HAR 1.2 JSON file (raw headers for local debugging).
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "all_tabs": {
+      "description": "Include network entries from all tabs instead of only the current page",
+      "type": "boolean"
+    },
+    "path": {
+      "description": "Output path inside --output-dir (default har/trace-\u003ctimestamp\u003e.har)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `performance_metrics`
+
+- Title: Get performance metrics
+- Description: Collect Chromium Performance.getMetrics values for the current page.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `downloads`
+
+- Title: Manage downloads
+- Description: Opt in to and manage browser downloads (disabled by default): enable, list, wait, or get.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "action": {
+      "description": "Download action",
+      "enum": [
+        "enable",
+        "list",
+        "wait",
+        "get"
+      ],
+      "type": "string"
+    },
+    "dir": {
+      "description": "Download directory inside --output-dir for action=enable (default downloads)",
+      "type": "string"
+    },
+    "guid": {
+      "description": "Download GUID for action=get",
+      "type": "string"
+    },
+    "timeout_ms": {
+      "description": "Timeout for action=wait (default 30000)",
+      "type": "number"
+    }
+  },
+  "required": [
+    "action"
+  ],
+  "type": "object"
+}
+```
+
+### `fingerprint_report`
+
+- Title: Get fingerprint report
+- Description: Run stealth self-checks (navigator.webdriver, Runtime leak, UA/platform coherence) and return fingerprint + audit telemetry.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
   "type": "object"
 }
 ```

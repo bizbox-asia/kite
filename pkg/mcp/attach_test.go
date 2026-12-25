@@ -21,7 +21,8 @@ func newAttachHarness(t *testing.T, wsURL string) (*harness, string) {
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	s := New(Options{
-		CDPEndpoint: wsURL,
+		CDPEndpoint:     wsURL,
+		AllowPrivateNet: true,
 		BrowserOptions: []kite.Option{
 			kite.WithHeadless(true),
 			kite.WithNoSandbox(true),

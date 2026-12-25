@@ -345,7 +345,7 @@ In attach mode, Kite never adopts or closes pre-existing user tabs; `close_brows
 
 ## MCP Tools Overview
 
-Kite exposes **61 tools** with full JSON schemas and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). See [`docs/TOOLS.md`](docs/TOOLS.md) for the complete reference.
+Kite exposes **67 tools** with full JSON schemas and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). See [`docs/TOOLS.md`](docs/TOOLS.md) for the complete reference.
 
 | Category | Tools |
 | :--- | :--- |
@@ -402,6 +402,10 @@ Kite exposes **61 tools** with full JSON schemas and MCP annotations (`readOnlyH
 | `--overwrite` | `false` | Allow overwriting existing output files. |
 | `--upload-root` | `<cwd>/uploads` | Allowed root(s) for `upload_file` and `drop` (repeatable or comma-separated). |
 | `--include-secrets` | `false` | Expose plaintext password values in `snapshot`/`get_attribute` (unsafe; off by default). |
+| `--allow-private-net` | `false` | Allow navigation to loopback, private, and link-local addresses (off by default to prevent SSRF). |
+| `--allow-unsafe-args` | `false` | Allow Chromium flags in `--extra-args` that bypass Kite security/confinement controls. |
+| `--download-dir` | `""` | Opt in to browser downloads inside `--output-dir` (disabled by default). |
+| `--call-timeout` | `0` | Default per-call timeout for MCP `tools/call` (`0` = 30s default; negative disables). |
 | `--navigate-settle` | `true` | Wait for DOM quiet (`100 ms` idle / `300 ms` mutating) after `readyState=complete`. |
 
 </details>
