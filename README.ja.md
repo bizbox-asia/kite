@@ -58,6 +58,12 @@
 
 *測定条件：両エンジンとも単一タブを再利用（`navigate`/`goto` + `read`）して同一の 15 URL を巡回（実インターネット上の 1 パス測定）。*
 
+<div align="center">
+
+<img src="docs/assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
+
+</div>
+
 ### マイクロベンチマーク & Obstacle Course
 
 測定環境：Windows 10（2× Intel Xeon E5-2697 v2, 24 コア / 48 スレッド）、Go 1.27.5、ヘッドレス Chrome 159.0.8154.113、ローカル `httptest` フィクスチャ（低いほど高速）。詳細は [`docs/BENCHMARK.md`](docs/BENCHMARK.md)（[Tiếng Việt](docs/BENCHMARK.vi.md)）を参照。

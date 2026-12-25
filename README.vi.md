@@ -58,6 +58,12 @@ Một binary Go tĩnh duy nhất nói chuyện **WebSocket hoặc Pipe CDP** tr�
 
 *Ghi chú phương pháp: Cả hai engine cùng tái dùng 1 tab (`navigate`/`goto` + `read`) trên cùng 15 URL; số đo 1 lượt trên mạng Internet thật.*
 
+<div align="center">
+
+<img src="docs/assets/kite-vs-browseros-full.jpg" alt="Bảng so sánh Benchmark đầy đủ Kite (Go) vs BrowserOS neo (Rust)" width="760" />
+
+</div>
+
 ### Microbenchmark & Obstacle Course
 
 Đo trên Windows 10 (2× Intel Xeon E5-2697 v2, 24 core / 48 logical), Go 1.27.5, Chrome 159.0.8154.113 headless, fixture local qua `httptest`. Thấp hơn là tốt hơn. Chi tiết đầy đủ và lệnh tái lập xem tại [`docs/BENCHMARK.vi.md`](docs/BENCHMARK.vi.md).

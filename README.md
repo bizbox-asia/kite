@@ -58,6 +58,12 @@ Go vs Rust on the real web, **apples-to-apples on a single reused tab**: across 
 
 *Methodology note: Both engines reused 1 single tab (`navigate`/`goto` + `read`) across the exact same 15 URLs; single-pass snapshot on live internet.*
 
+<div align="center">
+
+<img src="docs/assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark Table" width="760" />
+
+</div>
+
 ### Microbenchmarks & Obstacle Course
 
 Measured on Windows 10 (2× Intel Xeon E5-2697 v2, 24 cores / 48 logical), Go 1.27.5, headless Chrome 159.0.8154.113, local `httptest` fixtures. Lower is better. Full methodology, hardware details, and reproduction commands are in [`docs/BENCHMARK.md`](docs/BENCHMARK.md).

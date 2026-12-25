@@ -58,6 +58,12 @@ Satu binary Go statis yang berbicara **WebSocket atau Pipe CDP** langsung ke Chr
 
 *Catatan metodologi: Kedua engine menggunakan ulang 1 tab tunggal (`navigate`/`goto` + `read`) pada 15 URL yang persis sama; pengukuran satu kali di internet nyata.*
 
+<div align="center">
+
+<img src="docs/assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
+
+</div>
+
 ### Mikrobenchmark & Obstacle Course
 
 Diukur di Windows 10 (2× Intel Xeon E5-2697 v2, 24 core / 48 logical), Go 1.27.5, Chrome headless 159.0.8154.113, fixture lokal `httptest` (lebih rendah lebih baik). Detail lengkap dan perintah reproduksi ada di [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)).

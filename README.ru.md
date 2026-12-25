@@ -58,6 +58,12 @@
 
 *Примечание: оба движка переиспользовали 1 вкладку (`navigate`/`goto` + `read`) на одних и тех же 15 URL; однократный прогон в реальной сети.*
 
+<div align="center">
+
+<img src="docs/assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
+
+</div>
+
 ### Микробенчмарки и Obstacle Course
 
 Замеры на Windows 10 (2× Intel Xeon E5-2697 v2, 24 ядра / 48 потоков), Go 1.27.5, headless Chrome 159.0.8154.113, локальные фикстуры `httptest` (меньше — лучше). Подробности в [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)).

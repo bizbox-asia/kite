@@ -58,6 +58,12 @@ Ein einziges statisches Go-Binary, das über **WebSocket oder Pipe CDP** direkt 
 
 *Methodik: Beide Engines nutzten 1 einzigen Tab wieder (`navigate`/`goto` + `read`) über dieselben 15 URLs; Einzelmessung im Live-Internet.*
 
+<div align="center">
+
+<img src="docs/assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
+
+</div>
+
 ### Mikrobenchmarks & Obstacle Course
 
 Gemessen unter Windows 10 (2× Intel Xeon E5-2697 v2, 24 Kerne / 48 Threads), Go 1.27.5, Headless Chrome 159.0.8154.113, lokale `httptest`-Fixtures (kleiner = besser). Details in [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)).
