@@ -67,6 +67,12 @@ func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
 		return nil, err
 	}
 	s.browser = b
+	if s.opts.DownloadDir != "" {
+		dir, err := s.pathPolicy().EnsureDir(s.opts.DownloadDir)
+		if err == nil {
+			_ = b.SetDownloadDir(ctx, dir)
+		}
+	}
 	return b, nil
 }
 

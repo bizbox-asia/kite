@@ -1,11 +1,16 @@
 package kite
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func setupUploadFixtures(t *testing.T) (base, rootA, rootB, outside string) {
@@ -157,5 +162,85 @@ func TestResolveUploadFilesDefaultRoot(t *testing.T) {
 	}
 	if _, err := ResolveUploadFiles(nil, []string{"not-uploads.txt"}); err == nil {
 		t.Fatal("relative path missing from first root should be rejected")
+	}
+}
+
+func TestDownloadTrackingLifecycle(t *testing.T) {
+	b := &Browser{
+		downloads:   map[string]*DownloadEntry{},
+		downloadDir: filepath.Join(t.TempDir(), "dl"),
+	}
+	b.recordDownloadBegin("s1", json.RawMessage(`{"guid":"g1","url":"https://example.com/a.zip","suggestedFilename":"a.zip"}`))
+	list := b.Downloads()
+	if len(list) != 1 || list[0].GUID != "g1" || list[0].State != "inProgress" {
+		t.Fatalf("Downloads after begin = %+v", list)
+	}
+	b.recordDownloadProgress(json.RawMessage(`{"guid":"g1","state":"completed","receivedBytes":128,"totalBytes":128}`))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	got, err := b.WaitDownload(ctx, time.Second)
+	if err != nil {
+		t.Fatalf("WaitDownload failed: %v", err)
+	}
+	if got.State != "completed" || got.Path != filepath.Join(b.downloadDir, "a.zip") || got.ReceivedBytes != 128 {
+		t.Fatalf("WaitDownload = %+v", got)
+	}
+}
+
+func TestHiddenFileInputAndChooser(t *testing.T) {
+	root := t.TempDir()
+	okFile := filepath.Join(root, "ok.txt")
+	if err := os.WriteFile(okFile, []byte("hello"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, `<!doctype html>
+			<input id="hid" type="file" style="display:none">
+			<button id="btn" onclick="document.getElementById('hid').click()">Choose</button>`)
+	}))
+	defer srv.Close()
+
+	b, _ := newTestBrowser(t)
+	b.SetUploadRoots(root)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	p, err := b.Page(ctx, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.SetFilesBySelector(ctx, "#hid", []string{okFile}); err != nil {
+		t.Fatalf("SetFilesBySelector failed: %v", err)
+	}
+	v, err := p.Eval(ctx, `document.getElementById('hid').files[0].name`)
+	if err != nil || v.String() != "ok.txt" {
+		t.Fatalf("hidden input file = %q err=%v", v.String(), err)
+	}
+
+	// Reset and test file chooser interception via button click.
+	if _, err := p.Eval(ctx, `document.getElementById('hid').value = ''`); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var btnRef string
+	for _, n := range snap.Nodes {
+		if n.Role == "button" && n.Name == "Choose" {
+			btnRef = n.Ref
+			break
+		}
+	}
+	if btnRef == "" {
+		t.Fatalf("Choose button not found in snapshot: %+v", snap.Nodes)
+	}
+	if err := p.SetFilesViaChooser(ctx, btnRef, []string{okFile}); err != nil {
+		t.Fatalf("SetFilesViaChooser failed: %v", err)
+	}
+	v, err = p.Eval(ctx, `document.getElementById('hid').files[0].name`)
+	if err != nil || v.String() != "ok.txt" {
+		t.Fatalf("chooser input file = %q err=%v", v.String(), err)
 	}
 }

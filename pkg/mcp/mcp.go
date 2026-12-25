@@ -26,6 +26,9 @@ type Options struct {
 	BrowserOptions []kite.Option
 	// OutputDir confines all file outputs (default <cwd>/tmp).
 	OutputDir string
+	// DownloadDir opts in to browser downloads inside OutputDir. Empty disables
+	// downloads by default.
+	DownloadDir string
 	// AllowAbsolutePaths allows absolute paths inside OutputDir.
 	AllowAbsolutePaths bool
 	// Overwrite allows overwriting existing output files.

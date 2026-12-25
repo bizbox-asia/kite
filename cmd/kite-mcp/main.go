@@ -33,6 +33,7 @@ func main() {
 	extraArgs := flag.String("extra-args", "", "comma-separated extra browser flags, e.g. --fingerprint=1234,--fingerprint-platform=windows")
 	allowUnsafeArgs := flag.Bool("allow-unsafe-args", false, "allow Chromium flags in --extra-args that bypass Kite security/confinement controls")
 	outputDir := flag.String("output-dir", "", "confine file outputs to this directory (default: <cwd>/tmp)")
+	downloadDir := flag.String("download-dir", "", "opt in to browser downloads inside --output-dir (default: downloads disabled)")
 	allowAbsolute := flag.Bool("allow-absolute-paths", false, "allow absolute output paths inside --output-dir")
 	overwrite := flag.Bool("overwrite", false, "allow overwriting existing output files")
 	var uploadRoots []string
@@ -98,6 +99,7 @@ func main() {
 		CDPEndpoint:        *cdp,
 		BrowserOptions:     opts,
 		OutputDir:          *outputDir,
+		DownloadDir:        *downloadDir,
 		AllowAbsolutePaths: *allowAbsolute,
 		Overwrite:          *overwrite,
 		UploadRoots:        uploadRoots,

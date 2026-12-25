@@ -68,6 +68,7 @@ var toolTitles = map[string]string{
 	"profile_list":          "List profiles",
 	"export_har":            "Export HAR",
 	"performance_metrics":   "Get performance metrics",
+	"downloads":             "Manage downloads",
 }
 
 var readOnlyTools = map[string]bool{
@@ -93,7 +94,7 @@ var idempotentTools = map[string]bool{
 }
 
 var localWorldTools = map[string]bool{
-	"trace_analyze": true, "trace_export": true, "export_har": true, "performance_metrics": true, "route": true, "unroute": true,
+	"trace_analyze": true, "trace_export": true, "export_har": true, "performance_metrics": true, "downloads": true, "route": true, "unroute": true,
 	"list_routes": true, "resize": true, "emulate": true,
 	"profile_create": true, "profile_show": true, "profile_export": true, "profile_list": true,
 }

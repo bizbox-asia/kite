@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 var refPattern = regexp.MustCompile(`^e\d+$`)
@@ -166,4 +167,84 @@ func (p *Page) SetFiles(ctx context.Context, ref string, paths []string) error {
 		"objectId": res.Result.ObjectID,
 		"files":    paths,
 	}, nil)
+}
+
+// SetFilesBySelector sets the files on an <input type=file> matched by CSS
+// selector, even when the element is hidden (display:none).
+func (p *Page) SetFilesBySelector(ctx context.Context, selector string, paths []string) error {
+	if strings.TrimSpace(selector) == "" {
+		return fmt.Errorf("upload: selector is required")
+	}
+	resolved, err := ResolveUploadFiles(p.b.uploadRoots, paths)
+	if err != nil {
+		return err
+	}
+	var res struct {
+		Result struct {
+			ObjectID string `json:"objectId"`
+		} `json:"result"`
+		ExceptionDetails *struct {
+			Text string `json:"text"`
+		} `json:"exceptionDetails"`
+	}
+	params := map[string]any{
+		"expression":    fmt.Sprintf(`document.querySelector(%q)`, selector),
+		"returnByValue": false,
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", params, &res); err != nil {
+		return err
+	}
+	if res.ExceptionDetails != nil || res.Result.ObjectID == "" {
+		return fmt.Errorf("upload: selector %q not found", selector)
+	}
+	return p.b.conn.Call(ctx, p.SessionID, "DOM.setFileInputFiles", map[string]any{
+		"objectId": res.Result.ObjectID,
+		"files":    resolved,
+	}, nil)
+}
+
+// SetFilesViaChooser intercepts the native file chooser dialog, clicks
+// triggerRef, and supplies paths to the opened chooser.
+func (p *Page) SetFilesViaChooser(ctx context.Context, triggerRef string, paths []string) error {
+	if !refPattern.MatchString(triggerRef) {
+		return ErrUnknownRef
+	}
+	resolved, err := ResolveUploadFiles(p.b.uploadRoots, paths)
+	if err != nil {
+		return err
+	}
+	// Drain any stale file chooser events before enabling interception.
+	for {
+		select {
+		case <-p.b.fileChoosers:
+		default:
+			goto drained
+		}
+	}
+drained:
+	if err := p.b.conn.Call(ctx, p.SessionID, "Page.setInterceptFileChooserDialog", map[string]any{
+		"enabled": true,
+	}, nil); err != nil {
+		return err
+	}
+	defer func() {
+		offCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = p.b.conn.Call(offCtx, p.SessionID, "Page.setInterceptFileChooserDialog", map[string]any{
+			"enabled": false,
+		}, nil)
+	}()
+
+	if err := p.Click(ctx, triggerRef); err != nil {
+		return err
+	}
+	select {
+	case fc := <-p.b.fileChoosers:
+		return p.b.conn.Call(ctx, p.SessionID, "DOM.setFileInputFiles", map[string]any{
+			"backendNodeId": fc.BackendNodeID,
+			"files":         resolved,
+		}, nil)
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }

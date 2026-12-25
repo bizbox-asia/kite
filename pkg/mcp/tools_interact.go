@@ -267,9 +267,11 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		return toolText(fmt.Sprintf("Dialog policy accept=%v", accept)), true, nil
 
 	case "upload_file":
-		ref, err := argString(args, "ref")
-		if err != nil {
-			return toolError(err), true, nil
+		ref, _ := args["ref"].(string)
+		selector, _ := args["selector"].(string)
+		triggerRef, _ := args["trigger_ref"].(string)
+		if ref == "" && selector == "" && triggerRef == "" {
+			return toolError(errors.New("upload_file requires ref, selector, or trigger_ref")), true, nil
 		}
 		paths, err := decodeArg[[]string](args, "paths")
 		if err != nil {
@@ -286,7 +288,15 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		if err := p.SetFiles(ctx, ref, resolved); err != nil {
+		switch {
+		case triggerRef != "":
+			err = p.SetFilesViaChooser(ctx, triggerRef, resolved)
+		case selector != "":
+			err = p.SetFilesBySelector(ctx, selector, resolved)
+		default:
+			err = p.SetFiles(ctx, ref, resolved)
+		}
+		if err != nil {
 			return toolError(err), true, nil
 		}
 		return toolText("Files set"), true, nil

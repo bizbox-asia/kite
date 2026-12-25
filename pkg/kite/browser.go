@@ -54,6 +54,13 @@ type Browser struct {
 	traceMu     sync.Mutex
 	traceChunks []json.RawMessage
 	traceDone   chan struct{}
+
+	downloadsMu   sync.Mutex
+	downloads     map[string]*DownloadEntry
+	downloadOrder []string
+	downloadDir   string
+
+	fileChoosers chan fileChooserEvent
 }
 
 // DialogPolicy controls how JavaScript dialogs are answered.
@@ -145,6 +152,7 @@ func newBrowser(conn *cdp.Conn) *Browser {
 		ownedTargets:   map[string]bool{},
 		events:         make(chan cdp.Event, 256),
 		priorityEvents: make(chan cdp.Event, 256),
+		fileChoosers:   make(chan fileChooserEvent, 16),
 		stopEvents:     make(chan struct{}),
 		log:            NewEventLog(),
 		navigateSettle: true,
@@ -558,6 +566,19 @@ func (b *Browser) eventLoop() {
 			}
 			if json.Unmarshal(e.Params, &d) == nil && d.SessionID != "" {
 				b.log.ClearSessionInflight(d.SessionID)
+			}
+		case "Browser.downloadWillBegin":
+			b.recordDownloadBegin(e.SessionID, e.Params)
+		case "Browser.downloadProgress":
+			b.recordDownloadProgress(e.Params)
+		case "Page.fileChooserOpened":
+			var fc fileChooserEvent
+			if json.Unmarshal(e.Params, &fc) == nil {
+				fc.SessionID = e.SessionID
+				select {
+				case b.fileChoosers <- fc:
+				default:
+				}
 			}
 		}
 	}

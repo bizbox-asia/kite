@@ -288,6 +288,55 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 		}
 		return jsonText(metrics), true, nil
 
+	case "downloads":
+		action, err := argString(args, "action")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		b, err := s.ensureBrowser(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		switch action {
+		case "enable":
+			dirArg, _ := args["dir"].(string)
+			if dirArg == "" {
+				dirArg = "downloads"
+			}
+			dir, err := s.pathPolicy().EnsureDir(dirArg)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			if err := b.SetDownloadDir(ctx, dir); err != nil {
+				return toolError(err), true, nil
+			}
+			return toolText("Downloads enabled in " + dir), true, nil
+		case "list":
+			return jsonText(b.Downloads()), true, nil
+		case "wait":
+			timeout := 30 * time.Second
+			if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
+				timeout = time.Duration(ms) * time.Millisecond
+			}
+			d, err := b.WaitDownload(ctx, timeout)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			return jsonText(d), true, nil
+		case "get":
+			guid, err := argString(args, "guid")
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			d, ok := b.DownloadByGUID(guid)
+			if !ok {
+				return toolError(fmt.Errorf("download %q not found", guid)), true, nil
+			}
+			return jsonText(d), true, nil
+		default:
+			return toolError(fmt.Errorf("unknown downloads action %q", action)), true, nil
+		}
+
 	case "lighthouse_audit":
 		url, _ := args["url"].(string)
 		if url == "" {

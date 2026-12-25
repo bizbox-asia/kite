@@ -448,11 +448,13 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "upload_file",
-			Description: "Set files on an <input type=file> identified by ref. Files must be inside an upload root.",
+			Description: "Set files on an <input type=file> (by ref or CSS selector, including hidden inputs) or via a button/element that opens a file chooser (trigger_ref). Files must be inside an upload root.",
 			InputSchema: objectSchema(map[string]any{
-				"ref":   stringProp("Ref of the file input"),
-				"paths": stringsArrayProp("File paths inside an upload root (default <cwd>/uploads)"),
-			}, "ref", "paths"),
+				"ref":         stringProp("Ref of the file input"),
+				"selector":    stringProp("CSS selector of an <input type=file> (works even when display:none)"),
+				"trigger_ref": stringProp("Ref of a button/element to click that opens the native file chooser"),
+				"paths":       stringsArrayProp("File paths inside an upload root (default <cwd>/uploads)"),
+			}, "paths"),
 		},
 		{
 			Name:        "get_html",
@@ -582,6 +584,16 @@ func toolDefs() []Tool {
 			Name:        "performance_metrics",
 			Description: "Collect Chromium Performance.getMetrics values for the current page.",
 			InputSchema: objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "downloads",
+			Description: "Opt in to and manage browser downloads (disabled by default): enable, list, wait, or get.",
+			InputSchema: objectSchema(map[string]any{
+				"action":     enumProp("Download action", "enable", "list", "wait", "get"),
+				"dir":        stringProp("Download directory inside --output-dir for action=enable (default downloads)"),
+				"guid":       stringProp("Download GUID for action=get"),
+				"timeout_ms": numberProp("Timeout for action=wait (default 30000)"),
+			}, "action"),
 		},
 	}
 	annotateTools(defs)
