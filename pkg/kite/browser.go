@@ -580,6 +580,12 @@ func (b *Browser) eventLoop() {
 				default:
 				}
 			}
+		case "Network.webSocketCreated":
+			b.log.RecordWSCreated(e.SessionID, b.targetForSession(e.SessionID), e.Params)
+		case "Network.webSocketFrameSent":
+			b.log.RecordWSFrame(e.SessionID, b.targetForSession(e.SessionID), "sent", e.Params)
+		case "Network.webSocketFrameReceived":
+			b.log.RecordWSFrame(e.SessionID, b.targetForSession(e.SessionID), "received", e.Params)
 		}
 	}
 }
@@ -649,6 +655,18 @@ func (b *Browser) Status() BrowserStatus {
 
 // Network returns the captured network requests in chronological order.
 func (b *Browser) Network() []NetworkEntry { return b.log.Network() }
+
+// NetworkSince returns network entries with Seq > seq.
+func (b *Browser) NetworkSince(seq int64) []NetworkEntry { return b.log.NetworkSince(seq) }
+
+// ConsoleSince returns console entries with Seq > seq.
+func (b *Browser) ConsoleSince(seq int64) []ConsoleEntry { return b.log.ConsoleSince(seq) }
+
+// WebSockets returns captured WebSocket frames.
+func (b *Browser) WebSockets() []WebSocketFrame { return b.log.WebSockets() }
+
+// ResetEvents clears captured console, error, network, and WebSocket logs.
+func (b *Browser) ResetEvents() { b.log.Reset() }
 
 // NetworkRequest returns one captured request by id.
 func (b *Browser) NetworkRequest(id string) (NetworkEntry, bool) { return b.log.NetworkByID(id) }

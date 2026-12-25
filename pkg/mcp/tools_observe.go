@@ -411,11 +411,44 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		entries := b.Network()
+		typ := stringOr(args, "type", "http")
+		var sinceSeq int64
+		if n, ok := numberArg(args, "since_seq"); ok && n > 0 {
+			sinceSeq = int64(n)
+		}
+		if typ == "websocket" {
+			ws := b.WebSockets()
+			if sinceSeq > 0 {
+				filtered := ws[:0]
+				for _, f := range ws {
+					if f.Seq > sinceSeq {
+						filtered = append(filtered, f)
+					}
+				}
+				ws = filtered
+			}
+			jb, mErr := json.Marshal(ws)
+			if mErr != nil {
+				return toolError(mErr), true, nil
+			}
+			return s.deliverTextOutput(args, fmt.Sprintf("network/ws-%d.json", time.Now().UnixNano()), string(jb)), true, nil
+		}
+		entries := b.NetworkSince(sinceSeq)
 		if !s.opts.IncludeSecrets {
 			for i := range entries {
 				entries[i] = redactNetworkEntry(entries[i])
 			}
+		}
+		if typ == "all" {
+			payload := map[string]any{
+				"http":      entries,
+				"websocket": b.WebSockets(),
+			}
+			jb, mErr := json.Marshal(payload)
+			if mErr != nil {
+				return toolError(mErr), true, nil
+			}
+			return s.deliverTextOutput(args, fmt.Sprintf("network/all-%d.json", time.Now().UnixNano()), string(jb)), true, nil
 		}
 		jb, mErr := json.Marshal(entries)
 		if mErr != nil {

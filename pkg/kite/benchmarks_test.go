@@ -281,7 +281,7 @@ func BenchmarkRouteMatch(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, ok := engine.matchRoute(url); !ok {
+		if _, ok := engine.matchRoute(url, "", ""); !ok {
 			b.Fatal("no match")
 		}
 	}

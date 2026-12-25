@@ -22,16 +22,22 @@ type RouteResponse struct {
 	Action string
 	// DelayMs delays the action without blocking other requests.
 	DelayMs int
+	// Method optionally restricts matching to a single HTTP method (e.g. POST).
+	Method string
+	// ResourceType optionally restricts matching to a CDP ResourceType (e.g. Image).
+	ResourceType string
 }
 
 // RouteInfo describes one registered route.
 type RouteInfo struct {
-	Pattern     string `json:"pattern"`
-	Action      string `json:"action,omitempty"`
-	Status      int    `json:"status,omitempty"`
-	ContentType string `json:"contentType,omitempty"`
-	DelayMs     int    `json:"delayMs,omitempty"`
-	BodyLen     int    `json:"bodyLen,omitempty"`
+	Pattern      string `json:"pattern"`
+	Action       string `json:"action,omitempty"`
+	Status       int    `json:"status,omitempty"`
+	ContentType  string `json:"contentType,omitempty"`
+	DelayMs      int    `json:"delayMs,omitempty"`
+	BodyLen      int    `json:"bodyLen,omitempty"`
+	Method       string `json:"method,omitempty"`
+	ResourceType string `json:"resourceType,omitempty"`
 }
 
 type routeRule struct {
@@ -70,7 +76,8 @@ func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse)
 	b.routeMu.Lock()
 	replaced := false
 	for i := range b.routes {
-		if b.routes[i].pattern == pattern {
+		r := &b.routes[i]
+		if r.pattern == pattern && strings.EqualFold(r.resp.Method, resp.Method) && strings.EqualFold(r.resp.ResourceType, resp.ResourceType) {
 			b.routes[i] = routeRule{pattern: pattern, re: re, resp: resp}
 			replaced = true
 			break
@@ -218,28 +225,60 @@ func matchGlob(pattern, s string) bool {
 	return pi == len(pattern)
 }
 
-func (b *Browser) matchRoute(url string) (RouteResponse, bool) {
+func (b *Browser) matchRoute(url, method, resourceType string) (RouteResponse, bool) {
+	matches := func(r *routeRule) bool {
+		if !matchGlob(r.pattern, url) {
+			return false
+		}
+		if r.resp.Method != "" && !strings.EqualFold(r.resp.Method, method) {
+			return false
+		}
+		if r.resp.ResourceType != "" && !strings.EqualFold(r.resp.ResourceType, resourceType) {
+			return false
+		}
+		return true
+	}
 	if snap := b.routesSnap.Load(); snap != nil {
 		routes := *snap
 		for i := range routes {
-			r := &routes[i]
-			if matchGlob(r.pattern, url) {
-				return r.resp, true
+			if matches(&routes[i]) {
+				return routes[i].resp, true
 			}
 		}
 		return RouteResponse{}, false
 	}
 	b.routeMu.RLock()
 	for i := range b.routes {
-		r := &b.routes[i]
-		if matchGlob(r.pattern, url) {
-			resp := r.resp
+		if matches(&b.routes[i]) {
+			resp := b.routes[i].resp
 			b.routeMu.RUnlock()
 			return resp, true
 		}
 	}
 	b.routeMu.RUnlock()
 	return RouteResponse{}, false
+}
+
+// ResourceBlockOptions configures BlockResources.
+type ResourceBlockOptions struct {
+	Types []string
+	URLs  []string
+}
+
+// BlockResources aborts requests matching any resource type in Types or URL
+// glob in URLs.
+func (b *Browser) BlockResources(ctx context.Context, opts ResourceBlockOptions) error {
+	for _, rt := range opts.Types {
+		if err := b.Route(ctx, "*", RouteResponse{Action: "abort", ResourceType: rt}); err != nil {
+			return err
+		}
+	}
+	for _, u := range opts.URLs {
+		if err := b.Route(ctx, u, RouteResponse{Action: "abort"}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // RouteList returns the registered routes in match order.
@@ -262,19 +301,23 @@ func (b *Browser) RouteList() []RouteInfo {
 
 func (b *Browser) handleRequestPaused(sessionID string, raw json.RawMessage) {
 	var e struct {
-		RequestID string `json:"requestId"`
-		Request   struct {
-			URL string `json:"url"`
+		RequestID    string `json:"requestId"`
+		ResourceType string `json:"resourceType"`
+		Request      struct {
+			URL    string `json:"url"`
+			Method string `json:"method"`
 		} `json:"request"`
 	}
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return
 	}
-	resp, ok := b.matchRoute(e.Request.URL)
+	resp, ok := b.matchRoute(e.Request.URL, e.Request.Method, e.ResourceType)
 	if !ok {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		_ = b.conn.Call(ctx, sessionID, "Fetch.continueRequest", map[string]any{"requestId": e.RequestID}, nil)
-		cancel()
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = b.conn.Call(ctx, sessionID, "Fetch.continueRequest", map[string]any{"requestId": e.RequestID}, nil)
+			cancel()
+		}()
 		return
 	}
 	b.applyRoute(sessionID, e.RequestID, resp)

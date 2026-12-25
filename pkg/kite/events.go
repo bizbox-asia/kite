@@ -12,6 +12,7 @@ const eventCap = 200
 
 // ConsoleEntry is one captured console message.
 type ConsoleEntry struct {
+	Seq   int64  `json:"seq,omitempty"`
 	Type  string `json:"type"`
 	Level string `json:"level,omitempty"`
 	Text  string `json:"text"`
@@ -55,6 +56,7 @@ type ResourceTiming struct {
 
 // NetworkEntry is one captured network request.
 type NetworkEntry struct {
+	Seq          int64  `json:"seq,omitempty"`
 	ID           string `json:"id"`
 	Method       string `json:"method,omitempty"`
 	URL          string `json:"url,omitempty"`
@@ -94,11 +96,25 @@ type NetworkEntry struct {
 	LoaderID          string          `json:"loaderId,omitempty"`
 }
 
-// EventLog keeps the most recent console messages, page errors and network
-// requests. All live in fixed-capacity ring buffers, so inserting at capacity
-// is O(1) with bounded memory.
+// WebSocketFrame is one captured WebSocket frame.
+type WebSocketFrame struct {
+	Seq       int64   `json:"seq,omitempty"`
+	RequestID string  `json:"requestId"`
+	URL       string  `json:"url,omitempty"`
+	Direction string  `json:"direction"`
+	Opcode    int     `json:"opcode,omitempty"`
+	Payload   string  `json:"payload,omitempty"`
+	Timestamp float64 `json:"timestamp,omitempty"`
+	SessionID string  `json:"sessionId,omitempty"`
+	TargetID  string  `json:"targetId,omitempty"`
+}
+
+// EventLog keeps the most recent console messages, page errors, network
+// requests, and WebSocket frames. All live in fixed-capacity ring buffers, so
+// inserting at capacity is O(1) with bounded memory.
 type EventLog struct {
 	mu          sync.Mutex
+	seqCounter  int64
 	console     []ConsoleEntry
 	consoleHead int
 	errors      []PageError
@@ -107,6 +123,9 @@ type EventLog struct {
 	network     []NetworkEntry
 	head        int
 	byID        map[string]int
+	ws          []WebSocketFrame
+	wsHead      int
+	wsURLs      map[string]string
 	active      map[string]string // requestID -> sessionID
 	inflight    int
 }
@@ -124,6 +143,8 @@ func NewEventLog() *EventLog {
 // AddConsole appends a console entry, keeping the last eventCap.
 func (l *EventLog) AddConsole(e ConsoleEntry) {
 	l.mu.Lock()
+	l.seqCounter++
+	e.Seq = l.seqCounter
 	if len(l.console) < eventCap {
 		l.console = append(l.console, e)
 		l.mu.Unlock()
@@ -132,6 +153,21 @@ func (l *EventLog) AddConsole(e ConsoleEntry) {
 	l.console[l.consoleHead] = e
 	l.consoleHead = (l.consoleHead + 1) % eventCap
 	l.mu.Unlock()
+}
+
+// ConsoleSince returns console entries with Seq > seq.
+func (l *EventLog) ConsoleSince(seq int64) []ConsoleEntry {
+	all := l.Console()
+	if seq <= 0 {
+		return all
+	}
+	out := make([]ConsoleEntry, 0, len(all))
+	for _, e := range all {
+		if e.Seq > seq {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // Console returns a copy of the captured console entries in chronological order.
@@ -261,6 +297,8 @@ func (l *EventLog) UpsertRequest(e NetworkEntry) {
 		mergeNetworkEntry(cur, e)
 		return
 	}
+	l.seqCounter++
+	e.Seq = l.seqCounter
 	if len(l.network) < eventCap {
 		l.byID[e.ID] = len(l.network)
 		l.network = append(l.network, e)
@@ -298,6 +336,102 @@ func (l *EventLog) NetworkByID(id string) (NetworkEntry, bool) {
 		return NetworkEntry{}, false
 	}
 	return l.network[i], true
+}
+
+// NetworkSince returns network entries with Seq > seq.
+func (l *EventLog) NetworkSince(seq int64) []NetworkEntry {
+	all := l.Network()
+	if seq <= 0 {
+		return all
+	}
+	out := make([]NetworkEntry, 0, len(all))
+	for _, e := range all {
+		if e.Seq > seq {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// Reset clears captured console, error, network, and WebSocket entries.
+func (l *EventLog) Reset() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.console = l.console[:0]
+	l.consoleHead = 0
+	l.errors = l.errors[:0]
+	l.errorHead = 0
+	l.network = l.network[:0]
+	l.head = 0
+	l.byID = make(map[string]int, eventCap)
+	l.ws = l.ws[:0]
+	l.wsHead = 0
+	l.wsURLs = nil
+}
+
+// RecordWSCreated records a WebSocket URL for requestId.
+func (l *EventLog) RecordWSCreated(sessionID, targetID string, raw json.RawMessage) {
+	var e struct {
+		RequestID string `json:"requestId"`
+		URL       string `json:"url"`
+	}
+	if json.Unmarshal(raw, &e) != nil || e.RequestID == "" {
+		return
+	}
+	l.mu.Lock()
+	if l.wsURLs == nil {
+		l.wsURLs = map[string]string{}
+	}
+	l.wsURLs[e.RequestID] = e.URL
+	l.mu.Unlock()
+}
+
+// RecordWSFrame records a sent or received WebSocket frame.
+func (l *EventLog) RecordWSFrame(sessionID, targetID, direction string, raw json.RawMessage) {
+	var e struct {
+		RequestID string  `json:"requestId"`
+		Timestamp float64 `json:"timestamp"`
+		Response  struct {
+			Opcode      int    `json:"opcode"`
+			PayloadData string `json:"payloadData"`
+		} `json:"response"`
+	}
+	if json.Unmarshal(raw, &e) != nil || e.RequestID == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.seqCounter++
+	frame := WebSocketFrame{
+		Seq:       l.seqCounter,
+		RequestID: e.RequestID,
+		URL:       l.wsURLs[e.RequestID],
+		Direction: direction,
+		Opcode:    e.Response.Opcode,
+		Payload:   e.Response.PayloadData,
+		Timestamp: e.Timestamp,
+		SessionID: sessionID,
+		TargetID:  targetID,
+	}
+	if len(l.ws) < eventCap {
+		l.ws = append(l.ws, frame)
+		return
+	}
+	l.ws[l.wsHead] = frame
+	l.wsHead = (l.wsHead + 1) % eventCap
+}
+
+// WebSockets returns captured WebSocket frames in chronological order.
+func (l *EventLog) WebSockets() []WebSocketFrame {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]WebSocketFrame, 0, len(l.ws))
+	if len(l.ws) < eventCap {
+		return append(out, l.ws...)
+	}
+	out = append(out, l.ws[l.wsHead:]...)
+	out = append(out, l.ws[:l.wsHead]...)
+	return out
 }
 
 // TrackRequest counts a request as in flight until FinishRequest.

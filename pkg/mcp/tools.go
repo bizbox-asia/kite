@@ -231,8 +231,10 @@ func toolDefs() []Tool {
 				"status":       numberProp("HTTP status (default 200)"),
 				"content_type": stringProp("Content-Type header"),
 				"headers":      map[string]any{"type": "object", "description": "Extra response headers", "additionalProperties": map[string]any{"type": "string"}},
-				"action":       enumProp("Route action", "fulfill", "abort", "continue"),
-				"delay_ms":     numberProp("Delay before applying the action"),
+				"action":        enumProp("Route action", "fulfill", "abort", "continue"),
+				"method":        stringProp("Optional HTTP method filter (e.g. POST)"),
+				"resource_type": stringProp("Optional CDP ResourceType filter (e.g. Image, Script, Stylesheet, Font)"),
+				"delay_ms":      numberProp("Delay before applying the action"),
 			}, "pattern"),
 		},
 		{
@@ -337,8 +339,11 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "list_network_requests",
-			Description: "List captured network requests of this session.",
-			InputSchema: objectSchema(map[string]any{}),
+			Description: "List captured network requests (or WebSocket frames when type=websocket) of this session.",
+			InputSchema: objectSchema(map[string]any{
+				"type":      enumProp("Traffic type: http (default), websocket, or all", "http", "websocket", "all"),
+				"since_seq": numberProp("Only return entries with seq > since_seq"),
+			}),
 		},
 		{
 			Name:        "get_network_request",

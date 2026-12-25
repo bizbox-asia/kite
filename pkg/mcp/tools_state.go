@@ -245,7 +245,12 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		resp := kite.RouteResponse{Body: stringOr(args, "body", ""), ContentType: stringOr(args, "content_type", "")}
+		resp := kite.RouteResponse{
+			Body:         stringOr(args, "body", ""),
+			ContentType:  stringOr(args, "content_type", ""),
+			Method:       stringOr(args, "method", ""),
+			ResourceType: stringOr(args, "resource_type", ""),
+		}
 		if status, ok := numberArg(args, "status"); ok {
 			resp.Status = int(status)
 		}
