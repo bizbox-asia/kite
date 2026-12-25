@@ -8,7 +8,7 @@
 
 *페이지 자체 신호로 날아오릅니다 — Node.js 런타임 제로, 맹목적인 sleep 제로.*
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#mcp-도구-개요) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#요구-사항) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#요구-사항)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#mcp-도구-개요) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#요구-사항) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#요구-사항)
 
 [왜 Kite인가](#-왜-kite인가) · [벤치마크](#-벤치마크) · [핵심 기능](#-핵심-기능) · [빠른 시작](#-빠른-시작) · [Doctor](#-doctor) · [MCP 설정](#-mcp-클라이언트-설정) · [Go SDK](#-go-sdk) · [61 MCP 도구](#-mcp-도구-개요)
 
@@ -331,4 +331,4 @@ Kite는 **61개의 MCP 도구**를 제공합니다. 전체 스키마 및 어노�
 
 ## 라이선스
 
-[Apache License 2.0](LICENSE)에 따라 배포됩니다. Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+[PolyForm Noncommercial License 1.0.0](LICENSE)에 따라 배포됩니다. Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

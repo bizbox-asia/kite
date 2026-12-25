@@ -8,7 +8,7 @@
 
 *顺应页面自身信号而行 —— 零 Node.js 运行时开销，零盲目等待。*
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#mcp-工具总览) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#环境要求) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#环境要求)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#mcp-工具总览) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#环境要求) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#环境要求)
 
 [为什么选择 Kite](#-为什么选择-kite) · [性能基准](#-性能基准) · [核心能力](#-核心能力) · [快速开始](#-快速开始) · [Doctor](#-doctor) · [MCP 配置](#-mcp-客户端配置) · [Go SDK](#-go-sdk) · [61 个 MCP 工具](#-mcp-工具总览)
 
@@ -342,4 +342,4 @@ Kite 提供 **61 个 MCP 工具**，包含完整 JSON Schema 与 MCP 注解（`r
 
 ## 开源协议
 
-基于 [Apache License 2.0](LICENSE) 发布。Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+基于 [PolyForm Noncommercial License 1.0.0](LICENSE) 发布。Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

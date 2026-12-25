@@ -8,7 +8,7 @@
 
 *ページ自身のシグナルで飛ぶ —— Node.js ランタイム不要、盲目的なスリープ不要。*
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#mcp-ツール一覧) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#動作要件) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#動作要件)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#mcp-ツール一覧) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#動作要件) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#動作要件)
 
 [選ばれる理由](#-選ばれる理由) · [ベンチマーク](#-ベンチマーク) · [主な機能](#-主な機能) · [クイックスタート](#-クイックスタート) · [Doctor](#-doctor) · [MCP 設定](#-mcp-クライアント設定) · [Go SDK](#-go-sdk) · [61 MCP ツール](#-mcp-ツール一覧)
 
@@ -337,4 +337,4 @@ Kite は **61 個の MCP ツール**を公開しています。全スキーマ�
 
 ## ライセンス
 
-[Apache License 2.0](LICENSE) に基づき公開されています。Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+[PolyForm Noncommercial License 1.0.0](LICENSE) に基づき公開されています。Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

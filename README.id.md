@@ -8,7 +8,7 @@
 
 *Terbang mengikuti sinyal halaman — tanpa runtime Node.js, tanpa sleep buta.*
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#ringkasan-61-tool-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#persyaratan) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#persyaratan)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#ringkasan-61-tool-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#persyaratan) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#persyaratan)
 
 [Mengapa Kite](#-mengapa-kite) · [Benchmark](#-benchmark) · [Kemampuan Inti](#-kemampuan-inti) · [Mulai Cepat](#-mulai-cepat) · [Doctor](#-doctor) · [Setup MCP](#-konfigurasi-klien-mcp) · [Go SDK](#-go-sdk) · [61 Tool MCP](#-ringkasan-61-tool-mcp)
 
@@ -337,4 +337,4 @@ Bagian dari ekosistem open-source [Bizbox.asia](https://github.com/bizbox-asia):
 
 ## Lisensi
 
-Dirilis di bawah [Apache License 2.0](LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+Dirilis di bawah [PolyForm Noncommercial License 1.0.0](LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

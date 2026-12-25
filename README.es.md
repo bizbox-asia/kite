@@ -8,7 +8,7 @@
 
 *Vuela con las señales propias de la página — cero runtime de Node.js, cero esperas ciegas.*
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#resumen-de-61-herramientas-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requisitos) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requisitos)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#resumen-de-61-herramientas-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requisitos) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requisitos)
 
 [Por qué Kite](#-por-qué-kite) · [Benchmarks](#-benchmarks) · [Capacidades](#-capacidades-principales) · [Inicio rápido](#-inicio-rápido) · [Doctor](#-doctor) · [Configuración MCP](#-configuración-de-clientes-mcp) · [Go SDK](#-go-sdk) · [61 Herramientas MCP](#-resumen-de-61-herramientas-mcp)
 
@@ -301,4 +301,4 @@ Parte del ecosistema open-source de [Bizbox.asia](https://github.com/bizbox-asia
 
 ## Licencia
 
-Bajo [Apache License 2.0](LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+Bajo [PolyForm Noncommercial License 1.0.0](LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

@@ -8,7 +8,7 @@
 
 *Built to fly on the page's own signals — zero Node.js overhead, zero blind sleeps.*
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements)
 
 [Why Kite](#-why-kite) · [Benchmarks](#-benchmarks) · [Capabilities](#-core-capabilities) · [Quick Start](#-quick-start) · [Doctor](#doctor) · [MCP Setup](#-mcp-client-setup) · [Go SDK](#-go-sdk) · [61 MCP Tools](#-mcp-tools-overview)
 
@@ -458,4 +458,4 @@ Part of the [Bizbox.asia](https://github.com/bizbox-asia) open-source toolkit:
 
 ## License
 
-Licensed under the [Apache License 2.0](LICENSE). The full text of the [GNU Lesser General Public License v2.1](LICENSE-LGPL-2.1) is included in the repository as well. Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+Licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE) (free for non-commercial, personal, educational, and research use). For commercial licensing, contact [Bizbox.asia](https://bizbox.asia). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

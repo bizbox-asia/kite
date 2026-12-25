@@ -8,7 +8,7 @@
 
 *Bay theo tín hiệu của trang — không Node.js runtime, không chờ mù.*
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#tổng-quan-61-mcp-tool) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#yêu-cầu-hệ-thống) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#yêu-cầu-hệ-thống)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#tổng-quan-61-mcp-tool) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#yêu-cầu-hệ-thống) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#yêu-cầu-hệ-thống)
 
 [Tại sao chọn Kite](#-tại-sao-chọn-kite) · [Benchmark](#-benchmark) · [Năng lực lõi](#-năng-lực-lõi) · [Cài đặt nhanh](#-cài-đặt-nhanh) · [Doctor](#doctor) · [Cấu hình MCP](#-cấu-hình-mcp-client) · [Go SDK](#-dùng-từ-go) · [61 MCP Tool](#-tổng-quan-61-mcp-tool)
 
@@ -458,4 +458,4 @@ Các dự án mã nguồn mở cùng bộ của [Bizbox.asia](https://github.com
 
 ## Bản quyền
 
-Phát hành theo giấy phép [Apache License 2.0](LICENSE). Kho mã nguồn cũng kèm toàn văn [GNU Lesser General Public License v2.1](LICENSE-LGPL-2.1). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+Phát hành theo giấy phép [PolyForm Noncommercial License 1.0.0](LICENSE) (miễn phí cho mục đích phi thương mại, cá nhân, học tập và nghiên cứu). Để cấp phép sử dụng thương mại, vui lòng liên hệ [Bizbox.asia](https://bizbox.asia). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

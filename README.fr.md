@@ -8,7 +8,7 @@
 
 *Vole sur les propres signaux de la page — zéro runtime Node.js, zéro attente aveugle.*
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-Apache_2.0-blue?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#aperçu-des-61-outils-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#prérequis) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#prérequis)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#aperçu-des-61-outils-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#prérequis) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#prérequis)
 
 [Pourquoi Kite](#-pourquoi-kite) · [Benchmarks](#-benchmarks) · [Capacités](#-capacités-clés) · [Démarrage](#-démarrage-rapide) · [Doctor](#-doctor) · [Config MCP](#-configuration-des-clients-mcp) · [Go SDK](#-go-sdk) · [61 Outils MCP](#-aperçu-des-61-outils-mcp)
 
@@ -295,4 +295,4 @@ Référence complète dans [`docs/TOOLS.md`](docs/TOOLS.md).
 
 ## Licence
 
-Sous licence [Apache License 2.0](LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+Sous licence [PolyForm Noncommercial License 1.0.0](LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
