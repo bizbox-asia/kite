@@ -98,6 +98,12 @@ Measured on Windows 10 (2× Intel Xeon E5-2697 v2, 24 cores / 48 logical), Go 1.
 
 ### One-Line Install (Recommended)
 
+**Via npm / npx (no Go required):**
+
+```bash
+npx -y @bizbox/kite-mcp doctor
+```
+
 **Linux / macOS:**
 
 ```bash

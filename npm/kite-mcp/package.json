@@ -1,0 +1,48 @@
+{
+  "name": "@bizbox/kite-mcp",
+  "version": "0.1.0",
+  "description": "High-speed Go browser automation & 61-tool MCP server over direct Chrome DevTools Protocol (CDP).",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/bizbox-asia/kite.git"
+  },
+  "homepage": "https://github.com/bizbox-asia/kite#readme",
+  "bugs": {
+    "url": "https://github.com/bizbox-asia/kite/issues"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "browser-automation",
+    "cdp",
+    "chrome-devtools-protocol",
+    "headless-chrome",
+    "playwright-alternative",
+    "ai-agents",
+    "anti-detect"
+  ],
+  "bin": {
+    "kite-mcp": "bin/kite-mcp.js"
+  },
+  "files": [
+    "bin/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "@bizbox/kite-mcp-darwin-arm64": "0.1.0",
+    "@bizbox/kite-mcp-darwin-x64": "0.1.0",
+    "@bizbox/kite-mcp-linux-arm64": "0.1.0",
+    "@bizbox/kite-mcp-linux-x64": "0.1.0",
+    "@bizbox/kite-mcp-win32-arm64": "0.1.0",
+    "@bizbox/kite-mcp-win32-x64": "0.1.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -98,6 +98,12 @@ Một binary Go tĩnh duy nhất nói chuyện **WebSocket hoặc Pipe CDP** tr�
 
 ### Cài đặt 1 dòng (Khuyên dùng)
 
+**Qua npm / npx (không cần cài Go):**
+
+```bash
+npx -y @bizbox/kite-mcp doctor
+```
+
 **Linux / macOS:**
 
 ```bash
