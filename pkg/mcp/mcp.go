@@ -132,6 +132,9 @@ type Content struct {
 type ToolResult struct {
 	Content []Content `json:"content"`
 	IsError bool      `json:"isError,omitempty"`
+	// StructuredContent carries machine-readable fields for clients that speak
+	// MCP structured tool output (2025-06-18+); older clients ignore it.
+	StructuredContent any `json:"structuredContent,omitempty"`
 }
 
 type request struct {

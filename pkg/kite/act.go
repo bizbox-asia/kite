@@ -21,13 +21,15 @@ type ActOptions struct {
 
 // ActResult is the structured outcome of Page.Act.
 type ActResult struct {
-	Action        string         `json:"action"`
-	Result        string         `json:"result"`
-	ExpectOK      bool           `json:"expectOk"`
-	Snapshot      string         `json:"snapshot,omitempty"`
-	Diff          string         `json:"diff,omitempty"`
-	ConsoleErrors []ConsoleEntry `json:"consoleErrors,omitempty"`
-	NetworkErrors []NetworkEntry `json:"networkErrors,omitempty"`
+	Action               string           `json:"action"`
+	Result               string           `json:"result"`
+	ExpectOK             bool             `json:"expectOk"`
+	HumanHandoffRequired bool             `json:"human_handoff_required,omitempty"`
+	Challenge            *ChallengeReport `json:"challenge,omitempty"`
+	Snapshot             string           `json:"snapshot,omitempty"`
+	Diff                 string           `json:"diff,omitempty"`
+	ConsoleErrors        []ConsoleEntry   `json:"consoleErrors,omitempty"`
+	NetworkErrors        []NetworkEntry   `json:"networkErrors,omitempty"`
 }
 
 // Act performs one action, waits for the page to settle, optionally checks an
@@ -125,6 +127,11 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 	}
 
 	p.waitActReady(ctx, timeout)
+
+	if ch, err := p.DetectChallenge(ctx); err == nil && ch.Detected {
+		res.HumanHandoffRequired = ch.HumanHandoffRequired
+		res.Challenge = &ch
+	}
 
 	var expectErr error
 	if opts.Expect != nil {

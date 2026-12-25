@@ -2,6 +2,15 @@
 
 ## 2026-12-25
 
+- Hoàn thiện S19 (Challenge Detection & Human-Handoff, không auto-bypass):
+  - `pkg/kite/challenge.go`: phát hiện thêm trang HTTP 403/Cloudflare block (`provider: "http-403"` /
+    `"cloudflare"`, `kind: "access_denied"` / `"challenge"`, `status_code`); fallback lấy status từ
+    network log nếu browser không trả `PerformanceNavigationTiming.responseStatus`.
+  - `ToolResult` MCP có thêm `structuredContent`; `navigate` và `act` trả
+    `human_handoff_required` + `challenge` (và `ActResult` có cùng field), văn bản vẫn kèm
+    `[human_handoff_required: provider (reason)]`; `check_challenge` cũng trả `structuredContent`.
+  - Thêm test cho 403/Cloudflare block, `act` challenge, và E2E MCP (`pkg/mcp/challenge_test.go`).
+  - Tạo issue #24 cho hạng mục opt-in auto-bypass (mặc định vẫn không auto-bypass).
 - Cập nhật mục Related Projects / Dự án liên quan trong `README.md` và `README.vi.md` để giới thiệu
   các dự án cùng bộ Bizbox: `a2a`, `box-adb`, `boxscan`.
 - Đổi Go module/import path sang `github.com/bizbox-asia/kite` (remote

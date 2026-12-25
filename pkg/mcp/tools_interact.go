@@ -375,9 +375,14 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			if !strings.HasPrefix(msg, "act ") {
 				msg = "act " + action + ": " + msg
 			}
+			if res.Challenge != nil {
+				msg += fmt.Sprintf(" [human_handoff_required: %s (%s)]", res.Challenge.Provider, res.Challenge.Reason)
+			}
 			return toolError(errors.New(msg)), true, nil
 		}
-		return jsonText(res), true, nil
+		result := jsonText(res)
+		result.StructuredContent = res
+		return result, true, nil
 
 	}
 	return ToolResult{}, false, nil

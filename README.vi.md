@@ -358,6 +358,8 @@ Kite cung cấp **61 MCP tool** kèm đầy đủ JSON schema và annotations (`
 | **Media & Chụp trang** | `screenshot`, `pdf`, `screencast_start`, `screencast_stop` |
 | **Giả lập & Profile** | `emulate`, `profile_create`, `profile_show`, `profile_export`, `profile_list` |
 
+`check_challenge` cho biết trang hiện tại có phải trang CAPTCHA/chống bot hay không (Cloudflare Turnstile, reCAPTCHA, hCaptcha, DataDome, PerimeterX, Cloudflare block, HTTP 403) và `human_handoff_required` có `true` hay không. `navigate` và `act` cũng trả `structuredContent.human_handoff_required` + `structuredContent.challenge` (đồng thời nối `[human_handoff_required: provider (reason)]` vào text). Kite **không bao giờ tự động vượt challenge**; tool dừng lại và nhờ người thật hoàn tất. Hạng mục opt-in auto-bypass được theo dõi riêng tại [issue #24](https://github.com/bizbox-asia/kite/issues/24).
+
 ---
 
 ## Bảo mật & Cô lập đường dẫn

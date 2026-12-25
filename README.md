@@ -358,6 +358,8 @@ Kite exposes **70 tools** with full JSON schemas and MCP annotations (`readOnlyH
 | **Media & Capture** | `screenshot`, `pdf`, `screencast_start`, `screencast_stop` |
 | **Emulation & Profiles** | `emulate`, `profile_create`, `profile_show`, `profile_export`, `profile_list` |
 
+`check_challenge` reports whether the current page is a CAPTCHA/anti-bot challenge (Cloudflare Turnstile, reCAPTCHA, hCaptcha, DataDome, PerimeterX, Cloudflare block, HTTP 403) and whether `human_handoff_required` is true. `navigate` and `act` also return `structuredContent.human_handoff_required` + `structuredContent.challenge` (and append `[human_handoff_required: provider (reason)]` to the text). Kite **never auto-bypasses** challenges; it stops and asks a human to complete the check. Opt-in auto-bypass is tracked separately in [issue #24](https://github.com/bizbox-asia/kite/issues/24).
+
 ---
 
 ## Security & Confinement
