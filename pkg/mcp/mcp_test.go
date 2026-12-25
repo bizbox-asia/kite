@@ -253,6 +253,7 @@ func TestToolNames(t *testing.T) {
 		"fingerprint_report":  true,
 		"session":             true,
 		"check_challenge":     true,
+		"web_vitals":          true,
 		"evaluate_batch":      true,
 		"profile_create":      true, "profile_show": true, "profile_export": true, "profile_list": true,
 	}
@@ -772,4 +773,52 @@ func TestToolErrorStructuredContent(t *testing.T) {
 	if strings.Contains(fmt.Sprint(sc["message"]), "secretpass") {
 		t.Fatalf("secret leaked in StructuredContent: %+v", sc)
 	}
+}
+
+func TestToolsListGoldenSchemaAndNewToolsCoverage(t *testing.T) {
+	h, srvURL := newHarness(t)
+	defer h.stop()
+	h.initialize()
+
+	tools := listTools(t, h, 1)
+	if len(tools) != 71 {
+		t.Fatalf("tools/list len = %d, want 71", len(tools))
+	}
+	for _, tool := range tools {
+		name, _ := tool["name"].(string)
+		if name == "" {
+			t.Fatal("tool with empty name in tools/list")
+		}
+		if desc, _ := tool["description"].(string); desc == "" {
+			t.Errorf("tool %q missing description", name)
+		}
+		schema, ok := tool["inputSchema"].(map[string]any)
+		if !ok || schema["type"] != "object" {
+			t.Errorf("tool %q invalid inputSchema: %+v", name, tool["inputSchema"])
+		}
+		if _, hasProps := schema["properties"].(map[string]any); !hasProps {
+			t.Errorf("tool %q inputSchema missing properties", name)
+		}
+	}
+
+	callOKText(t, h, 2, "navigate", map[string]any{"url": srvURL})
+	if got := callOKText(t, h, 3, "performance_metrics", map[string]any{}); !strings.Contains(got, "Timestamp") && !strings.Contains(got, "Documents") {
+		t.Fatalf("performance_metrics = %q", got)
+	}
+	if got := callOKText(t, h, 4, "web_vitals", map[string]any{}); !strings.Contains(got, "ttfb_ms") {
+		t.Fatalf("web_vitals = %q", got)
+	}
+	if got := callOKText(t, h, 5, "check_challenge", map[string]any{}); !strings.Contains(got, `"detected":false`) {
+		t.Fatalf("check_challenge = %q", got)
+	}
+	if got := callOKText(t, h, 6, "fingerprint_report", map[string]any{}); !strings.Contains(got, `"stealth"`) {
+		t.Fatalf("fingerprint_report = %q", got)
+	}
+	if got := callOKText(t, h, 7, "export_har", map[string]any{}); !strings.Contains(got, "Saved HAR") {
+		t.Fatalf("export_har = %q", got)
+	}
+	if got := callOKText(t, h, 8, "downloads", map[string]any{"action": "list"}); got != "[]" {
+		t.Fatalf("downloads list = %q", got)
+	}
+	callErrorText(t, h, 9, "downloads", map[string]any{"action": "get", "guid": "missing"})
 }

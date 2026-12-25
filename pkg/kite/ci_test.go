@@ -2,9 +2,12 @@ package kite
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bizbox-asia/kite/internal/launcher"
 )
 
 func TestCIWorkflowStructure(t *testing.T) {
@@ -33,5 +36,23 @@ func TestCIWorkflowStructure(t *testing.T) {
 	}
 	if strings.Contains(text, "cmd.exe") {
 		t.Error("ci.yml should not mention cmd.exe")
+	}
+}
+
+func TestCIRequiredBinaries(t *testing.T) {
+	if os.Getenv("KITE_REQUIRE_CHROME") == "1" {
+		if _, ok := launcher.LookPath(); !ok {
+			t.Fatal("KITE_REQUIRE_CHROME=1 but no Chromium binary found")
+		}
+	}
+	if os.Getenv("KITE_REQUIRE_LIGHTHOUSE") == "1" {
+		if _, err := exec.LookPath("lighthouse"); err != nil {
+			t.Fatalf("KITE_REQUIRE_LIGHTHOUSE=1 but lighthouse not in PATH: %v", err)
+		}
+	}
+	if os.Getenv("KITE_REQUIRE_FFMPEG") == "1" {
+		if _, err := exec.LookPath("ffmpeg"); err != nil {
+			t.Fatalf("KITE_REQUIRE_FFMPEG=1 but ffmpeg not in PATH: %v", err)
+		}
 	}
 }

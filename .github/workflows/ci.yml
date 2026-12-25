@@ -46,6 +46,10 @@ jobs:
             fi
           fi
       - name: Go test
+        env:
+          KITE_REQUIRE_CHROME: "1"
+          KITE_REQUIRE_LIGHTHOUSE: "1"
+          KITE_REQUIRE_FFMPEG: "1"
         run: go test ./... -count=1 -timeout 10m
       - name: MCP tests
         run: go test ./pkg/mcp/ -v -count=1
