@@ -12,7 +12,7 @@
 
 [Why Kite](#-why-kite) · [Benchmarks](#-benchmarks) · [Capabilities](#-core-capabilities) · [Quick Start](#-quick-start) · [Doctor](#doctor) · [MCP Setup](#-mcp-client-setup) · [Go SDK](#-go-sdk) · [61 MCP Tools](#-mcp-tools-overview)
 
-**English** | [Tiếng Việt](README.vi.md)
+**English** · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
 </div>
 
@@ -96,7 +96,41 @@ Measured on Windows 10 (2× Intel Xeon E5-2697 v2, 24 cores / 48 logical), Go 1.
 
 ## Quick Start
 
-Install the `kite-mcp` binary:
+### One-Line Install (Recommended)
+
+**Linux / macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
+```
+
+Both scripts install `kite-mcp` (from GitHub Releases or Go source fallback), configure `PATH`, and run `kite-mcp doctor`.
+
+### Quick Setup for AI Agents
+
+Register `kite` directly via CLI:
+
+```bash
+# Claude Code
+claude mcp add kite -- kite-mcp --headless
+
+# Codex CLI
+codex mcp add kite -- kite-mcp --headless
+```
+
+Or paste this prompt into **Claude Code, Cursor, OpenCode, Codex, or Antigravity** to let the agent install and verify Kite automatically:
+
+```text
+Install kite-mcp using scripts/install.sh (or scripts/install.ps1 on Windows), run `kite-mcp doctor --json` to verify browser/profile health, and add `kite` (`kite-mcp --headless`) to my MCP client configuration.
+```
+
+### Install with Go / Build from Source
 
 ```bash
 go install github.com/bizbox-asia/kite/cmd/kite-mcp@latest

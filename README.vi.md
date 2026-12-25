@@ -12,7 +12,7 @@
 
 [Tại sao chọn Kite](#-tại-sao-chọn-kite) · [Benchmark](#-benchmark) · [Năng lực lõi](#-năng-lực-lõi) · [Cài đặt nhanh](#-cài-đặt-nhanh) · [Doctor](#doctor) · [Cấu hình MCP](#-cấu-hình-mcp-client) · [Go SDK](#-dùng-từ-go) · [61 MCP Tool](#-tổng-quan-61-mcp-tool)
 
-[English](README.md) | **Tiếng Việt**
+[English](README.md) · **Tiếng Việt** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
 </div>
 
@@ -96,7 +96,41 @@ Một binary Go tĩnh duy nhất nói chuyện **WebSocket hoặc Pipe CDP** tr�
 
 ## Cài đặt nhanh
 
-Cài đặt binary `kite-mcp`:
+### Cài đặt 1 dòng (Khuyên dùng)
+
+**Linux / macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
+```
+
+Cả hai script tự động cài `kite-mcp` (tải bản release hoặc build từ Go source), cấu hình `PATH` và chạy `kite-mcp doctor`.
+
+### Cài đặt nhanh dành cho AI Agents
+
+Đăng ký `kite` trực tiếp qua CLI:
+
+```bash
+# Claude Code
+claude mcp add kite -- kite-mcp --headless
+
+# Codex CLI
+codex mcp add kite -- kite-mcp --headless
+```
+
+Hoặc copy-paste prompt sau vào **Claude Code, Cursor, OpenCode, Codex hoặc Antigravity** để agent tự cài đặt và kiểm tra môi trường:
+
+```text
+Cài đặt kite-mcp bằng scripts/install.sh (hoặc scripts/install.ps1 trên Windows), chạy `kite-mcp doctor --json` để kiểm tra trình duyệt/profile, rồi thêm `kite` (`kite-mcp --headless`) vào cấu hình MCP client của tôi.
+```
+
+### Cài bằng Go / Build từ mã nguồn
 
 ```bash
 go install github.com/bizbox-asia/kite/cmd/kite-mcp@latest
