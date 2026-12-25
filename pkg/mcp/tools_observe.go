@@ -430,6 +430,21 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		return s.deliverTextOutput(args, fmt.Sprintf("network/request-%d.json", time.Now().UnixNano()), string(jb)), true, nil
 
+	case "fingerprint_report":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		rep, err := p.FingerprintReport(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		jb, mErr := json.Marshal(rep)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("stealth/fingerprint-%d.json", time.Now().UnixNano()), string(jb)), true, nil
+
 	}
 	return ToolResult{}, false, nil
 }

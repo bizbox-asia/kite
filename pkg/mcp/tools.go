@@ -604,6 +604,11 @@ func toolDefs() []Tool {
 				"timeout_ms": numberProp("Timeout for action=wait (default 30000)"),
 			}, "action"),
 		},
+		{
+			Name:        "fingerprint_report",
+			Description: "Run stealth self-checks (navigator.webdriver, Runtime leak, UA/platform coherence) and return fingerprint + audit telemetry.",
+			InputSchema: objectSchema(map[string]any{}),
+		},
 	}
 	annotateTools(defs)
 	return defs

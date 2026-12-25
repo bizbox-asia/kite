@@ -69,6 +69,7 @@ var toolTitles = map[string]string{
 	"export_har":            "Export HAR",
 	"performance_metrics":   "Get performance metrics",
 	"downloads":             "Manage downloads",
+	"fingerprint_report":    "Get fingerprint report",
 }
 
 var readOnlyTools = map[string]bool{
@@ -78,7 +79,7 @@ var readOnlyTools = map[string]bool{
 	"list_network_requests": true, "get_network_request": true,
 	"list_console_messages": true, "trace_analyze": true,
 	"profile_show": true, "profile_list": true,
-	"performance_metrics": true,
+	"performance_metrics": true, "fingerprint_report": true,
 }
 
 var destructiveTools = map[string]bool{
@@ -94,7 +95,7 @@ var idempotentTools = map[string]bool{
 }
 
 var localWorldTools = map[string]bool{
-	"trace_analyze": true, "trace_export": true, "export_har": true, "performance_metrics": true, "downloads": true, "route": true, "unroute": true,
+	"trace_analyze": true, "trace_export": true, "export_har": true, "performance_metrics": true, "downloads": true, "fingerprint_report": true, "route": true, "unroute": true,
 	"list_routes": true, "resize": true, "emulate": true,
 	"profile_create": true, "profile_show": true, "profile_export": true, "profile_list": true,
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // Resize overrides the page viewport in CSS pixels. Passing a non-positive
@@ -246,6 +247,107 @@ func (p *Page) CheckStealth(ctx context.Context) (StealthReport, error) {
 	}
 	rep.OK = len(rep.Warnings) == 0
 	return rep, nil
+}
+
+// AuditManifest records the browser-level stealth/runtime configuration.
+type AuditManifest struct {
+	Timestamp            string `json:"timestamp"`
+	RuntimeEventsEnabled bool   `json:"runtime_events_enabled"`
+	HumanInput           bool   `json:"human_input"`
+	TimezoneOverride     string `json:"timezone_override,omitempty"`
+	LocaleOverride       string `json:"locale_override,omitempty"`
+}
+
+// FingerprintReport combines CheckStealth with navigator/screen/WebGL/Intl
+// fingerprint telemetry and the browser audit manifest.
+type FingerprintReport struct {
+	Stealth             StealthReport `json:"stealth"`
+	Timezone            string        `json:"timezone"`
+	Locale              string        `json:"locale"`
+	HardwareConcurrency int           `json:"hardware_concurrency"`
+	DeviceMemory        float64       `json:"device_memory,omitempty"`
+	ScreenWidth         int           `json:"screen_width"`
+	ScreenHeight        int           `json:"screen_height"`
+	DPR                 float64       `json:"dpr"`
+	WebGLVendor         string        `json:"webgl_vendor,omitempty"`
+	WebGLRenderer       string        `json:"webgl_renderer,omitempty"`
+	PluginsCount        int           `json:"plugins_count"`
+	HeadlessUA          bool          `json:"headless_ua"`
+	Audit               AuditManifest `json:"audit"`
+}
+
+// FingerprintReport collects stealth, environment, and audit telemetry for the
+// current page.
+func (p *Page) FingerprintReport(ctx context.Context) (FingerprintReport, error) {
+	stealth, err := p.CheckStealth(ctx)
+	if err != nil {
+		return FingerprintReport{}, err
+	}
+	v, err := p.Eval(ctx, `() => {
+		let vendor = '', renderer = '';
+		try {
+			const c = document.createElement('canvas');
+			const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+			if (gl) {
+				const dbg = gl.getExtension('WEBGL_debug_renderer_info');
+				if (dbg) {
+					vendor = String(gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) || '');
+					renderer = String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || '');
+				}
+			}
+		} catch (_) {}
+		return {
+			timezone: (Intl.DateTimeFormat().resolvedOptions().timeZone) || '',
+			locale: navigator.language || '',
+			hc: Number(navigator.hardwareConcurrency || 0),
+			dm: Number(navigator.deviceMemory || 0),
+			sw: Number(screen.width || 0),
+			sh: Number(screen.height || 0),
+			dpr: Number(window.devicePixelRatio || 1),
+			vendor,
+			renderer,
+			plugins: navigator.plugins ? navigator.plugins.length : 0
+		};
+	}`)
+	if err != nil {
+		return FingerprintReport{}, err
+	}
+	var env struct {
+		Timezone string  `json:"timezone"`
+		Locale   string  `json:"locale"`
+		HC       int     `json:"hc"`
+		DM       float64 `json:"dm"`
+		SW       int     `json:"sw"`
+		SH       int     `json:"sh"`
+		DPR      float64 `json:"dpr"`
+		Vendor   string  `json:"vendor"`
+		Renderer string  `json:"renderer"`
+		Plugins  int     `json:"plugins"`
+	}
+	if err := v.Unmarshal(&env); err != nil {
+		return FingerprintReport{}, err
+	}
+	return FingerprintReport{
+		Stealth:             stealth,
+		Timezone:            env.Timezone,
+		Locale:              env.Locale,
+		HardwareConcurrency: env.HC,
+		DeviceMemory:        env.DM,
+		ScreenWidth:         env.SW,
+		ScreenHeight:        env.SH,
+		DPR:                 env.DPR,
+		WebGLVendor:         env.Vendor,
+		WebGLRenderer:       env.Renderer,
+		PluginsCount:        env.Plugins,
+		HeadlessUA:          strings.Contains(stealth.UserAgent, "HeadlessChrome"),
+		Audit: AuditManifest{
+			Timestamp:            time.Now().UTC().Format(time.RFC3339Nano),
+			RuntimeEventsEnabled: p.b.RuntimeEventsEnabled(),
+			HumanInput:           p.b.humanInput,
+			TimezoneOverride:     p.b.timezone,
+			LocaleOverride:       p.b.locale,
+		},
+	}, nil
 }
 
 // ResetIdentity clears timezone, locale, geolocation, viewport, and extra
