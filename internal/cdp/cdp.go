@@ -180,6 +180,12 @@ func (c *Conn) Close() error {
 	return c.t.Close()
 }
 
+// Done returns a channel that is closed when the connection terminates.
+func (c *Conn) Done() <-chan struct{} { return c.closed }
+
+// Err returns the error that caused the connection to close, if any.
+func (c *Conn) Err() error { return c.err() }
+
 func (c *Conn) readLoop() {
 	defer close(c.closed)
 	for {

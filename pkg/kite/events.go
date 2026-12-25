@@ -1,6 +1,7 @@
 package kite
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -670,4 +671,120 @@ func parseLogEntryAdded(raw json.RawMessage) PageError {
 		Column:    e.Entry.ColumnNumber,
 		Timestamp: e.Entry.Timestamp,
 	}
+}
+
+// runtimeFreeCaptureScript captures console messages, uncaught errors, and
+// unhandled promise rejections inside the page without enabling CDP Runtime.
+const runtimeFreeCaptureScript = `(() => {
+  if (window.__kite_rf_installed) return;
+  Object.defineProperty(window, '__kite_rf_installed', { value: true, configurable: false });
+  const buf = { console: [], errors: [] };
+  Object.defineProperty(window, '__kite_rf_buf', { value: buf, configurable: false });
+  const push = (arr, item) => {
+    arr.push(item);
+    if (arr.length > 200) arr.shift();
+  };
+  const fmt = (v) => {
+    if (typeof v === 'string') return v;
+    if (v instanceof Error) return v.message || String(v);
+    try { return JSON.stringify(v); } catch (e) { return String(v); }
+  };
+  for (const [m, typ] of [['log','log'],['info','info'],['debug','debug'],['warn','warning'],['error','error']]) {
+    const orig = console[m];
+    if (typeof orig !== 'function') continue;
+    console[m] = function(...args) {
+      try {
+        push(buf.console, { type: typ, text: args.map(fmt).join(' '), ts: Date.now() });
+      } catch (e) {}
+      return orig.apply(this, args);
+    };
+  }
+  window.addEventListener('error', (e) => {
+    try {
+      push(buf.errors, {
+        kind: 'exception',
+        source: 'javascript',
+        level: 'error',
+        text: e.message || (e.error && e.error.message) || 'Uncaught error',
+        url: e.filename || '',
+        line: e.lineno || 0,
+        column: e.colno || 0,
+        ts: Date.now()
+      });
+    } catch (_) {}
+  });
+  window.addEventListener('unhandledrejection', (e) => {
+    try {
+      const r = e.reason;
+      push(buf.errors, {
+        kind: 'exception',
+        source: 'javascript',
+        level: 'error',
+        text: (r && r.message) ? r.message : ('Unhandled rejection: ' + fmt(r)),
+        ts: Date.now()
+      });
+    } catch (_) {}
+  });
+})();`
+
+// CollectConsoleAndErrors drains console messages and page errors captured by
+// the runtime-free init script into Browser's event log. It is a no-op when
+// RuntimeEvents are enabled (since CDP delivers those events directly).
+func (p *Page) CollectConsoleAndErrors(ctx context.Context) error {
+	if p == nil || p.b == nil || p.b.runtimeEvents {
+		return nil
+	}
+	v, err := p.Eval(ctx, `() => {
+		const buf = window.__kite_rf_buf;
+		if (!buf) return { console: [], errors: [] };
+		const out = { console: buf.console.splice(0), errors: buf.errors.splice(0) };
+		return out;
+	}`)
+	if err != nil {
+		return err
+	}
+	var drained struct {
+		Console []struct {
+			Type string  `json:"type"`
+			Text string  `json:"text"`
+			TS   float64 `json:"ts"`
+		} `json:"console"`
+		Errors []struct {
+			Kind   string  `json:"kind"`
+			Source string  `json:"source"`
+			Level  string  `json:"level"`
+			Text   string  `json:"text"`
+			URL    string  `json:"url"`
+			Line   int     `json:"line"`
+			Column int     `json:"column"`
+			TS     float64 `json:"ts"`
+		} `json:"errors"`
+	}
+	if err := v.Unmarshal(&drained); err != nil {
+		return err
+	}
+	for _, c := range drained.Console {
+		p.b.log.AddConsole(ConsoleEntry{
+			Type:      c.Type,
+			Text:      c.Text,
+			Timestamp: c.TS,
+			TargetID:  p.TargetID,
+			SessionID: p.SessionID,
+		})
+	}
+	for _, e := range drained.Errors {
+		p.b.log.AddError(PageError{
+			Kind:      e.Kind,
+			Source:    e.Source,
+			Level:     e.Level,
+			Text:      e.Text,
+			URL:       e.URL,
+			Line:      e.Line,
+			Column:    e.Column,
+			Timestamp: e.TS,
+			TargetID:  p.TargetID,
+			SessionID: p.SessionID,
+		})
+	}
+	return nil
 }

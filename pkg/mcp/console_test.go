@@ -119,11 +119,8 @@ func TestMCPConsoleMessagesRuntimeDisabled(t *testing.T) {
 	if out.RuntimeEventsEnabled {
 		t.Fatal("runtime_events_enabled = true, want false")
 	}
-	if len(out.Messages) != 0 || len(out.Errors) != 0 {
-		t.Fatalf("messages/errors should be empty: %+v", out)
-	}
-	if !strings.Contains(out.Warning, "runtime events disabled") {
-		t.Fatalf("warning = %q", out.Warning)
+	if len(out.Messages) == 0 || len(out.Errors) == 0 {
+		t.Fatalf("runtime-free capture should populate messages/errors: %+v", out)
 	}
 	if got := callOKText(t, h, 3, "evaluate", map[string]any{"script": "1+1"}); got != "2" {
 		t.Fatalf("server not alive: %q", got)

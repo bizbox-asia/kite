@@ -27,7 +27,13 @@ func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.browser != nil {
-		return s.browser, nil
+		if s.browser.Alive() {
+			return s.browser, nil
+		}
+		_ = s.browser.Close()
+		s.browser = nil
+		s.page = nil
+		s.pages = map[string]*kite.Page{}
 	}
 	var b *kite.Browser
 	var err error

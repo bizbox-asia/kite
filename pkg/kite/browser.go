@@ -352,6 +352,12 @@ func (b *Browser) attach(ctx context.Context, targetID string) (*Page, error) {
 			attachCmd{method: "Runtime.enable"},
 			attachCmd{method: "Log.enable"},
 		)
+	} else {
+		cmds = append(cmds,
+			attachCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
+				Source string `json:"source"`
+			}{Source: runtimeFreeCaptureScript}},
+		)
 	}
 	if b.timezone != "" {
 		cmds = append(cmds, attachCmd{method: "Emulation.setTimezoneOverride", params: struct {
@@ -396,6 +402,11 @@ func (b *Browser) attach(ctx context.Context, targetID string) (*Page, error) {
 	}
 	if _, err := p.Eval(ctx, mutationScript); err != nil {
 		return nil, err
+	}
+	if !b.runtimeEvents {
+		if _, err := p.Eval(ctx, runtimeFreeCaptureScript); err != nil {
+			return nil, err
+		}
 	}
 	if b.userAgent != "" || b.acceptLanguage != "" {
 		if err := p.setUserAgentOverride(ctx, b.userAgent, b.acceptLanguage); err != nil {
@@ -510,6 +521,57 @@ func (b *Browser) PageErrors() []PageError { return b.log.Errors() }
 
 // RuntimeEventsEnabled reports whether Runtime and Log domains were enabled.
 func (b *Browser) RuntimeEventsEnabled() bool { return b.runtimeEvents }
+
+// BrowserStatus summarizes liveness and active state of a Browser.
+type BrowserStatus struct {
+	Alive         bool   `json:"alive"`
+	Managed       bool   `json:"managed"`
+	Pages         int    `json:"pages"`
+	Inflight      int    `json:"inflight"`
+	RuntimeEvents bool   `json:"runtime_events"`
+	DisconnectErr string `json:"disconnect_error,omitempty"`
+}
+
+// Done returns a channel closed when the underlying CDP connection drops.
+func (b *Browser) Done() <-chan struct{} { return b.conn.Done() }
+
+// DisconnectErr returns the transport disconnect error, or nil if still alive.
+func (b *Browser) DisconnectErr() error {
+	select {
+	case <-b.conn.Done():
+		return b.conn.Err()
+	default:
+		return nil
+	}
+}
+
+// Alive reports whether the underlying CDP connection is still open.
+func (b *Browser) Alive() bool {
+	select {
+	case <-b.conn.Done():
+		return false
+	default:
+		return true
+	}
+}
+
+// Status returns a snapshot of the browser's liveness and activity.
+func (b *Browser) Status() BrowserStatus {
+	b.mu.Lock()
+	pageCount := len(b.pages)
+	b.mu.Unlock()
+	st := BrowserStatus{
+		Alive:         b.Alive(),
+		Managed:       b.managed,
+		Pages:         pageCount,
+		Inflight:      b.log.Inflight(),
+		RuntimeEvents: b.runtimeEvents,
+	}
+	if err := b.DisconnectErr(); err != nil {
+		st.DisconnectErr = err.Error()
+	}
+	return st
+}
 
 // Network returns the captured network requests in chronological order.
 func (b *Browser) Network() []NetworkEntry { return b.log.Network() }

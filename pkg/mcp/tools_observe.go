@@ -275,8 +275,12 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			Errors:               make([]kite.PageError, 0),
 		}
 		if !out.RuntimeEventsEnabled {
-			out.Warning = "runtime events disabled; start the server with --runtime-events to capture console messages and page errors"
-			return jsonText(out), true, nil
+			s.mu.Lock()
+			pg := s.page
+			s.mu.Unlock()
+			if pg != nil {
+				_ = pg.CollectConsoleAndErrors(ctx)
+			}
 		}
 		want := make(map[string]bool, len(levels))
 		for _, l := range levels {
