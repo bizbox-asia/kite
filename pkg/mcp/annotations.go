@@ -7,6 +7,7 @@ var toolTitles = map[string]string{
 	"snapshot":              "Snapshot page",
 	"list_frames":           "List frames",
 	"evaluate":              "Evaluate JavaScript",
+	"evaluate_batch":        "Evaluate JavaScript batch",
 	"click":                 "Click element",
 	"fill":                  "Fill input",
 	"type":                  "Type text",
@@ -86,7 +87,7 @@ var readOnlyTools = map[string]bool{
 
 var destructiveTools = map[string]bool{
 	"close_browser": true, "clear_cookies": true, "unroute": true,
-	"upload_file": true, "drag": true, "drop": true, "evaluate": true,
+	"upload_file": true, "drag": true, "drop": true, "evaluate": true, "evaluate_batch": true,
 	"handle_dialog": true, "load_state": true, "tabs": true, "session": true,
 	"profile_create": true,
 }

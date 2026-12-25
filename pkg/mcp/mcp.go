@@ -245,10 +245,21 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 	resp := &response{JSONRPC: "2.0", ID: req.ID}
 	switch req.Method {
 	case "initialize":
+		proto := "2024-11-05"
+		var initParams struct {
+			ProtocolVersion string `json:"protocolVersion"`
+		}
+		if len(req.Params) > 0 && json.Unmarshal(req.Params, &initParams) == nil {
+			switch initParams.ProtocolVersion {
+			case "2024-11-05", "2025-03-26", "2025-06-18":
+				proto = initParams.ProtocolVersion
+			}
+		}
 		resp.Result = map[string]any{
-			"protocolVersion": "2024-11-05",
+			"protocolVersion": proto,
 			"capabilities":    map[string]any{"tools": map[string]any{}},
 			"serverInfo":      map[string]any{"name": s.opts.ServerName, "version": s.opts.ServerVersion},
+			"instructions":    "Use navigate to open pages, snapshot or read to inspect content, and act/click/fill with [ref=eN] handles (or selector/text) to interact. File outputs are confined to --output-dir.",
 		}
 	case "ping":
 		resp.Result = map[string]any{}

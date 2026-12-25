@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -701,5 +702,51 @@ func TestToolCallTimeoutSelection(t *testing.T) {
 	s2 := New(Options{CallTimeout: 5 * time.Second})
 	if got := s2.toolTimeout("click", nil); got != 5*time.Second {
 		t.Fatalf("custom click timeout = %v, want 5s", got)
+	}
+}
+
+func TestInitializeNegotiationAndInstructions(t *testing.T) {
+	s := New(Options{})
+	resp := s.handle(context.Background(), request{
+		JSONRPC: "2.0",
+		ID:      json.RawMessage("1"),
+		Method:  "initialize",
+		Params:  json.RawMessage(`{"protocolVersion":"2025-03-26"}`),
+	})
+	m, ok := resp.Result.(map[string]any)
+	if !ok {
+		t.Fatalf("unexpected initialize result: %T", resp.Result)
+	}
+	if m["protocolVersion"] != "2025-03-26" {
+		t.Fatalf("protocolVersion = %v, want 2025-03-26", m["protocolVersion"])
+	}
+	if instr, _ := m["instructions"].(string); instr == "" {
+		t.Fatal("expected non-empty instructions in initialize result")
+	}
+}
+
+func TestEvaluateArgsAndBatch(t *testing.T) {
+	h, srvURL := newHarness(t)
+	defer h.stop()
+	h.initialize()
+	callOKText(t, h, 1, "navigate", map[string]any{"url": srvURL})
+
+	got := callOKText(t, h, 2, "evaluate", map[string]any{
+		"script": "(a, b) => a + b",
+		"args":   []any{19, 23},
+	})
+	if got != "42" {
+		t.Fatalf("evaluate with args = %q, want 42", got)
+	}
+
+	batch := callOKText(t, h, 3, "evaluate_batch", map[string]any{
+		"scripts": []any{"1 + 1", "2 * 3", "'ok'"},
+	})
+	var out []any
+	if err := json.Unmarshal([]byte(batch), &out); err != nil {
+		t.Fatalf("unmarshal evaluate_batch: %v (%q)", err, batch)
+	}
+	if len(out) != 3 || fmt.Sprint(out[0]) != "2" || fmt.Sprint(out[1]) != "6" || fmt.Sprint(out[2]) != "ok" {
+		t.Fatalf("evaluate_batch = %+v", out)
 	}
 }

@@ -120,11 +120,18 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if err != nil {
 			return toolError(err), nil
 		}
+		var evalArgs []any
+		if raw, ok := args["args"]; ok && raw != nil {
+			evalArgs, err = decodeArg[[]any](args, "args")
+			if err != nil {
+				return toolError(fmt.Errorf("evaluate: args: %w", err)), nil
+			}
+		}
 		p, err := s.currentPage(ctx)
 		if err != nil {
 			return toolError(err), nil
 		}
-		v, err := p.Eval(ctx, script)
+		v, err := p.Eval(ctx, script, evalArgs...)
 		if err != nil {
 			return toolError(err), nil
 		}
@@ -140,6 +147,40 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			}
 		}
 		return toolText(out), nil
+
+	case "evaluate_batch":
+		scripts, err := decodeArg[[]string](args, "scripts")
+		if err != nil {
+			return toolError(err), nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), nil
+		}
+		tasks := make([]kite.EvalTask, len(scripts))
+		for i, sc := range scripts {
+			tasks[i] = kite.EvalTask{Script: sc}
+		}
+		vals, err := p.EvalBatch(ctx, tasks...)
+		if err != nil {
+			return toolError(err), nil
+		}
+		out := make([]any, len(vals))
+		for i, r := range vals {
+			if !r.OK {
+				out[i] = map[string]any{"error": r.Error}
+				continue
+			}
+			if len(r.Value) > 0 {
+				var parsed any
+				if json.Unmarshal(r.Value, &parsed) == nil {
+					out[i] = parsed
+					continue
+				}
+			}
+			out[i] = r.Result().String()
+		}
+		return jsonText(out), nil
 
 	case "click":
 		ref, _ := args["ref"].(string)

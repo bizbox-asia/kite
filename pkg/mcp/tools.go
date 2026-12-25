@@ -34,10 +34,18 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "evaluate",
-			Description: "Evaluate a JavaScript expression in the page. A function expression is invoked, e.g. \"k => k + 1\".",
+			Description: "Evaluate a JavaScript expression in the page. A function expression is invoked with optional args, e.g. \"k => k + 1\".",
 			InputSchema: objectSchema(map[string]any{
 				"script": stringProp("JavaScript expression or function"),
+				"args":   map[string]any{"type": "array", "description": "Optional arguments passed to a function script"},
 			}, "script"),
+		},
+		{
+			Name:        "evaluate_batch",
+			Description: "Evaluate multiple JavaScript expressions in a single CDP roundtrip and return an array of results.",
+			InputSchema: objectSchema(map[string]any{
+				"scripts": stringsArrayProp("JavaScript expressions to evaluate in order"),
+			}, "scripts"),
 		},
 		{
 			Name:        "click",
