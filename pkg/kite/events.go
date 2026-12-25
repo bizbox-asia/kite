@@ -72,9 +72,12 @@ type NetworkEntry struct {
 	ResponseHeaders map[string]string `json:"responseHeaders,omitempty"`
 	// MimeType is the response mime type.
 	MimeType string `json:"mimeType,omitempty"`
-	// Body is filled on demand by NetworkRequestBody.
-	Body       string `json:"body,omitempty"`
-	BodyBase64 bool   `json:"bodyBase64,omitempty"`
+	// Body is filled on demand by NetworkRequestBody or opt-in eager capture.
+	Body              string `json:"body,omitempty"`
+	BodyBase64        bool   `json:"bodyBase64,omitempty"`
+	BodySize          int    `json:"bodySize,omitempty"`
+	BodyTruncated     bool   `json:"bodyTruncated,omitempty"`
+	BodyCaptureStatus string `json:"bodyCaptureStatus,omitempty"`
 
 	StartedAt         float64         `json:"startedAt,omitempty"`
 	WallTime          float64         `json:"wallTime,omitempty"`
@@ -219,6 +222,15 @@ func mergeNetworkEntry(cur *NetworkEntry, e NetworkEntry) {
 	}
 	if e.BodyBase64 {
 		cur.BodyBase64 = true
+	}
+	if e.BodySize != 0 {
+		cur.BodySize = e.BodySize
+	}
+	if e.BodyTruncated {
+		cur.BodyTruncated = true
+	}
+	if e.BodyCaptureStatus != "" {
+		cur.BodyCaptureStatus = e.BodyCaptureStatus
 	}
 	if cur.StartedAt == 0 && e.StartedAt != 0 {
 		cur.StartedAt = e.StartedAt
@@ -558,6 +570,23 @@ func argText(value json.RawMessage, desc string) string {
 		return s
 	}
 	return strings.TrimSpace(string(value))
+}
+
+func isTextLikeMIME(mime string) bool {
+	m := strings.ToLower(strings.TrimSpace(strings.Split(mime, ";")[0]))
+	if m == "" {
+		return false
+	}
+	if strings.HasPrefix(m, "text/") {
+		return true
+	}
+	switch m {
+	case "application/json", "application/javascript", "application/x-javascript",
+		"application/xml", "application/xhtml+xml", "application/x-www-form-urlencoded",
+		"image/svg+xml":
+		return true
+	}
+	return strings.HasSuffix(m, "+json") || strings.HasSuffix(m, "+xml")
 }
 
 func normalizeConsoleLevel(t string) string {

@@ -438,10 +438,42 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			return s.deliverTextOutput(args, fmt.Sprintf("network/ws-%d.json", time.Now().UnixNano()), string(jb)), true, nil
 		}
 		entries := b.NetworkSince(sinceSeq)
+		urlContains := stringArg(args, "url_contains")
+		methodFilter := stringArg(args, "method")
+		rtFilter := stringArg(args, "resource_type")
+		statusFilter := 0
+		if st, ok := numberArg(args, "status"); ok {
+			statusFilter = int(st)
+		}
+		if urlContains != "" || methodFilter != "" || rtFilter != "" || statusFilter != 0 {
+			filtered := entries[:0]
+			for _, e := range entries {
+				if urlContains != "" && !strings.Contains(e.URL, urlContains) {
+					continue
+				}
+				if methodFilter != "" && !strings.EqualFold(e.Method, methodFilter) {
+					continue
+				}
+				if rtFilter != "" && !strings.EqualFold(e.ResourceType, rtFilter) {
+					continue
+				}
+				if statusFilter != 0 && e.Status != statusFilter {
+					continue
+				}
+				filtered = append(filtered, e)
+			}
+			entries = filtered
+		}
+		if lim, ok := numberArg(args, "limit"); ok && lim > 0 && int(lim) < len(entries) {
+			entries = entries[len(entries)-int(lim):]
+		}
 		if !s.opts.IncludeSecrets {
 			for i := range entries {
 				entries[i] = redactNetworkEntry(entries[i])
 			}
+		}
+		if clearFlag, _ := args["clear"].(bool); clearFlag {
+			b.ResetEvents()
 		}
 		if typ == "all" {
 			payload := map[string]any{
@@ -473,7 +505,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if !ok {
 			return toolError(fmt.Errorf("unknown request id %s", id)), true, nil
 		}
-		if wantBody, _ := args["body"].(bool); wantBody {
+		if wantBody, _ := args["body"].(bool); wantBody || stringArg(args, "body_path") != "" {
 			body, b64, err := b.NetworkRequestBody(ctx, id)
 			if err != nil {
 				return toolError(err), true, nil
@@ -483,6 +515,13 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		if !s.opts.IncludeSecrets {
 			entry = redactNetworkEntry(entry)
+		}
+		if bodyPath := stringArg(args, "body_path"); bodyPath != "" {
+			saved, err := s.pathPolicy().WriteFile(bodyPath, []byte(entry.Body))
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			return toolText(fmt.Sprintf("Saved response body (%d bytes) to %s", len(entry.Body), saved)), true, nil
 		}
 		jb, mErr := json.Marshal(entry)
 		if mErr != nil {
@@ -516,6 +555,19 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		result := jsonText(rep)
 		result.StructuredContent = rep
+		return result, true, nil
+
+	case "web_vitals":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		vitals, err := p.WebVitals(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		result := jsonText(vitals)
+		result.StructuredContent = vitals
 		return result, true, nil
 
 	}

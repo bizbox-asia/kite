@@ -348,18 +348,25 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "list_network_requests",
-			Description: "List captured network requests (or WebSocket frames when type=websocket) of this session.",
+			Description: "List captured network requests (or WebSocket frames when type=websocket) with optional filters and clear.",
 			InputSchema: objectSchema(map[string]any{
-				"type":      enumProp("Traffic type: http (default), websocket, or all", "http", "websocket", "all"),
-				"since_seq": numberProp("Only return entries with seq > since_seq"),
+				"type":          enumProp("Traffic type: http (default), websocket, or all", "http", "websocket", "all"),
+				"since_seq":     numberProp("Only return entries with seq > since_seq"),
+				"url_contains":  stringProp("Filter by URL substring"),
+				"method":        stringProp("Filter by HTTP method"),
+				"status":        numberProp("Filter by HTTP status code"),
+				"resource_type": stringProp("Filter by CDP resourceType"),
+				"limit":         numberProp("Max entries to return"),
+				"clear":         boolProp("Clear captured network/console logs after reading"),
 			}),
 		},
 		{
 			Name:        "get_network_request",
-			Description: "Show one captured network request by id, with headers and optionally the response body.",
+			Description: "Show one captured network request by id, with headers, optional response body, and optional body_path export.",
 			InputSchema: objectSchema(map[string]any{
-				"id":   stringProp("Request id from list_network_requests"),
-				"body": boolProp("Include the response body (fetched on demand)"),
+				"id":        stringProp("Request id from list_network_requests"),
+				"body":      boolProp("Include the response body (fetched on demand)"),
+				"body_path": stringProp("Write response body to this path inside --output-dir"),
 			}, "id"),
 		},
 		{
@@ -367,6 +374,8 @@ func toolDefs() []Tool {
 			Description: "Return captured console messages and page errors (exceptions, network/CSP log entries).",
 			InputSchema: objectSchema(map[string]any{
 				"levels": stringsArrayProp("Optional levels to filter by, e.g. [\"error\"]"),
+				"limit":  numberProp("Max messages to return"),
+				"clear":  boolProp("Clear captured logs after reading"),
 			}),
 		},
 		{
@@ -643,6 +652,11 @@ func toolDefs() []Tool {
 		{
 			Name:        "check_challenge",
 			Description: "Check whether the current page presents a CAPTCHA or anti-bot challenge requiring human handoff (never auto-bypasses).",
+			InputSchema: objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "web_vitals",
+			Description: "Collect Core Web Vitals (TTFB, FCP, LCP, CLS, INP) for the current page.",
 			InputSchema: objectSchema(map[string]any{}),
 		},
 	}

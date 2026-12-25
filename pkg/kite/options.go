@@ -25,6 +25,7 @@ type config struct {
 	uploadRoots      []string
 	navigateSettle   bool
 	identityOverride bool
+	maxBodyBytes     int
 }
 
 // WithBinary sets the browser executable.
@@ -123,4 +124,15 @@ func WithExtraHeaders(headers map[string]string) Option {
 // no root is configured, <cwd>/uploads is used.
 func WithUploadRoots(roots ...string) Option {
 	return func(c *config) { c.uploadRoots = append(c.uploadRoots, roots...) }
+}
+
+// WithCaptureBodies enables opt-in eager response-body capture up to
+// maxBodyBytes per text-like response (0 = disabled; negative uses 64 KiB).
+func WithCaptureBodies(maxBodyBytes int) Option {
+	return func(c *config) {
+		if maxBodyBytes < 0 {
+			maxBodyBytes = 64 * 1024
+		}
+		c.maxBodyBytes = maxBodyBytes
+	}
 }

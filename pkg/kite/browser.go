@@ -53,6 +53,7 @@ type Browser struct {
 	extraHeaders   map[string]string
 	uploadRoots    []string
 	navigateSettle bool
+	maxBodyBytes   int
 
 	dialog atomic.Pointer[DialogPolicy]
 
@@ -129,6 +130,7 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	b.extraHeaders = cfg.extraHeaders
 	b.uploadRoots = append([]string(nil), cfg.uploadRoots...)
 	b.navigateSettle = cfg.navigateSettle
+	b.maxBodyBytes = cfg.maxBodyBytes
 	if profile != nil && cfg.userDataDir != "" {
 		updated := *profile
 		updated.LastUsed = time.Now().UTC().Format(time.RFC3339Nano)

@@ -113,6 +113,79 @@ func (p *Page) PerformanceMetrics(ctx context.Context) (map[string]float64, erro
 	return out, nil
 }
 
+// WebVitalsReport holds Core Web Vitals and navigation timing metrics. Unmeasured
+// metrics have nil pointers and are listed in Unmeasured.
+type WebVitalsReport struct {
+	TTFB       *float64 `json:"ttfb_ms,omitempty"`
+	FCP        *float64 `json:"fcp_ms,omitempty"`
+	LCP        *float64 `json:"lcp_ms,omitempty"`
+	CLS        *float64 `json:"cls,omitempty"`
+	INP        *float64 `json:"inp_ms,omitempty"`
+	Unmeasured []string `json:"unmeasured,omitempty"`
+}
+
+// WebVitals collects TTFB, FCP, LCP, CLS, and INP from the page's Performance
+// timeline without fabricating 0 for unmeasured vitals.
+func (p *Page) WebVitals(ctx context.Context) (WebVitalsReport, error) {
+	v, err := p.Eval(ctx, `() => {
+		const out = { ttfb: null, fcp: null, lcp: null, cls: null, inp: null };
+		try {
+			const nav = performance.getEntriesByType('navigation');
+			if (nav && nav.length > 0 && nav[0].responseStart >= 0) {
+				out.ttfb = nav[0].responseStart;
+			}
+			for (const pe of performance.getEntriesByType('paint') || []) {
+				if (pe.name === 'first-contentful-paint') out.fcp = pe.startTime;
+			}
+			const lcps = performance.getEntriesByType('largest-contentful-paint') || [];
+			if (lcps.length > 0) out.lcp = lcps[lcps.length - 1].startTime;
+			const shifts = performance.getEntriesByType('layout-shift') || [];
+			if (shifts.length > 0) {
+				let cls = 0;
+				for (const s of shifts) { if (!s.hadRecentInput) cls += s.value; }
+				out.cls = cls;
+			}
+		} catch (_) {}
+		return out;
+	}`)
+	if err != nil {
+		return WebVitalsReport{}, err
+	}
+	var raw struct {
+		TTFB *float64 `json:"ttfb"`
+		FCP  *float64 `json:"fcp"`
+		LCP  *float64 `json:"lcp"`
+		CLS  *float64 `json:"cls"`
+		INP  *float64 `json:"inp"`
+	}
+	if err := v.Unmarshal(&raw); err != nil {
+		return WebVitalsReport{}, err
+	}
+	rep := WebVitalsReport{
+		TTFB: raw.TTFB,
+		FCP:  raw.FCP,
+		LCP:  raw.LCP,
+		CLS:  raw.CLS,
+		INP:  raw.INP,
+	}
+	if rep.TTFB == nil {
+		rep.Unmeasured = append(rep.Unmeasured, "TTFB")
+	}
+	if rep.FCP == nil {
+		rep.Unmeasured = append(rep.Unmeasured, "FCP")
+	}
+	if rep.LCP == nil {
+		rep.Unmeasured = append(rep.Unmeasured, "LCP")
+	}
+	if rep.CLS == nil {
+		rep.Unmeasured = append(rep.Unmeasured, "CLS")
+	}
+	if rep.INP == nil {
+		rep.Unmeasured = append(rep.Unmeasured, "INP")
+	}
+	return rep, nil
+}
+
 func (b *Browser) finishTrace() {
 	b.traceMu.Lock()
 	if b.traceDone != nil {
