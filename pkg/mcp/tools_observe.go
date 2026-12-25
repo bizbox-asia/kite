@@ -510,7 +510,9 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return jsonText(rep), true, nil
+		result := jsonText(rep)
+		result.StructuredContent = rep
+		return result, true, nil
 
 	}
 	return ToolResult{}, false, nil

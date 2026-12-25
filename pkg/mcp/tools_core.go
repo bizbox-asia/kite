@@ -17,6 +17,15 @@ func toolError(err error) ToolResult {
 	return ToolResult{Content: []Content{{Type: "text", Text: err.Error()}}, IsError: true}
 }
 
+// navigateResult is the structuredContent of the navigate tool. Challenge is
+// present only when a CAPTCHA/anti-bot challenge was detected; Kite never
+// attempts to bypass it.
+type navigateResult struct {
+	URL                  string                `json:"url"`
+	HumanHandoffRequired bool                  `json:"human_handoff_required"`
+	Challenge            *kite.ChallengeReport `json:"challenge,omitempty"`
+}
+
 func (s *Server) callTool(ctx context.Context, name string, args map[string]any) (ToolResult, *rpcError) {
 	switch name {
 	case "navigate":
@@ -35,10 +44,22 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			return toolError(err), nil
 		}
 		msg := "Navigated to " + url
-		if ch, cErr := p.DetectChallenge(ctx); cErr == nil && ch.Detected {
-			msg += fmt.Sprintf(" [human_handoff_required: %s (%s)]", ch.Provider, ch.Reason)
+		res := ToolResult{Content: []Content{{Type: "text", Text: msg}}}
+		if ch, cErr := p.DetectChallenge(ctx); cErr == nil {
+			if ch.Detected {
+				msg += fmt.Sprintf(" [human_handoff_required: %s (%s)]", ch.Provider, ch.Reason)
+				res.Content[0].Text = msg
+			}
+			nav := navigateResult{
+				URL:                  url,
+				HumanHandoffRequired: ch.HumanHandoffRequired,
+			}
+			if ch.Detected {
+				nav.Challenge = &ch
+			}
+			res.StructuredContent = nav
 		}
-		return toolText(msg), nil
+		return res, nil
 
 	case "snapshot":
 		maxInline := 64 * 1024

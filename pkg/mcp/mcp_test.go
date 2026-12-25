@@ -251,6 +251,9 @@ func TestToolNames(t *testing.T) {
 		"performance_metrics": true,
 		"downloads":           true,
 		"fingerprint_report":  true,
+		"session":             true,
+		"check_challenge":     true,
+		"evaluate_batch":      true,
 		"profile_create":      true, "profile_show": true, "profile_export": true, "profile_list": true,
 	}
 
@@ -543,7 +546,7 @@ func TestExtraToolsE2E(t *testing.T) {
 	if got := h.text(h.call(20, "fill_form", map[string]any{"fields": []any{
 		map[string]any{"ref": searchRef, "value": "batch1"},
 		map[string]any{"ref": secondRef, "value": "batch2"},
-	}})); !strings.Contains(got, "Filled 2") {
+	}})); !strings.Contains(got, `"filled":2`) {
 		t.Fatalf("fill_form = %q", got)
 	}
 	if got := h.text(h.call(21, "get_attribute", map[string]any{"ref": searchRef, "name": "value"})); got != "batch1" {

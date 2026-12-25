@@ -1,6 +1,6 @@
 # Kite MCP Tools
 
-Total: 67 tools.
+Total: 70 tools.
 
 ### `navigate`
 
@@ -52,6 +52,10 @@ Input schema:
     "depth": {
       "description": "Max tree depth (default 14)",
       "type": "number"
+    },
+    "diff": {
+      "description": "Return a diff against the previous cached snapshot",
+      "type": "boolean"
     },
     "frame": {
       "description": "Scope the snapshot to one frame from list_frames (main, f1, ...)",
@@ -112,7 +116,7 @@ Input schema:
 ### `evaluate`
 
 - Title: Evaluate JavaScript
-- Description: Evaluate a JavaScript expression in the page. A function expression is invoked, e.g. "k => k + 1".
+- Description: Evaluate a JavaScript expression in the page. A function expression is invoked with optional args, e.g. "k => k + 1".
 - Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -120,6 +124,10 @@ Input schema:
 ```json
 {
   "properties": {
+    "args": {
+      "description": "Optional arguments passed to a function script",
+      "type": "array"
+    },
     "script": {
       "description": "JavaScript expression or function",
       "type": "string"
@@ -127,6 +135,32 @@ Input schema:
   },
   "required": [
     "script"
+  ],
+  "type": "object"
+}
+```
+
+### `evaluate_batch`
+
+- Title: Evaluate JavaScript batch
+- Description: Evaluate multiple JavaScript expressions in a single CDP roundtrip and return an array of results.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "scripts": {
+      "description": "JavaScript expressions to evaluate in order",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "scripts"
   ],
   "type": "object"
 }
@@ -413,6 +447,10 @@ Input schema:
       ],
       "type": "string"
     },
+    "frame": {
+      "description": "Frame ref from list_frames (main, f1, ...)",
+      "type": "string"
+    },
     "include_hidden": {
       "description": "Include display:none/visibility:hidden/content-visibility:hidden elements",
       "type": "boolean"
@@ -424,6 +462,19 @@ Input schema:
     "max_inline": {
       "description": "Auto-save full markdown to reads/ when it exceeds this many bytes (default 65536)",
       "type": "number"
+    },
+    "metadata": {
+      "description": "Prepend YAML frontmatter with title and url",
+      "type": "boolean"
+    },
+    "mode": {
+      "description": "Extraction mode: full (default), main, or article",
+      "enum": [
+        "full",
+        "main",
+        "article"
+      ],
+      "type": "string"
     },
     "offset": {
       "description": "Rune offset into the markdown (default 0)",
@@ -832,8 +883,16 @@ Input schema:
       "description": "Extra response headers",
       "type": "object"
     },
+    "method": {
+      "description": "Optional HTTP method filter (e.g. POST)",
+      "type": "string"
+    },
     "pattern": {
       "description": "URL glob pattern",
+      "type": "string"
+    },
+    "resource_type": {
+      "description": "Optional CDP ResourceType filter (e.g. Image, Script, Stylesheet, Font)",
       "type": "string"
     },
     "status": {
@@ -1182,14 +1241,28 @@ Input schema:
 ### `list_network_requests`
 
 - Title: List network requests
-- Description: List captured network requests of this session.
+- Description: List captured network requests (or WebSocket frames when type=websocket) of this session.
 - Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "since_seq": {
+      "description": "Only return entries with seq \u003e since_seq",
+      "type": "number"
+    },
+    "type": {
+      "description": "Traffic type: http (default), websocket, or all",
+      "enum": [
+        "http",
+        "websocket",
+        "all"
+      ],
+      "type": "string"
+    }
+  },
   "type": "object"
 }
 ```
@@ -2146,6 +2219,74 @@ Input schema:
 
 - Title: Get fingerprint report
 - Description: Run stealth self-checks (navigator.webdriver, Runtime leak, UA/platform coherence) and return fingerprint + audit telemetry.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `session`
+
+- Title: Manage browser sessions
+- Description: Manage isolated multi-profile browser sessions: open, switch, list, or close.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "action": {
+      "description": "Session action",
+      "enum": [
+        "open",
+        "switch",
+        "list",
+        "close"
+      ],
+      "type": "string"
+    },
+    "id": {
+      "description": "Session ID for open/switch/close",
+      "type": "string"
+    },
+    "locale": {
+      "description": "Locale override for action=open",
+      "type": "string"
+    },
+    "profile_dir": {
+      "description": "User data directory for action=open",
+      "type": "string"
+    },
+    "proxy": {
+      "description": "Proxy URL for action=open",
+      "type": "string"
+    },
+    "timezone": {
+      "description": "Timezone override for action=open",
+      "type": "string"
+    },
+    "user_agent": {
+      "description": "User-Agent override for action=open",
+      "type": "string"
+    }
+  },
+  "required": [
+    "action"
+  ],
+  "type": "object"
+}
+```
+
+### `check_challenge`
+
+- Title: Check bot challenge
+- Description: Check whether the current page presents a CAPTCHA or anti-bot challenge requiring human handoff (never auto-bypasses).
 - Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
 
 Input schema:
