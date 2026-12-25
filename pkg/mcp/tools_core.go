@@ -4,17 +4,44 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"time"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
+
+var urlCredRE = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@\s:]+):([^/@\s]+)@`)
+
+func scrubErrorText(s string) string {
+	return urlCredRE.ReplaceAllString(s, "${1}[redacted]:[redacted]@")
+}
 
 func toolText(text string) ToolResult {
 	return ToolResult{Content: []Content{{Type: "text", Text: text}}}
 }
 
 func toolError(err error) ToolResult {
-	return ToolResult{Content: []Content{{Type: "text", Text: err.Error()}}, IsError: true}
+	if err == nil {
+		return ToolResult{IsError: true}
+	}
+	ke := kite.ClassifyError(err)
+	msg := scrubErrorText(err.Error())
+	sc := map[string]any{
+		"code":      string(ke.Code),
+		"message":   msg,
+		"retryable": ke.Retryable,
+	}
+	if ke.Hint != "" {
+		sc["hint"] = ke.Hint
+	}
+	if ke.RetryAfterMs > 0 {
+		sc["retry_after_ms"] = ke.RetryAfterMs
+	}
+	return ToolResult{
+		Content:           []Content{{Type: "text", Text: msg}},
+		IsError:           true,
+		StructuredContent: sc,
+	}
 }
 
 // navigateResult is the structuredContent of the navigate tool. Challenge is

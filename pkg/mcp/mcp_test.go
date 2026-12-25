@@ -753,3 +753,23 @@ func TestEvaluateArgsAndBatch(t *testing.T) {
 		t.Fatalf("evaluate_batch = %+v", out)
 	}
 }
+
+func TestToolErrorStructuredContent(t *testing.T) {
+	res := toolError(fmt.Errorf("proxy http://alice:secretpass@127.0.0.1:8080 failed"))
+	if !res.IsError {
+		t.Fatal("expected IsError=true")
+	}
+	if strings.Contains(res.Content[0].Text, "secretpass") {
+		t.Fatalf("secret leaked in text: %q", res.Content[0].Text)
+	}
+	sc, ok := res.StructuredContent.(map[string]any)
+	if !ok {
+		t.Fatalf("expected StructuredContent map, got %T", res.StructuredContent)
+	}
+	if sc["code"] != "proxy_failed" || sc["retryable"] != true {
+		t.Fatalf("StructuredContent = %+v", sc)
+	}
+	if strings.Contains(fmt.Sprint(sc["message"]), "secretpass") {
+		t.Fatalf("secret leaked in StructuredContent: %+v", sc)
+	}
+}
