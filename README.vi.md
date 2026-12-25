@@ -102,38 +102,38 @@ Một binary Go tĩnh duy nhất nói chuyện **WebSocket hoặc Pipe CDP** tr�
 
 ```bash
 npx -y @bizbox/kite-mcp doctor
+# hoặc cài global:
+npm install -g @bizbox/kite-mcp
 ```
 
-**Linux / macOS:**
+**Linux / macOS (binary độc lập):**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh
 ```
 
-**Windows (PowerShell):**
+**Windows (PowerShell binary độc lập):**
 
 ```powershell
 irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
 ```
 
-Cả hai script tự động cài `kite-mcp` (tải bản release hoặc build từ Go source), cấu hình `PATH` và chạy `kite-mcp doctor`.
-
 ### Cài đặt nhanh dành cho AI Agents
 
-Đăng ký `kite` trực tiếp qua CLI:
+Đăng ký `kite` trực tiếp qua CLI (dùng `npx -y @bizbox/kite-mcp`, không cần cài Go):
 
 ```bash
 # Claude Code
-claude mcp add kite -- kite-mcp --headless
+claude mcp add kite -- npx -y @bizbox/kite-mcp --headless
 
 # Codex CLI
-codex mcp add kite -- kite-mcp --headless
+codex mcp add kite -- npx -y @bizbox/kite-mcp --headless
 ```
 
 Hoặc copy-paste prompt sau vào **Claude Code, Cursor, OpenCode, Codex hoặc Antigravity** để agent tự cài đặt và kiểm tra môi trường:
 
 ```text
-Cài đặt kite-mcp từ GitHub (`curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh` trên Linux/macOS, hoặc `irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex` trên Windows), chạy `kite-mcp doctor --json` để kiểm tra trình duyệt/profile, rồi thêm `kite` (`kite-mcp --headless`) vào cấu hình MCP client của tôi.
+Chạy `npx -y @bizbox/kite-mcp doctor --json` để kiểm tra trình duyệt/profile, rồi thêm `kite` (`npx -y @bizbox/kite-mcp --headless`) vào cấu hình MCP client của tôi.
 ```
 
 ### Cài bằng Go / Build từ mã nguồn
@@ -231,8 +231,8 @@ Các sửa lỗi tự động an toàn (`--fix`, mặc định `true`): tạo th
 {
   "mcpServers": {
     "kite": {
-      "command": "kite-mcp",
-      "args": ["--headless"]
+      "command": "npx",
+      "args": ["-y", "@bizbox/kite-mcp", "--headless"]
     }
   }
 }
@@ -247,8 +247,8 @@ Các sửa lỗi tự động an toàn (`--fix`, mặc định `true`): tạo th
 {
   "mcpServers": {
     "kite": {
-      "command": "kite-mcp",
-      "args": ["--headless", "--runtime-events"]
+      "command": "npx",
+      "args": ["-y", "@bizbox/kite-mcp", "--headless", "--runtime-events"]
     }
   }
 }
@@ -261,8 +261,8 @@ Các sửa lỗi tự động an toàn (`--fix`, mặc định `true`): tạo th
 
 ```toml
 [mcp_servers.kite]
-command = "kite-mcp"
-args = ["--headless"]
+command = "npx"
+args = ["-y", "@bizbox/kite-mcp", "--headless"]
 ```
 
 </details>
@@ -275,7 +275,7 @@ args = ["--headless"]
   "mcp": {
     "kite": {
       "type": "local",
-      "command": ["kite-mcp", "--headless"]
+      "command": ["npx", "-y", "@bizbox/kite-mcp", "--headless"]
     }
   }
 }

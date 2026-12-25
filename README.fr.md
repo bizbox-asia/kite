@@ -116,10 +116,10 @@ Enregistrez `kite` directement via CLI :
 
 ```bash
 # Claude Code
-claude mcp add kite -- kite-mcp --headless
+claude mcp add kite -- npx -y @bizbox/kite-mcp --headless
 
 # Codex CLI
-codex mcp add kite -- kite-mcp --headless
+codex mcp add kite -- npx -y @bizbox/kite-mcp --headless
 ```
 
 Ou collez ce prompt dans **Claude Code, Cursor, OpenCode, Codex ou Antigravity** :
@@ -166,8 +166,8 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | kite-mcp
 {
   "mcpServers": {
     "kite": {
-      "command": "kite-mcp",
-      "args": ["--headless"]
+      "command": "npx",
+      "args": ["-y", "@bizbox/kite-mcp", "--headless"]
     }
   }
 }
@@ -182,8 +182,8 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | kite-mcp
 {
   "mcpServers": {
     "kite": {
-      "command": "kite-mcp",
-      "args": ["--headless", "--runtime-events"]
+      "command": "npx",
+      "args": ["-y", "@bizbox/kite-mcp", "--headless", "--runtime-events"]
     }
   }
 }
@@ -196,8 +196,8 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | kite-mcp
 
 ```toml
 [mcp_servers.kite]
-command = "kite-mcp"
-args = ["--headless"]
+command = "npx"
+args = ["-y", "@bizbox/kite-mcp", "--headless"]
 ```
 
 </details>
@@ -210,7 +210,7 @@ args = ["--headless"]
   "mcp": {
     "kite": {
       "type": "local",
-      "command": ["kite-mcp", "--headless"]
+      "command": ["npx", "-y", "@bizbox/kite-mcp", "--headless"]
     }
   }
 }

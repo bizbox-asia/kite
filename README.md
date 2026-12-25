@@ -102,38 +102,38 @@ Measured on Windows 10 (2× Intel Xeon E5-2697 v2, 24 cores / 48 logical), Go 1.
 
 ```bash
 npx -y @bizbox/kite-mcp doctor
+# or install globally:
+npm install -g @bizbox/kite-mcp
 ```
 
-**Linux / macOS:**
+**Linux / macOS (standalone binary):**
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh
 ```
 
-**Windows (PowerShell):**
+**Windows (PowerShell standalone binary):**
 
 ```powershell
 irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
 ```
 
-Both scripts install `kite-mcp` (from GitHub Releases or Go source fallback), configure `PATH`, and run `kite-mcp doctor`.
-
 ### Quick Setup for AI Agents
 
-Register `kite` directly via CLI:
+Register `kite` directly via CLI (uses `npx -y @bizbox/kite-mcp`, no Go required):
 
 ```bash
 # Claude Code
-claude mcp add kite -- kite-mcp --headless
+claude mcp add kite -- npx -y @bizbox/kite-mcp --headless
 
 # Codex CLI
-codex mcp add kite -- kite-mcp --headless
+codex mcp add kite -- npx -y @bizbox/kite-mcp --headless
 ```
 
 Or paste this prompt into **Claude Code, Cursor, OpenCode, Codex, or Antigravity** to let the agent install and verify Kite automatically:
 
 ```text
-Install kite-mcp from GitHub (`curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh` on Linux/macOS, or `irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex` on Windows), run `kite-mcp doctor --json` to verify browser/profile health, and add `kite` (`kite-mcp --headless`) to my MCP client configuration.
+Run `npx -y @bizbox/kite-mcp doctor --json` to verify browser/profile health, and add `kite` (`npx -y @bizbox/kite-mcp --headless`) to my MCP client configuration.
 ```
 
 ### Install with Go / Build from Source
@@ -231,8 +231,8 @@ Safe auto-fixes (`--fix`, default `true`): create missing output/upload/profile 
 {
   "mcpServers": {
     "kite": {
-      "command": "kite-mcp",
-      "args": ["--headless"]
+      "command": "npx",
+      "args": ["-y", "@bizbox/kite-mcp", "--headless"]
     }
   }
 }
@@ -247,8 +247,8 @@ Safe auto-fixes (`--fix`, default `true`): create missing output/upload/profile 
 {
   "mcpServers": {
     "kite": {
-      "command": "kite-mcp",
-      "args": ["--headless", "--runtime-events"]
+      "command": "npx",
+      "args": ["-y", "@bizbox/kite-mcp", "--headless", "--runtime-events"]
     }
   }
 }
@@ -261,8 +261,8 @@ Safe auto-fixes (`--fix`, default `true`): create missing output/upload/profile 
 
 ```toml
 [mcp_servers.kite]
-command = "kite-mcp"
-args = ["--headless"]
+command = "npx"
+args = ["-y", "@bizbox/kite-mcp", "--headless"]
 ```
 
 </details>
@@ -275,7 +275,7 @@ args = ["--headless"]
   "mcp": {
     "kite": {
       "type": "local",
-      "command": ["kite-mcp", "--headless"]
+      "command": ["npx", "-y", "@bizbox/kite-mcp", "--headless"]
     }
   }
 }

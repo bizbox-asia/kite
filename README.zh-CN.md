@@ -118,10 +118,10 @@ irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 
 
 ```bash
 # Claude Code
-claude mcp add kite -- kite-mcp --headless
+claude mcp add kite -- npx -y @bizbox/kite-mcp --headless
 
 # Codex CLI
-codex mcp add kite -- kite-mcp --headless
+codex mcp add kite -- npx -y @bizbox/kite-mcp --headless
 ```
 
 或将以下 Prompt 直接粘贴给 **Claude Code、Cursor、OpenCode、Codex 或 Antigravity**，让 Agent 自动完成安装与检测：
@@ -183,8 +183,8 @@ kite-mcp doctor --user-data-dir ./profiles/shop --timezone Asia/Ho_Chi_Minh --lo
 {
   "mcpServers": {
     "kite": {
-      "command": "kite-mcp",
-      "args": ["--headless"]
+      "command": "npx",
+      "args": ["-y", "@bizbox/kite-mcp", "--headless"]
     }
   }
 }
@@ -199,8 +199,8 @@ kite-mcp doctor --user-data-dir ./profiles/shop --timezone Asia/Ho_Chi_Minh --lo
 {
   "mcpServers": {
     "kite": {
-      "command": "kite-mcp",
-      "args": ["--headless", "--runtime-events"]
+      "command": "npx",
+      "args": ["-y", "@bizbox/kite-mcp", "--headless", "--runtime-events"]
     }
   }
 }
@@ -213,8 +213,8 @@ kite-mcp doctor --user-data-dir ./profiles/shop --timezone Asia/Ho_Chi_Minh --lo
 
 ```toml
 [mcp_servers.kite]
-command = "kite-mcp"
-args = ["--headless"]
+command = "npx"
+args = ["-y", "@bizbox/kite-mcp", "--headless"]
 ```
 
 </details>
@@ -227,7 +227,7 @@ args = ["--headless"]
   "mcp": {
     "kite": {
       "type": "local",
-      "command": ["kite-mcp", "--headless"]
+      "command": ["npx", "-y", "@bizbox/kite-mcp", "--headless"]
     }
   }
 }

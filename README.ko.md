@@ -118,10 +118,10 @@ CLI로 `kite` 직접 등록:
 
 ```bash
 # Claude Code
-claude mcp add kite -- kite-mcp --headless
+claude mcp add kite -- npx -y @bizbox/kite-mcp --headless
 
 # Codex CLI
-codex mcp add kite -- kite-mcp --headless
+codex mcp add kite -- npx -y @bizbox/kite-mcp --headless
 ```
 
 또는 아래 프롬프트를 **Claude Code, Cursor, OpenCode, Codex, Antigravity**에 붙여넣어 자동 설치하세요:
@@ -173,8 +173,8 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | kite-mcp
 {
   "mcpServers": {
     "kite": {
-      "command": "kite-mcp",
-      "args": ["--headless"]
+      "command": "npx",
+      "args": ["-y", "@bizbox/kite-mcp", "--headless"]
     }
   }
 }
@@ -189,8 +189,8 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | kite-mcp
 {
   "mcpServers": {
     "kite": {
-      "command": "kite-mcp",
-      "args": ["--headless", "--runtime-events"]
+      "command": "npx",
+      "args": ["-y", "@bizbox/kite-mcp", "--headless", "--runtime-events"]
     }
   }
 }
@@ -203,8 +203,8 @@ echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | kite-mcp
 
 ```toml
 [mcp_servers.kite]
-command = "kite-mcp"
-args = ["--headless"]
+command = "npx"
+args = ["-y", "@bizbox/kite-mcp", "--headless"]
 ```
 
 </details>
@@ -217,7 +217,7 @@ args = ["--headless"]
   "mcp": {
     "kite": {
       "type": "local",
-      "command": ["kite-mcp", "--headless"]
+      "command": ["npx", "-y", "@bizbox/kite-mcp", "--headless"]
     }
   }
 }
