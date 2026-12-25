@@ -247,3 +247,32 @@ func TestExtractStructured(t *testing.T) {
 		t.Fatalf("Extract schema items = %+v", schemaRes.Items)
 	}
 }
+
+func TestReadInlineSemanticsAndSpacing(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<!doctype html><html><body>
+		  <p><span>Hello</span> <span>World</span></p>
+		  <p>Use <strong>bold</strong>, <em>italic</em>, and <code>x := 1</code> inline.</p>
+		</body></html>`))
+	}))
+	defer srv.Close()
+
+	b, _ := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	p, err := b.Page(ctx, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	md, err := p.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"Hello World", "**bold**", "*italic*", "`x := 1`"} {
+		if !strings.Contains(md, want) {
+			t.Fatalf("Read missing inline/spacing %q in:\n%s", want, md)
+		}
+	}
+}

@@ -160,6 +160,13 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		_ = enc.Encode(v)
 	}
 
+	var (
+		inflightMu sync.Mutex
+		inflight   = map[string]context.CancelFunc{}
+		wg         sync.WaitGroup
+	)
+	defer wg.Wait()
+
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
 		if len(line) == 0 {
@@ -171,7 +178,42 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			continue
 		}
 		if req.ID == nil {
-			continue // notification: initialized, cancelled, ...
+			if req.Method == "notifications/cancelled" {
+				var p struct {
+					RequestID json.RawMessage `json:"requestId"`
+				}
+				if json.Unmarshal(req.Params, &p) == nil && len(p.RequestID) > 0 {
+					key := string(bytes.TrimSpace(p.RequestID))
+					inflightMu.Lock()
+					cancel := inflight[key]
+					inflightMu.Unlock()
+					if cancel != nil {
+						cancel()
+					}
+				}
+			}
+			continue
+		}
+		if req.Method == "tools/call" {
+			idKey := string(bytes.TrimSpace(req.ID))
+			reqCtx, cancel := context.WithCancel(ctx)
+			inflightMu.Lock()
+			inflight[idKey] = cancel
+			inflightMu.Unlock()
+			wg.Add(1)
+			go func(r request, cctx context.Context, cfn context.CancelFunc, key string) {
+				defer wg.Done()
+				defer func() {
+					inflightMu.Lock()
+					delete(inflight, key)
+					inflightMu.Unlock()
+					cfn()
+				}()
+				if resp := s.handle(cctx, r); resp != nil {
+					write(resp)
+				}
+			}(req, reqCtx, cancel, idKey)
+			continue
 		}
 		if resp := s.handle(ctx, req); resp != nil {
 			write(resp)

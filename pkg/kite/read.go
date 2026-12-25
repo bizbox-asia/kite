@@ -146,6 +146,7 @@ const readScript = `(opts) => {
     if (node.nodeType === 3) {
       const t = node.textContent.replace(/\s+/g, ' ');
       if (t.trim()) out.push(t);
+      else if (/\s/.test(node.textContent) && out.length > 0) out.push(' ');
       return;
     }
     if (node.nodeType !== 1) return;
@@ -160,6 +161,22 @@ const readScript = `(opts) => {
     if (tag === 'a') {
       const href = el.getAttribute('href');
       out.push('[' + txt(el) + '](' + (href !== null ? href : (el.href || '')) + ')');
+      return;
+    }
+    if (tag === 'strong' || tag === 'b') {
+      const s = txt(el);
+      if (s) out.push('**' + s + '**');
+      return;
+    }
+    if (tag === 'em' || tag === 'i') {
+      const s = txt(el);
+      if (s) out.push('*' + s + '*');
+      return;
+    }
+    if (tag === 'code') {
+      const s = txt(el);
+      const tick = String.fromCharCode(96);
+      if (s) out.push(tick + s + tick);
       return;
     }
     if (tag === 'img') {
