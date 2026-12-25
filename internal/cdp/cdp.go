@@ -122,6 +122,20 @@ func (c *Conn) OnEvent(fn func(Event)) {
 
 // Call sends a command and decodes its result into result (when non-nil).
 func (c *Conn) Call(ctx context.Context, sessionID, method string, params, result any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case <-c.closed:
+		return c.err()
+	default:
+	}
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+	}
+
 	ch := msgChanPool.Get().(chan *Message)
 	c.mu.Lock()
 	c.nextID++
@@ -137,9 +151,31 @@ func (c *Conn) Call(ctx context.Context, sessionID, method string, params, resul
 		msgChanPool.Put(ch)
 		return err
 	}
-	c.writeMu.Lock()
-	err = c.t.Write(b)
-	c.writeMu.Unlock()
+
+	writeDone := make(chan error, 1)
+	go func() {
+		c.writeMu.Lock()
+		defer c.writeMu.Unlock()
+		if err := ctx.Err(); err != nil {
+			writeDone <- err
+			return
+		}
+		writeDone <- c.t.Write(b)
+	}()
+
+	select {
+	case err = <-writeDone:
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return ctx.Err()
+	case <-c.closed:
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return c.err()
+	}
 	if err != nil {
 		c.mu.Lock()
 		delete(c.pending, id)

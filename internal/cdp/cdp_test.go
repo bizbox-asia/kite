@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -593,4 +594,64 @@ func FuzzPipeRead(f *testing.F) {
 		}
 		_ = c.Close()
 	})
+}
+
+type blockingWriteTransport struct {
+	block   chan struct{}
+	written atomic.Int32
+	closed  chan struct{}
+}
+
+func (b *blockingWriteTransport) Read() ([]byte, error) {
+	<-b.closed
+	return nil, errors.New("closed")
+}
+
+func (b *blockingWriteTransport) Write([]byte) error {
+	b.written.Add(1)
+	<-b.block
+	return nil
+}
+
+func (b *blockingWriteTransport) Close() error {
+	select {
+	case <-b.closed:
+	default:
+		close(b.closed)
+	}
+	return nil
+}
+
+func TestCallPreCancelledContext(t *testing.T) {
+	tr := &blockingWriteTransport{block: make(chan struct{}), closed: make(chan struct{})}
+	defer close(tr.block)
+	c := newConn(tr)
+	defer func() { _ = c.Close() }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := c.Call(ctx, "", "Page.navigate", nil, nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Call(cancelled) = %v, want context.Canceled", err)
+	}
+	if tr.written.Load() != 0 {
+		t.Fatalf("expected 0 writes on pre-cancelled context, got %d", tr.written.Load())
+	}
+}
+
+func TestCallContextAwareBlockedWrite(t *testing.T) {
+	tr := &blockingWriteTransport{block: make(chan struct{}), closed: make(chan struct{})}
+	defer close(tr.block)
+	c := newConn(tr)
+	defer func() { _ = c.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := c.Call(ctx, "", "Page.navigate", nil, nil)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Call(blocked write) = %v, want context.DeadlineExceeded", err)
+	}
+	if time.Since(start) > 500*time.Millisecond {
+		t.Fatalf("Call(blocked write) took too long: %v", time.Since(start))
+	}
 }

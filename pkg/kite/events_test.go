@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/bizbox-asia/kite/internal/cdp"
 )
 
 func TestEventLogRing(t *testing.T) {
@@ -125,5 +127,32 @@ func TestConsoleAndNetworkCapture(t *testing.T) {
 	}
 	if b64 || body != "payload" {
 		t.Fatalf("body = %q base64=%v", body, b64)
+	}
+}
+
+func TestPriorityEventsAndDropCounter(t *testing.T) {
+	b := &Browser{
+		events:         make(chan cdp.Event, 2),
+		priorityEvents: make(chan cdp.Event, 4),
+		stopEvents:     make(chan struct{}),
+		log:            NewEventLog(),
+	}
+	defer close(b.stopEvents)
+
+	// Fill the non-critical buffer without an active consumer and overflow it.
+	for i := 0; i < 5; i++ {
+		b.dispatchEvent(cdp.Event{Method: "Runtime.consoleAPICalled"})
+	}
+	if got := b.DroppedEvents(); got != 3 {
+		t.Fatalf("DroppedEvents() = %d, want 3", got)
+	}
+	// Critical events must still enqueue into priorityEvents without dropping.
+	b.dispatchEvent(cdp.Event{Method: "Page.javascriptDialogOpening"})
+	b.dispatchEvent(cdp.Event{Method: "Fetch.requestPaused"})
+	if len(b.priorityEvents) != 2 {
+		t.Fatalf("priorityEvents len = %d, want 2", len(b.priorityEvents))
+	}
+	if got := b.DroppedEvents(); got != 3 {
+		t.Fatalf("DroppedEvents() changed after critical events: %d", got)
 	}
 }

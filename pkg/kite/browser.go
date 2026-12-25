@@ -30,8 +30,10 @@ type Browser struct {
 	routeMu      sync.RWMutex
 	fetchEnabled bool
 
-	events     chan cdp.Event
-	stopEvents chan struct{}
+	events         chan cdp.Event
+	priorityEvents chan cdp.Event
+	droppedEvents  atomic.Uint64
+	stopEvents     chan struct{}
 	closeOnce  sync.Once
 	closeErr   error
 
@@ -142,44 +144,68 @@ func newBrowser(conn *cdp.Conn) *Browser {
 		sessionTargets: map[string]string{},
 		ownedTargets:   map[string]bool{},
 		events:         make(chan cdp.Event, 256),
+		priorityEvents: make(chan cdp.Event, 256),
 		stopEvents:     make(chan struct{}),
 		log:            NewEventLog(),
 		navigateSettle: true,
 	}
 	b.dialog.Store(&DialogPolicy{Accept: true})
-	conn.OnEvent(func(e cdp.Event) {
-		switch e.Method {
-		case "Tracing.dataCollected":
-			b.collectTrace(e.Params)
-			return
-		case "Tracing.tracingComplete":
-			b.finishTrace()
-			return
-		case "Page.screencastFrame":
-			b.collectScreencastFrame(e.SessionID, e.Params)
-			return
-		case "HeapProfiler.addHeapSnapshotChunk":
-			b.collectHeapChunk(e.SessionID, e.Params)
-			return
-		case "HeapProfiler.reportHeapSnapshotProgress":
-			b.heapSnapshotProgress(e.SessionID, e.Params)
-			return
-		}
-		if e.Method == "Fetch.requestPaused" {
-			// Never drop a paused request: the browser waits for our answer.
-			select {
-			case b.events <- e:
-			case <-b.stopEvents:
-			}
-			return
-		}
-		select {
-		case b.events <- e:
-		default: // never let event delivery block the protocol reader
-		}
-	})
+	conn.OnEvent(b.dispatchEvent)
 	go b.eventLoop()
 	return b
+}
+
+// DroppedEvents returns the number of non-critical CDP events dropped due to
+// eventLoop backpressure.
+func (b *Browser) DroppedEvents() uint64 {
+	return b.droppedEvents.Load()
+}
+
+func isCriticalCDPEvent(method string) bool {
+	switch method {
+	case "Fetch.requestPaused",
+		"Page.javascriptDialogOpening",
+		"Target.targetDestroyed",
+		"Target.detachedFromTarget",
+		"Inspector.targetCrashed",
+		"Page.fileChooserOpened":
+		return true
+	default:
+		return false
+	}
+}
+
+func (b *Browser) dispatchEvent(e cdp.Event) {
+	switch e.Method {
+	case "Tracing.dataCollected":
+		b.collectTrace(e.Params)
+		return
+	case "Tracing.tracingComplete":
+		b.finishTrace()
+		return
+	case "Page.screencastFrame":
+		b.collectScreencastFrame(e.SessionID, e.Params)
+		return
+	case "HeapProfiler.addHeapSnapshotChunk":
+		b.collectHeapChunk(e.SessionID, e.Params)
+		return
+	case "HeapProfiler.reportHeapSnapshotProgress":
+		b.heapSnapshotProgress(e.SessionID, e.Params)
+		return
+	}
+	if isCriticalCDPEvent(e.Method) {
+		// Never drop critical lifecycle/dialog/fetch/file-chooser events.
+		select {
+		case b.priorityEvents <- e:
+		case <-b.stopEvents:
+		}
+		return
+	}
+	select {
+	case b.events <- e:
+	default:
+		b.droppedEvents.Add(1)
+	}
 }
 
 // Page opens a new tab and optionally navigates it.
@@ -452,11 +478,20 @@ func (b *Browser) pageForSession(sessionID string) *Page {
 
 func (b *Browser) eventLoop() {
 	for {
+		var e cdp.Event
 		select {
 		case <-b.stopEvents:
 			return
-		case e := <-b.events:
-			switch e.Method {
+		case e = <-b.priorityEvents:
+		default:
+			select {
+			case <-b.stopEvents:
+				return
+			case e = <-b.priorityEvents:
+			case e = <-b.events:
+			}
+		}
+		switch e.Method {
 			case "Page.javascriptDialogOpening":
 				pol := DialogPolicy{Accept: true}
 				if stored := b.dialog.Load(); stored != nil {
@@ -515,9 +550,8 @@ func (b *Browser) eventLoop() {
 					})
 					b.log.FinishRequest(done.RequestID)
 				}
-			case "Fetch.requestPaused":
-				b.handleRequestPaused(e.SessionID, e.Params)
-			}
+		case "Fetch.requestPaused":
+			b.handleRequestPaused(e.SessionID, e.Params)
 		}
 	}
 }
