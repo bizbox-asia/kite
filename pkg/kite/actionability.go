@@ -3,6 +3,7 @@ package kite
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -17,14 +18,29 @@ func (p *Page) actionCenterForce(ctx context.Context, ref string, timeout time.D
 		timeout = DefaultActionTimeout
 	}
 	deadline := time.Now().Add(timeout)
+	havePrev := false
+	var prevX, prevY float64
 	for {
 		x, y, reason, err := p.elementCenter(ctx, ref, force)
 		if err != nil {
 			return 0, 0, err
 		}
 		if reason == "" {
-			return x, y, nil
+			if havePrev && math.Abs(x-prevX) <= 2 && math.Abs(y-prevY) <= 2 {
+				return x, y, nil
+			}
+			prevX, prevY, havePrev = x, y, true
+			if time.Now().After(deadline) {
+				return x, y, nil
+			}
+			select {
+			case <-ctx.Done():
+				return 0, 0, ctx.Err()
+			case <-time.After(25 * time.Millisecond):
+			}
+			continue
 		}
+		havePrev = false
 		if time.Now().After(deadline) {
 			return 0, 0, fmt.Errorf("%w: %s is %s after %s", ErrUnknownRef, ref, reason, timeout)
 		}

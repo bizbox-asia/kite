@@ -313,20 +313,20 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		return toolText("Files set"), true, nil
 
 	case "fill_form":
-		fields, err := decodeArg[[]fillField](args, "fields")
+		fields, err := decodeArg[[]kite.FillField](args, "fields")
 		if err != nil {
 			return toolError(err), true, nil
 		}
+		submit, _ := args["submit"].(bool)
 		p, err := s.currentPage(ctx)
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		for _, f := range fields {
-			if err := p.Fill(ctx, f.Ref, f.Value); err != nil {
-				return toolError(err), true, nil
-			}
+		res, err := p.FillForm(ctx, kite.FillFormOptions{Fields: fields, Submit: submit})
+		if err != nil {
+			return toolError(err), true, nil
 		}
-		return toolText(fmt.Sprintf("Filled %d fields", len(fields))), true, nil
+		return jsonText(res), true, nil
 
 	case "act":
 		action, err := argString(args, "action")

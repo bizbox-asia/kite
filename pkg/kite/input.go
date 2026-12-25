@@ -265,6 +265,9 @@ func (p *Page) focusRef(ctx context.Context, ref string, selectAll bool) (string
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return 'missing';
 		if (el.disabled) return 'disabled';
+		if (el.readOnly || el.getAttribute('readonly') !== null) return 'readonly';
+		if (el.getAttribute('aria-disabled') === 'true') return 'aria-disabled';
+		if (el.closest && el.closest('[inert]') !== null) return 'inert';
 		if (el.checkVisibility && !el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true })) return 'hidden';
 		el.focus();
 		if (selectAll && el.select) el.select();
@@ -274,6 +277,212 @@ func (p *Page) focusRef(ctx context.Context, ref string, selectAll bool) (string
 		return "", err
 	}
 	return v.String(), nil
+}
+
+// Clear focuses ref and clears its value, dispatching input/change events.
+func (p *Page) Clear(ctx context.Context, ref string, timeout ...time.Duration) error {
+	if err := p.actionFocus(ctx, ref, true, firstTimeout(timeout)); err != nil {
+		return err
+	}
+	if err := p.verifyFill(ctx, ref, ""); err != nil {
+		return err
+	}
+	p.setCachedValue(ref, "")
+	return nil
+}
+
+// Focus focuses ref without clicking or modifying its value.
+func (p *Page) Focus(ctx context.Context, ref string) error {
+	v, err := p.Eval(ctx, `(ref) => {
+		const el = window.__kite_refs && window.__kite_refs[ref];
+		if (!el) return false;
+		el.focus();
+		return true;
+	}`, ref)
+	if err != nil {
+		return err
+	}
+	var ok bool
+	if err := v.Unmarshal(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrUnknownRef
+	}
+	return nil
+}
+
+// Blur removes focus from ref.
+func (p *Page) Blur(ctx context.Context, ref string) error {
+	v, err := p.Eval(ctx, `(ref) => {
+		const el = window.__kite_refs && window.__kite_refs[ref];
+		if (!el) return false;
+		el.blur();
+		return true;
+	}`, ref)
+	if err != nil {
+		return err
+	}
+	var ok bool
+	if err := v.Unmarshal(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrUnknownRef
+	}
+	return nil
+}
+
+// ResolveTargetRef returns ref when non-empty, or locates an element by CSS
+// selector or visible text, registers it in window.__kite_refs, and returns
+// the assigned ref.
+func (p *Page) ResolveTargetRef(ctx context.Context, ref, selector, text string) (string, error) {
+	if ref != "" {
+		return ref, nil
+	}
+	if selector == "" && text == "" {
+		return "", errors.New("missing target: provide ref, selector, or text")
+	}
+	v, err := p.Eval(ctx, `(selector, text) => {
+		let el = null;
+		if (selector) {
+			el = document.querySelector(selector);
+		} else if (text) {
+			const needle = text.trim().toLowerCase();
+			const candidates = document.querySelectorAll('a,button,input,select,textarea,[role="button"],[role="link"],label');
+			for (const c of candidates) {
+				const t = (c.innerText || c.value || c.getAttribute('aria-label') || '').trim().toLowerCase();
+				if (t === needle || t.includes(needle)) {
+					el = c;
+					break;
+				}
+			}
+		}
+		if (!el) return '';
+		window.__kite_refs = window.__kite_refs || {};
+		window.__kite_tref = (window.__kite_tref || 0) + 1;
+		const ref = 't' + window.__kite_tref;
+		window.__kite_refs[ref] = el;
+		return ref;
+	}`, selector, text)
+	if err != nil {
+		return "", err
+	}
+	got := v.String()
+	if got == "" {
+		return "", fmt.Errorf("target not found (selector=%q text=%q)", selector, text)
+	}
+	return got, nil
+}
+
+// FillField describes one field for FillForm.
+type FillField struct {
+	Ref      string `json:"ref,omitempty"`
+	Label    string `json:"label,omitempty"`
+	Name     string `json:"name,omitempty"`
+	Selector string `json:"selector,omitempty"`
+	Value    string `json:"value"`
+}
+
+// FillFieldResult is the per-field outcome of FillForm.
+type FillFieldResult struct {
+	Target string `json:"target"`
+	OK     bool   `json:"ok"`
+	Valid  bool   `json:"valid"`
+	Error  string `json:"error,omitempty"`
+}
+
+// FillFormOptions configures FillForm.
+type FillFormOptions struct {
+	Fields []FillField `json:"fields"`
+	Submit bool        `json:"submit,omitempty"`
+}
+
+// FillFormResult summarizes FillForm.
+type FillFormResult struct {
+	Filled    int               `json:"filled"`
+	Results   []FillFieldResult `json:"results"`
+	Submitted bool              `json:"submitted,omitempty"`
+}
+
+// FillForm fills multiple fields (by ref, label, name, or CSS selector) and
+// optionally submits the enclosing form.
+func (p *Page) FillForm(ctx context.Context, opts FillFormOptions) (FillFormResult, error) {
+	res := FillFormResult{Results: make([]FillFieldResult, 0, len(opts.Fields))}
+	var lastRef string
+	for _, f := range opts.Fields {
+		target := f.Ref
+		label := f.Ref
+		if target == "" {
+			sel := f.Selector
+			if sel == "" && f.Name != "" {
+				sel = fmt.Sprintf(`[name=%q]`, f.Name)
+				label = f.Name
+			} else if sel == "" && f.Label != "" {
+				label = f.Label
+				v, err := p.Eval(ctx, `(lblText) => {
+					const needle = lblText.trim().toLowerCase();
+					for (const lbl of document.querySelectorAll('label')) {
+						if ((lbl.textContent || '').trim().toLowerCase().includes(needle)) {
+							const ctrl = lbl.control || lbl.querySelector('input,select,textarea');
+							if (ctrl) {
+								window.__kite_refs = window.__kite_refs || {};
+								window.__kite_tref = (window.__kite_tref || 0) + 1;
+								const ref = 't' + window.__kite_tref;
+								window.__kite_refs[ref] = ctrl;
+								return ref;
+							}
+						}
+					}
+					return '';
+				}`, f.Label)
+				if err != nil {
+					return res, err
+				}
+				target = v.String()
+			} else {
+				label = sel
+			}
+			if target == "" && sel != "" {
+				var err error
+				target, err = p.ResolveTargetRef(ctx, "", sel, "")
+				if err != nil {
+					res.Results = append(res.Results, FillFieldResult{Target: label, OK: false, Error: err.Error()})
+					return res, err
+				}
+			}
+			if target == "" {
+				err := fmt.Errorf("fill_form: field %q not found", label)
+				res.Results = append(res.Results, FillFieldResult{Target: label, OK: false, Error: err.Error()})
+				return res, err
+			}
+		}
+		if err := p.Fill(ctx, target, f.Value); err != nil {
+			res.Results = append(res.Results, FillFieldResult{Target: label, OK: false, Error: err.Error()})
+			return res, err
+		}
+		lastRef = target
+		valid := true
+		if v, err := p.Eval(ctx, `(ref) => { const el = window.__kite_refs[ref]; return el && el.checkValidity ? el.checkValidity() : true; }`, target); err == nil {
+			_ = v.Unmarshal(&valid)
+		}
+		res.Filled++
+		res.Results = append(res.Results, FillFieldResult{Target: label, OK: true, Valid: valid})
+	}
+	if opts.Submit && lastRef != "" {
+		v, err := p.Eval(ctx, `(ref) => {
+			const el = window.__kite_refs && window.__kite_refs[ref];
+			const form = el && (el.form || el.closest('form'));
+			if (!form) return false;
+			if (form.requestSubmit) form.requestSubmit(); else form.submit();
+			return true;
+		}`, lastRef)
+		if err != nil {
+			return res, err
+		}
+		_ = v.Unmarshal(&res.Submitted)
+	}
+	return res, nil
 }
 
 // Select selects options of a native <select> by option value or visible text.

@@ -250,3 +250,117 @@ func TestShadowDomOcclusion(t *testing.T) {
 		t.Fatalf("force shadow click = %v", err)
 	}
 }
+
+func TestFillRejectsReadonlyAriaDisabledInertAndClear(t *testing.T) {
+	b, base := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	p, err := b.Page(ctx, base+"/form")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Eval(ctx, `() => {
+		document.body.innerHTML = '' +
+			'<input id="ro" readonly value="locked" aria-label="RO">' +
+			'<input id="ad" aria-disabled="true" aria-label="AD">' +
+			'<div inert><input id="in" aria-label="IN"></div>' +
+			'<input id="ok" value="initial" aria-label="OK">';
+		return true;
+	}`); err != nil {
+		t.Fatal(err)
+	}
+	snap := snapshotAt(t, p)
+	for _, tc := range []struct {
+		label string
+		want  string
+	}{
+		{`textbox "RO"`, "readonly"},
+		{`textbox "AD"`, "aria-disabled"},
+		{`textbox "IN"`, "inert"},
+	} {
+		ref := refAfter(t, snap.Tree, tc.label)
+		err := p.Fill(ctx, ref, "x", 250*time.Millisecond)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("Fill(%s) err = %v, want %q", tc.label, err, tc.want)
+		}
+	}
+	okRef := refAfter(t, snap.Tree, `textbox "OK"`)
+	if err := p.Clear(ctx, okRef); err != nil {
+		t.Fatalf("Clear failed: %v", err)
+	}
+	if v, _ := p.Eval(ctx, `document.getElementById('ok').value`); v.String() != "" {
+		t.Fatalf("expected cleared value, got %q", v.String())
+	}
+}
+
+func TestSelectorAndTextTargetingAndFocusBlur(t *testing.T) {
+	b, base := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	p, err := b.Page(ctx, base+"/form")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Eval(ctx, `() => {
+		window.__clicked = 0;
+		document.body.innerHTML = '<input id="nm"><button id="go" onclick="window.__clicked++">Save Changes</button>';
+		return true;
+	}`); err != nil {
+		t.Fatal(err)
+	}
+	inRef, err := p.ResolveTargetRef(ctx, "", "#nm", "")
+	if err != nil {
+		t.Fatalf("ResolveTargetRef(selector) err=%v", err)
+	}
+	if err := p.Fill(ctx, inRef, "alice"); err != nil {
+		t.Fatalf("Fill by selector ref failed: %v", err)
+	}
+	if err := p.Focus(ctx, inRef); err != nil {
+		t.Fatalf("Focus failed: %v", err)
+	}
+	if err := p.Blur(ctx, inRef); err != nil {
+		t.Fatalf("Blur failed: %v", err)
+	}
+	btnRef, err := p.ResolveTargetRef(ctx, "", "", "Save Changes")
+	if err != nil {
+		t.Fatalf("ResolveTargetRef(text) err=%v", err)
+	}
+	if err := p.Click(ctx, btnRef); err != nil {
+		t.Fatalf("Click by text ref failed: %v", err)
+	}
+	if v, _ := p.Eval(ctx, `window.__clicked`); v.String() != "1" {
+		t.Fatalf("expected __clicked=1, got %q", v.String())
+	}
+}
+
+func TestSemanticFillFormAndSubmit(t *testing.T) {
+	b, base := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	p, err := b.Page(ctx, base+"/form")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Eval(ctx, `() => {
+		window.__submitted = false;
+		document.body.innerHTML = '<form onsubmit="event.preventDefault(); window.__submitted = true;">' +
+			'<label for="em">Email</label><input id="em" name="email" type="email" required>' +
+			'<button type="submit">Submit</button></form>';
+		return true;
+	}`); err != nil {
+		t.Fatal(err)
+	}
+	res, err := p.FillForm(ctx, FillFormOptions{
+		Fields: []FillField{{Label: "Email", Value: "user@example.com"}},
+		Submit: true,
+	})
+	if err != nil {
+		t.Fatalf("FillForm failed: %v", err)
+	}
+	if res.Filled != 1 || !res.Submitted {
+		t.Fatalf("FillForm result = %+v", res)
+	}
+	if v, _ := p.Eval(ctx, `window.__submitted`); v.String() != "true" {
+		t.Fatalf("expected form submitted, got %q", v.String())
+	}
+}

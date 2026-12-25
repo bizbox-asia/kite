@@ -139,13 +139,21 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		return toolText(out), nil
 
 	case "click":
-		ref, err := argString(args, "ref")
-		if err != nil {
-			return toolError(err), nil
+		ref, _ := args["ref"].(string)
+		selector, _ := args["selector"].(string)
+		textArg, _ := args["text"].(string)
+		if ref == "" && selector == "" && textArg == "" {
+			return toolError(fmt.Errorf("missing ref, selector, or text")), nil
 		}
 		p, err := s.currentPage(ctx)
 		if err != nil {
 			return toolError(err), nil
+		}
+		if ref == "" {
+			ref, err = p.ResolveTargetRef(ctx, "", selector, textArg)
+			if err != nil {
+				return toolError(err), nil
+			}
 		}
 		var timeout []time.Duration
 		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
@@ -183,9 +191,11 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		return toolText("Clicked " + ref), nil
 
 	case "fill":
-		ref, err := argString(args, "ref")
-		if err != nil {
-			return toolError(err), nil
+		ref, _ := args["ref"].(string)
+		selector, _ := args["selector"].(string)
+		textArg, _ := args["text"].(string)
+		if ref == "" && selector == "" && textArg == "" {
+			return toolError(fmt.Errorf("missing ref, selector, or text")), nil
 		}
 		raw, ok := args["value"]
 		value, isString := raw.(string)
@@ -195,6 +205,12 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		p, err := s.currentPage(ctx)
 		if err != nil {
 			return toolError(err), nil
+		}
+		if ref == "" {
+			ref, err = p.ResolveTargetRef(ctx, "", selector, textArg)
+			if err != nil {
+				return toolError(err), nil
+			}
 		}
 		var timeout []time.Duration
 		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
