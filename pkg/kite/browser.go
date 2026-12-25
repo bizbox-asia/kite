@@ -11,12 +11,14 @@ import (
 
 	"github.com/bizbox-asia/kite/internal/cdp"
 	"github.com/bizbox-asia/kite/internal/launcher"
+	"github.com/bizbox-asia/kite/internal/proxyfwd"
 )
 
 // Browser owns one DevTools connection and the pages attached to it.
 type Browser struct {
-	conn *cdp.Conn
-	proc *launcher.Browser
+	conn     *cdp.Conn
+	proc     *launcher.Browser
+	proxyFwd *proxyfwd.Forwarder
 	// managed is true when this process started the browser.
 	managed bool
 
@@ -85,12 +87,25 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	if err != nil {
 		return nil, err
 	}
+	proxyArg := cfg.proxy
+	var fwd *proxyfwd.Forwarder
+	if proxyfwd.NeedsForwarder(cfg.proxy) || len(cfg.proxyRules) > 0 || len(cfg.proxyBypass) > 0 {
+		fwd, err = proxyfwd.Start(proxyfwd.Config{
+			Upstream: cfg.proxy,
+			Rules:    cfg.proxyRules,
+			Bypass:   cfg.proxyBypass,
+		})
+		if err != nil {
+			return nil, err
+		}
+		proxyArg = fwd.ListenAddr()
+	}
 	proc, err := launcher.Launch(ctx, launcher.Options{
 		BinPath:         cfg.binPath,
 		UserDataDir:     cfg.userDataDir,
 		Headless:        cfg.headless,
 		NoSandbox:       cfg.noSandbox,
-		Proxy:           cfg.proxy,
+		Proxy:           proxyArg,
 		ExtraArgs:       cfg.extraArgs,
 		AllowUnsafeArgs: cfg.allowUnsafeArgs,
 		KeepProfile:     cfg.keepProfile,
@@ -98,6 +113,9 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 		Locale:          cfg.locale,
 	})
 	if err != nil {
+		if fwd != nil {
+			_ = fwd.Close()
+		}
 		return nil, err
 	}
 	var b *Browser
@@ -118,6 +136,7 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 		}
 	}
 	b.proc = proc
+	b.proxyFwd = fwd
 	b.managed = true
 	b.userAgent = cfg.userAgent
 	b.viewportW = cfg.viewportW
@@ -404,6 +423,11 @@ func (b *Browser) Close() error {
 		}
 		if b.proc != nil {
 			if err := b.proc.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		if b.proxyFwd != nil {
+			if err := b.proxyFwd.Close(); err != nil {
 				errs = append(errs, err)
 			}
 		}

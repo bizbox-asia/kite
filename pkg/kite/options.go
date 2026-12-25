@@ -1,5 +1,7 @@
 package kite
 
+import "github.com/bizbox-asia/kite/internal/proxyfwd"
+
 // Option configures Launch.
 type Option func(*config)
 
@@ -8,6 +10,8 @@ type config struct {
 	headless         bool
 	noSandbox        bool
 	proxy            string
+	proxyRules       []proxyfwd.OriginRule
+	proxyBypass      []string
 	userDataDir      string
 	keepProfile      bool
 	pipe             bool
@@ -39,6 +43,16 @@ func WithNoSandbox(v bool) Option { return func(c *config) { c.noSandbox = v } }
 
 // WithProxy sets the browser proxy (e.g. socks5://127.0.0.1:1080).
 func WithProxy(proxy string) Option { return func(c *config) { c.proxy = proxy } }
+
+// WithProxyRules sets per-origin proxy routing rules (pattern -> upstream URL).
+func WithProxyRules(rules ...proxyfwd.OriginRule) Option {
+	return func(c *config) { c.proxyRules = append(c.proxyRules, rules...) }
+}
+
+// WithProxyBypass sets hostnames/wildcards that bypass the upstream proxy.
+func WithProxyBypass(hosts ...string) Option {
+	return func(c *config) { c.proxyBypass = append(c.proxyBypass, hosts...) }
+}
 
 // WithUserDataDir reuses a profile directory.
 func WithUserDataDir(dir string) Option { return func(c *config) { c.userDataDir = dir } }
