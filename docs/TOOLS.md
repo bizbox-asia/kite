@@ -1,6 +1,6 @@
 # Kite MCP Tools
 
-Total: 70 tools.
+Total: 71 tools.
 
 ### `navigate`
 
@@ -487,6 +487,10 @@ Input schema:
     "selector": {
       "description": "CSS selector to scope the read",
       "type": "string"
+    },
+    "with_refs": {
+      "description": "Embed inline [ref=eN] markers on interactive elements",
+      "type": "boolean"
     }
   },
   "type": "object"
@@ -1241,7 +1245,7 @@ Input schema:
 ### `list_network_requests`
 
 - Title: List network requests
-- Description: List captured network requests (or WebSocket frames when type=websocket) of this session.
+- Description: List captured network requests (or WebSocket frames when type=websocket) with optional filters and clear.
 - Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -1249,8 +1253,28 @@ Input schema:
 ```json
 {
   "properties": {
+    "clear": {
+      "description": "Clear captured network/console logs after reading",
+      "type": "boolean"
+    },
+    "limit": {
+      "description": "Max entries to return",
+      "type": "number"
+    },
+    "method": {
+      "description": "Filter by HTTP method",
+      "type": "string"
+    },
+    "resource_type": {
+      "description": "Filter by CDP resourceType",
+      "type": "string"
+    },
     "since_seq": {
       "description": "Only return entries with seq \u003e since_seq",
+      "type": "number"
+    },
+    "status": {
+      "description": "Filter by HTTP status code",
       "type": "number"
     },
     "type": {
@@ -1261,6 +1285,10 @@ Input schema:
         "all"
       ],
       "type": "string"
+    },
+    "url_contains": {
+      "description": "Filter by URL substring",
+      "type": "string"
     }
   },
   "type": "object"
@@ -1270,7 +1298,7 @@ Input schema:
 ### `get_network_request`
 
 - Title: Get network request
-- Description: Show one captured network request by id, with headers and optionally the response body.
+- Description: Show one captured network request by id, with headers, optional response body, and optional body_path export.
 - Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -1281,6 +1309,10 @@ Input schema:
     "body": {
       "description": "Include the response body (fetched on demand)",
       "type": "boolean"
+    },
+    "body_path": {
+      "description": "Write response body to this path inside --output-dir",
+      "type": "string"
     },
     "id": {
       "description": "Request id from list_network_requests",
@@ -1305,12 +1337,20 @@ Input schema:
 ```json
 {
   "properties": {
+    "clear": {
+      "description": "Clear captured logs after reading",
+      "type": "boolean"
+    },
     "levels": {
       "description": "Optional levels to filter by, e.g. [\"error\"]",
       "items": {
         "type": "string"
       },
       "type": "array"
+    },
+    "limit": {
+      "description": "Max messages to return",
+      "type": "number"
     }
   },
   "type": "object"
@@ -2287,6 +2327,21 @@ Input schema:
 
 - Title: Check bot challenge
 - Description: Check whether the current page presents a CAPTCHA or anti-bot challenge requiring human handoff (never auto-bypasses).
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `web_vitals`
+
+- Title: Get Web Vitals
+- Description: Collect Core Web Vitals (TTFB, FCP, LCP, CLS, INP) for the current page.
 - Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
 
 Input schema:

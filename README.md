@@ -345,7 +345,7 @@ In attach mode, Kite never adopts or closes pre-existing user tabs; `close_brows
 
 ## MCP Tools Overview
 
-Kite exposes **70 tools** with full JSON schemas and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). See [`docs/TOOLS.md`](docs/TOOLS.md) for the complete reference.
+Kite exposes **71 tools** with full JSON schemas and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). See [`docs/TOOLS.md`](docs/TOOLS.md) for the complete reference.
 
 | Category | Tools |
 | :--- | :--- |
