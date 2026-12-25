@@ -4,11 +4,43 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
+
+var bearerOrKeyRE = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._\-]+|\b(?:ghp|gho|github_pat|sk-live|sk-test|sk)-[A-Za-z0-9_\-]{6,}`)
+
+func redactTelemetryText(s string) string {
+	return bearerOrKeyRE.ReplaceAllString(s, "[redacted]")
+}
+
+func redactHeaders(h map[string]string) map[string]string {
+	if len(h) == 0 {
+		return h
+	}
+	out := make(map[string]string, len(h))
+	for k, v := range h {
+		switch strings.ToLower(k) {
+		case "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "x-auth-token", "x-access-token":
+			out[k] = "[redacted]"
+		default:
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func redactNetworkEntry(e kite.NetworkEntry) kite.NetworkEntry {
+	e.RequestHeaders = redactHeaders(e.RequestHeaders)
+	e.ResponseHeaders = redactHeaders(e.ResponseHeaders)
+	if e.PostData != "" {
+		e.PostData = redactTelemetryText(e.PostData)
+	}
+	return e
+}
 
 // callExtraObserve handles page observation tools: list_frames, wait, read,
 // grep, get_html, list_console_messages, list_network_requests,
@@ -291,11 +323,17 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		for _, m := range b.Console() {
 			if match(m.Type) {
+				if !s.opts.IncludeSecrets {
+					m.Text = redactTelemetryText(m.Text)
+				}
 				out.Messages = append(out.Messages, m)
 			}
 		}
 		for _, e := range b.Errors() {
 			if match(e.Level) {
+				if !s.opts.IncludeSecrets {
+					e.Text = redactTelemetryText(e.Text)
+				}
 				out.Errors = append(out.Errors, e)
 			}
 		}
@@ -306,7 +344,13 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return jsonText(b.Network()), true, nil
+		entries := b.Network()
+		if !s.opts.IncludeSecrets {
+			for i := range entries {
+				entries[i] = redactNetworkEntry(entries[i])
+			}
+		}
+		return jsonText(entries), true, nil
 
 	case "get_network_request":
 		id, err := argString(args, "id")
@@ -328,6 +372,9 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			}
 			entry.Body = body
 			entry.BodyBase64 = b64
+		}
+		if !s.opts.IncludeSecrets {
+			entry = redactNetworkEntry(entry)
 		}
 		return jsonText(entry), true, nil
 

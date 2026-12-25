@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 )
@@ -99,6 +100,7 @@ type OriginStorage struct {
 
 // StorageState is the persisted cookies + per-origin web storage.
 type StorageState struct {
+	Version int             `json:"version,omitempty"`
 	Cookies []Cookie        `json:"cookies"`
 	Origins []OriginStorage `json:"origins"`
 	// Legacy single-origin fields, still read from older state files.
@@ -225,9 +227,25 @@ func (p *Page) LoadState(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	const maxStateBytes = 10 * 1024 * 1024
+	if len(b) > maxStateBytes {
+		return fmt.Errorf("load state: file exceeds %d bytes", maxStateBytes)
+	}
 	var state StorageState
 	if err := json.Unmarshal(b, &state); err != nil {
 		return err
+	}
+	if state.Version != 0 && state.Version != 1 {
+		return fmt.Errorf("load state: unsupported state version %d", state.Version)
+	}
+	if len(state.Origins) > 100 {
+		return fmt.Errorf("load state: too many origins (%d > 100)", len(state.Origins))
+	}
+	for _, st := range state.Origins {
+		u, err := url.Parse(st.Origin)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("load state: invalid origin %q", st.Origin)
+		}
 	}
 	if len(state.Cookies) > 0 {
 		if err := p.SetCookies(ctx, state.Cookies...); err != nil {

@@ -3,8 +3,10 @@ package kite
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 )
 
 type evalParams struct {
@@ -35,6 +37,11 @@ func (p *Page) Eval(ctx context.Context, script string, args ...any) (Value, err
 		AwaitPromise:  true,
 	}
 	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", params, &res); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			termCtx, termCancel := context.WithTimeout(context.Background(), time.Second)
+			_ = p.b.conn.Call(termCtx, p.SessionID, "Runtime.terminateExecution", nil, nil)
+			termCancel()
+		}
 		return Value{}, err
 	}
 	if res.ExceptionDetails != nil {
@@ -90,6 +97,11 @@ func (p *Page) EvalBatch(ctx context.Context, tasks ...EvalTask) ([]BatchResult,
 	}
 	params := evalParams{Expression: expr.String(), ReturnByValue: true, AwaitPromise: true}
 	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", params, &res); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			termCtx, termCancel := context.WithTimeout(context.Background(), time.Second)
+			_ = p.b.conn.Call(termCtx, p.SessionID, "Runtime.terminateExecution", nil, nil)
+			termCancel()
+		}
 		return nil, err
 	}
 	if res.ExceptionDetails != nil {

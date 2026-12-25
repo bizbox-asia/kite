@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -383,35 +384,39 @@ func (p *Page) Grep(ctx context.Context, pattern string, opts ...GrepOptions) ([
 	default:
 		return nil, fmt.Errorf("grep: unknown over %q", opt.Over)
 	}
-	v, err := p.Eval(ctx, `(pattern, isRegex, limit) => {
-		const text = document.body ? document.body.innerText : '';
-		let re = null;
-		if (isRegex) {
-			try { re = new RegExp(pattern, 'i'); } catch (e) { return { error: String(e) }; }
+	var re *regexp.Regexp
+	if opt.Regex {
+		var err error
+		re, err = regexp.Compile("(?i)" + pattern)
+		if err != nil {
+			return nil, fmt.Errorf("grep: %w", err)
 		}
-		const needle = pattern.toLowerCase();
-		const out = [];
-		for (const line of text.split('\n')) {
-			if (out.length >= limit) break;
-			const hit = re ? re.test(line) : line.toLowerCase().includes(needle);
-			if (hit && line.trim()) out.push(line.trim());
-		}
-		return { matches: out };
-	}`, pattern, opt.Regex, opt.Limit)
+	}
+	v, err := p.Eval(ctx, "document.body ? document.body.innerText : ''")
 	if err != nil {
 		return nil, err
 	}
-	var res struct {
-		Matches []string `json:"matches"`
-		Error   string   `json:"error"`
+	needle := strings.ToLower(pattern)
+	out := make([]string, 0)
+	for _, line := range strings.Split(v.String(), "\n") {
+		if len(out) >= opt.Limit {
+			break
+		}
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			continue
+		}
+		hit := false
+		if re != nil {
+			hit = re.MatchString(trimmed)
+		} else {
+			hit = strings.Contains(strings.ToLower(trimmed), needle)
+		}
+		if hit {
+			out = append(out, trimmed)
+		}
 	}
-	if err := v.Unmarshal(&res); err != nil {
-		return nil, err
-	}
-	if res.Error != "" {
-		return nil, fmt.Errorf("grep: %s", res.Error)
-	}
-	return res.Matches, nil
+	return out, nil
 }
 
 // GetHTML returns the outer HTML of a ref, or of the whole document when ref
