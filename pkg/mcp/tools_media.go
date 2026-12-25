@@ -245,6 +245,49 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 		}
 		return toolText(fmt.Sprintf("Saved heap snapshot (%d bytes) to %s", len(data), path)), true, nil
 
+	case "export_har":
+		allTabs, _ := args["all_tabs"].(bool)
+		var (
+			data []byte
+			err  error
+		)
+		if allTabs {
+			b, bErr := s.ensureBrowser(ctx)
+			if bErr != nil {
+				return toolError(bErr), true, nil
+			}
+			data, err = b.ExportHAR()
+		} else {
+			p, pErr := s.currentPage(ctx)
+			if pErr != nil {
+				return toolError(pErr), true, nil
+			}
+			data, err = p.ExportHAR()
+		}
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		pathArg, _ := args["path"].(string)
+		if pathArg == "" {
+			pathArg = fmt.Sprintf("har/trace-%d.har", time.Now().UnixNano())
+		}
+		path, err := s.pathPolicy().WriteFile(pathArg, data)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText(fmt.Sprintf("Saved HAR (%d bytes) to %s", len(data), path)), true, nil
+
+	case "performance_metrics":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		metrics, err := p.PerformanceMetrics(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return jsonText(metrics), true, nil
+
 	case "lighthouse_audit":
 		url, _ := args["url"].(string)
 		if url == "" {

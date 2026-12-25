@@ -12,18 +12,20 @@ const eventCap = 200
 
 // ConsoleEntry is one captured console message.
 type ConsoleEntry struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
+	Type  string `json:"type"`
+	Level string `json:"level,omitempty"`
+	Text  string `json:"text"`
 	// SessionID is the CDP session that produced the message.
 	SessionID string `json:"sessionId,omitempty"`
 	// TargetID is the page target id when the session belongs to a page.
 	TargetID string `json:"targetId,omitempty"`
 	// Optional source metadata from Runtime.consoleAPICalled.
-	Timestamp float64 `json:"timestamp,omitempty"`
-	URL       string  `json:"url,omitempty"`
-	Line      int     `json:"line,omitempty"`
-	Column    int     `json:"column,omitempty"`
-	Stack     string  `json:"stack,omitempty"`
+	Timestamp float64  `json:"timestamp,omitempty"`
+	URL       string   `json:"url,omitempty"`
+	Line      int      `json:"line,omitempty"`
+	Column    int      `json:"column,omitempty"`
+	Stack     string   `json:"stack,omitempty"`
+	Args      []string `json:"args,omitempty"`
 }
 
 // RedirectHop describes one redirect that preceded the final request.
@@ -105,7 +107,7 @@ type EventLog struct {
 	network     []NetworkEntry
 	head        int
 	byID        map[string]int
-	active      map[string]bool
+	active      map[string]string // requestID -> sessionID
 	inflight    int
 }
 
@@ -300,13 +302,18 @@ func (l *EventLog) NetworkByID(id string) (NetworkEntry, bool) {
 
 // TrackRequest counts a request as in flight until FinishRequest.
 func (l *EventLog) TrackRequest(id string) {
+	l.TrackRequestSession(id, "")
+}
+
+// TrackRequestSession counts a request as in flight for sessionID until FinishRequest.
+func (l *EventLog) TrackRequestSession(id, sessionID string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.active == nil {
-		l.active = map[string]bool{}
+		l.active = map[string]string{}
 	}
-	if !l.active[id] {
-		l.active[id] = true
+	if _, exists := l.active[id]; !exists {
+		l.active[id] = sessionID
 		l.inflight++
 	}
 }
@@ -315,7 +322,7 @@ func (l *EventLog) TrackRequest(id string) {
 func (l *EventLog) FinishRequest(id string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.active[id] {
+	if _, exists := l.active[id]; exists {
 		delete(l.active, id)
 		l.inflight--
 	}
@@ -326,6 +333,39 @@ func (l *EventLog) Inflight() int {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.inflight
+}
+
+// InflightForSession returns the number of requests in flight for sessionID
+// (or all sessions if sessionID is empty).
+func (l *EventLog) InflightForSession(sessionID string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if sessionID == "" {
+		return l.inflight
+	}
+	n := 0
+	for _, sid := range l.active {
+		if sid == sessionID {
+			n++
+		}
+	}
+	return n
+}
+
+// ClearSessionInflight removes any in-flight requests associated with sessionID
+// (for example when a target/tab closes or crashes).
+func (l *EventLog) ClearSessionInflight(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for id, sid := range l.active {
+		if sid == sessionID {
+			delete(l.active, id)
+			l.inflight--
+		}
+	}
 }
 
 func parseConsole(raw json.RawMessage) ConsoleEntry {
@@ -350,7 +390,13 @@ func parseConsole(raw json.RawMessage) ConsoleEntry {
 	for _, a := range e.Args {
 		parts = append(parts, argText(a.Value, a.Description))
 	}
-	entry := ConsoleEntry{Type: e.Type, Text: strings.Join(parts, " "), Timestamp: e.Timestamp}
+	entry := ConsoleEntry{
+		Type:      e.Type,
+		Level:     normalizeConsoleLevel(e.Type),
+		Text:      strings.Join(parts, " "),
+		Timestamp: e.Timestamp,
+		Args:      parts,
+	}
 	if e.StackTrace != nil && len(e.StackTrace.CallFrames) > 0 {
 		f := e.StackTrace.CallFrames[0]
 		entry.URL = f.URL
@@ -378,6 +424,21 @@ func argText(value json.RawMessage, desc string) string {
 		return s
 	}
 	return strings.TrimSpace(string(value))
+}
+
+func normalizeConsoleLevel(t string) string {
+	switch strings.ToLower(t) {
+	case "error", "assert":
+		return "error"
+	case "warning", "warn":
+		return "warn"
+	case "info":
+		return "info"
+	case "debug":
+		return "debug"
+	default:
+		return "log"
+	}
 }
 
 func headerValue(headers map[string]string, name string) string {

@@ -143,10 +143,14 @@ func toolDefs() []Tool {
 				"text_hidden":  boolProp("Wait until text is absent"),
 				"url":          stringProp("Wait until location.href contains this value (or glob with *)"),
 				"frame":        stringProp("Frame ref for wait (main, f1, ...)"),
-				"js":           stringProp("JavaScript expression that must become truthy"),
-				"network_idle": boolProp("Wait until the network is idle"),
-				"time":         numberProp("Sleep duration in seconds; cannot be combined with other wait conditions"),
-				"timeout_ms":   numberProp("Timeout for waits (default 30000)"),
+				"js":             stringProp("JavaScript expression that must become truthy"),
+				"network_idle":   boolProp("Wait until the network is idle"),
+				"idle_ms":        numberProp("Quiet window in ms for network_idle (default 300)"),
+				"network_url":    stringProp("Wait for a captured network request whose URL contains this substring"),
+				"network_method": stringProp("Filter network_url wait by HTTP method"),
+				"network_status": numberProp("Filter network_url wait by HTTP status code"),
+				"time":           numberProp("Sleep duration in seconds; cannot be combined with other wait conditions"),
+				"timeout_ms":     numberProp("Timeout for waits (default 30000)"),
 			}),
 		},
 		{
@@ -565,6 +569,19 @@ func toolDefs() []Tool {
 			InputSchema: objectSchema(map[string]any{
 				"root": stringProp("Parent directory containing profile directories"),
 			}, "root"),
+		},
+		{
+			Name:        "export_har",
+			Description: "Export captured network traffic as a HAR 1.2 JSON file (raw headers for local debugging).",
+			InputSchema: objectSchema(map[string]any{
+				"path":     stringProp("Output path inside --output-dir (default har/trace-<timestamp>.har)"),
+				"all_tabs": boolProp("Include network entries from all tabs instead of only the current page"),
+			}),
+		},
+		{
+			Name:        "performance_metrics",
+			Description: "Collect Chromium Performance.getMetrics values for the current page.",
+			InputSchema: objectSchema(map[string]any{}),
 		},
 	}
 	annotateTools(defs)

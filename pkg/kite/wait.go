@@ -306,6 +306,16 @@ func truthy(v any) bool {
 // WaitNetworkIdle waits until no network request has been in flight for idle.
 // Requests still open after timeout are counted in the error.
 func (b *Browser) WaitNetworkIdle(ctx context.Context, idle, timeout time.Duration) error {
+	return b.waitNetworkIdleSession(ctx, "", idle, timeout)
+}
+
+// WaitNetworkIdle waits until no network request for this page's session has
+// been in flight for idle.
+func (p *Page) WaitNetworkIdle(ctx context.Context, idle, timeout time.Duration) error {
+	return p.b.waitNetworkIdleSession(ctx, p.SessionID, idle, timeout)
+}
+
+func (b *Browser) waitNetworkIdleSession(ctx context.Context, sessionID string, idle, timeout time.Duration) error {
 	if idle <= 0 {
 		idle = 300 * time.Millisecond
 	}
@@ -315,7 +325,7 @@ func (b *Browser) WaitNetworkIdle(ctx context.Context, idle, timeout time.Durati
 	deadline := time.Now().Add(timeout)
 	quietSince := time.Now()
 	for {
-		inflight := b.Inflight()
+		inflight := b.log.InflightForSession(sessionID)
 		if inflight == 0 {
 			if time.Since(quietSince) >= idle {
 				return nil
@@ -329,6 +339,52 @@ func (b *Browser) WaitNetworkIdle(ctx context.Context, idle, timeout time.Durati
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
+// NetworkMatchOptions filters network requests for WaitForNetwork.
+type NetworkMatchOptions struct {
+	URLContains string
+	Method      string
+	Status      int
+}
+
+func matchNetworkEntry(e NetworkEntry, sessionID string, opts NetworkMatchOptions) bool {
+	if sessionID != "" && e.SessionID != "" && e.SessionID != sessionID {
+		return false
+	}
+	if opts.URLContains != "" && !strings.Contains(e.URL, opts.URLContains) {
+		return false
+	}
+	if opts.Method != "" && !strings.EqualFold(e.Method, opts.Method) {
+		return false
+	}
+	if opts.Status != 0 && e.Status != opts.Status {
+		return false
+	}
+	return true
+}
+
+// WaitForNetwork waits until a captured network request on this page matches opts.
+func (p *Page) WaitForNetwork(ctx context.Context, opts NetworkMatchOptions, timeout time.Duration) (NetworkEntry, error) {
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		for _, e := range p.b.Network() {
+			if matchNetworkEntry(e, p.SessionID, opts) {
+				return e, nil
+			}
+		}
+		if time.Now().After(deadline) {
+			return NetworkEntry{}, fmt.Errorf("wait for network timed out after %s", timeout)
+		}
+		select {
+		case <-ctx.Done():
+			return NetworkEntry{}, ctx.Err()
 		case <-time.After(25 * time.Millisecond):
 		}
 	}

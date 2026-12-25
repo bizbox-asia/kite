@@ -66,17 +66,28 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		urlArg, _ := args["url"].(string)
 		frame, _ := args["frame"].(string)
 		networkIdle, _ := args["network_idle"].(bool)
+		networkURL, _ := args["network_url"].(string)
+		networkMethod, _ := args["network_method"].(string)
+		networkStatus := 0
+		if st, ok := numberArg(args, "network_status"); ok {
+			networkStatus = int(st)
+		}
+		idleDur := 300 * time.Millisecond
+		if ms, ok := numberArg(args, "idle_ms"); ok && ms > 0 {
+			idleDur = time.Duration(ms) * time.Millisecond
+		}
 		textHidden, _ := args["text_hidden"].(bool)
 		timeout := 30 * time.Second
 		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
 			timeout = time.Duration(ms) * time.Millisecond
 		}
+		hasNetworkMatch := networkURL != "" || networkMethod != "" || networkStatus != 0
 		if raw, ok := args["time"]; ok && raw != nil {
 			secs, isNum := numberArg(args, "time")
 			if !isNum {
 				return toolError(errors.New("wait: time must be a number")), true, nil
 			}
-			if selector != "" || text != "" || state != "" || textHidden || js != "" || urlArg != "" || frame != "" || networkIdle {
+			if selector != "" || text != "" || state != "" || textHidden || js != "" || urlArg != "" || frame != "" || networkIdle || hasNetworkMatch {
 				return toolError(errors.New("wait: time cannot be combined with other conditions")), true, nil
 			}
 			d := time.Duration(secs * float64(time.Second))
@@ -88,8 +99,8 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			}
 			return toolText(fmt.Sprintf("Waited %s", d)), true, nil
 		}
-		if selector == "" && text == "" && state == "" && !textHidden && js == "" && urlArg == "" && frame == "" && !networkIdle {
-			return toolError(errors.New("wait requires selector, text, state, js, network_idle, url or text_hidden")), true, nil
+		if selector == "" && text == "" && state == "" && !textHidden && js == "" && urlArg == "" && frame == "" && !networkIdle && !hasNetworkMatch {
+			return toolError(errors.New("wait requires selector, text, state, js, network_idle, network_url, url or text_hidden")), true, nil
 		}
 		if state != "" && selector == "" {
 			return toolError(errors.New("wait: state requires selector")), true, nil
@@ -115,12 +126,32 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 				return toolError(err), true, nil
 			}
 		}
+		if hasNetworkMatch {
+			p, err := s.currentPage(ctx)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			if _, err := p.WaitForNetwork(ctx, kite.NetworkMatchOptions{
+				URLContains: networkURL,
+				Method:      networkMethod,
+				Status:      networkStatus,
+			}, timeout); err != nil {
+				return toolError(err), true, nil
+			}
+		}
 		if networkIdle {
 			b, err := s.ensureBrowser(ctx)
 			if err != nil {
 				return toolError(err), true, nil
 			}
-			if err := b.WaitNetworkIdle(ctx, 300*time.Millisecond, timeout); err != nil {
+			s.mu.Lock()
+			cur := s.page
+			s.mu.Unlock()
+			if cur != nil {
+				if err := cur.WaitNetworkIdle(ctx, idleDur, timeout); err != nil {
+					return toolError(err), true, nil
+				}
+			} else if err := b.WaitNetworkIdle(ctx, idleDur, timeout); err != nil {
 				return toolError(err), true, nil
 			}
 		}

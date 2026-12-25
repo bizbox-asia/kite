@@ -91,6 +91,28 @@ func (b *Browser) collectTrace(raw json.RawMessage) {
 	b.traceMu.Unlock()
 }
 
+// PerformanceMetrics enables Performance if needed and returns Chromium's
+// Performance.getMetrics values keyed by metric name.
+func (p *Page) PerformanceMetrics(ctx context.Context) (map[string]float64, error) {
+	if err := p.b.conn.Call(ctx, p.SessionID, "Performance.enable", nil, nil); err != nil {
+		return nil, err
+	}
+	var res struct {
+		Metrics []struct {
+			Name  string  `json:"name"`
+			Value float64 `json:"value"`
+		} `json:"metrics"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Performance.getMetrics", nil, &res); err != nil {
+		return nil, err
+	}
+	out := make(map[string]float64, len(res.Metrics))
+	for _, m := range res.Metrics {
+		out[m.Name] = m.Value
+	}
+	return out, nil
+}
+
 func (b *Browser) finishTrace() {
 	b.traceMu.Lock()
 	if b.traceDone != nil {

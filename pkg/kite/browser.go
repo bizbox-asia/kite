@@ -524,7 +524,7 @@ func (b *Browser) eventLoop() {
 				req.SessionID = e.SessionID
 				req.TargetID = b.targetForSession(e.SessionID)
 				b.log.UpsertRequest(req)
-				b.log.TrackRequest(req.ID)
+				b.log.TrackRequestSession(req.ID, e.SessionID)
 			case "Network.responseReceived":
 				resp := parseResponseReceived(e.Params)
 				resp.SessionID = e.SessionID
@@ -552,6 +552,13 @@ func (b *Browser) eventLoop() {
 				}
 		case "Fetch.requestPaused":
 			b.handleRequestPaused(e.SessionID, e.Params)
+		case "Target.detachedFromTarget":
+			var d struct {
+				SessionID string `json:"sessionId"`
+			}
+			if json.Unmarshal(e.Params, &d) == nil && d.SessionID != "" {
+				b.log.ClearSessionInflight(d.SessionID)
+			}
 		}
 	}
 }
