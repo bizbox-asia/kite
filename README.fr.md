@@ -94,6 +94,42 @@ Mesuré sous Windows 10 (2× Intel Xeon E5-2697 v2, 24 cœurs / 48 threads), Go 
 
 ## Démarrage rapide
 
+### Installation en une ligne (Recommandé)
+
+**Linux / macOS :**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell) :**
+
+```powershell
+irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
+```
+
+Installe `kite-mcp` depuis GitHub Releases (ou via compilation Go), configure `PATH` et exécute `kite-mcp doctor`.
+
+### Configuration rapide pour Agents IA
+
+Enregistrez `kite` directement via CLI :
+
+```bash
+# Claude Code
+claude mcp add kite -- kite-mcp --headless
+
+# Codex CLI
+codex mcp add kite -- kite-mcp --headless
+```
+
+Ou collez ce prompt dans **Claude Code, Cursor, OpenCode, Codex ou Antigravity** :
+
+```text
+Installe kite-mcp depuis GitHub (`curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh` sous Linux/macOS, ou `irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex` sous Windows), exécute `kite-mcp doctor --json` pour vérifier le navigateur/profil et ajoute `kite` (`kite-mcp --headless`) à ma configuration client MCP.
+```
+
+### Installer avec Go / Compiler depuis les sources
+
 ```bash
 go install github.com/bizbox-asia/kite/cmd/kite-mcp@latest
 ```

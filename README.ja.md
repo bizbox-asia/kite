@@ -96,6 +96,42 @@
 
 ## クイックスタート
 
+### ワンラインインストール（推奨）
+
+**Linux / macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
+```
+
+GitHub Releases（または Go ソースビルド）から `kite-mcp` を自動インストールし、`PATH` を設定して `kite-mcp doctor` を実行します。
+
+### AI エージェント向けクイックセットアップ
+
+CLI から `kite` を直接登録：
+
+```bash
+# Claude Code
+claude mcp add kite -- kite-mcp --headless
+
+# Codex CLI
+codex mcp add kite -- kite-mcp --headless
+```
+
+または以下のプロンプトを **Claude Code・Cursor・OpenCode・Codex・Antigravity** に貼り付けて自動セットアップ：
+
+```text
+GitHub から kite-mcp をインストールし（Linux/macOS は `curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh`、Windows は `irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex`）、`kite-mcp doctor --json` でブラウザ環境を確認したうえで、`kite`（`kite-mcp --headless`）を MCP クライアント設定に追加してください。
+```
+
+### Go でインストール / ソースからビルド
+
 ```bash
 go install github.com/bizbox-asia/kite/cmd/kite-mcp@latest
 ```

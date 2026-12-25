@@ -96,6 +96,42 @@ Diukur di Windows 10 (2× Intel Xeon E5-2697 v2, 24 core / 48 logical), Go 1.27.
 
 ## Mulai Cepat
 
+### Instalasi Satu Baris (Direkomendasikan)
+
+**Linux / macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
+```
+
+Skrip menginstal `kite-mcp` dari GitHub Releases (atau fallback build Go), mengatur `PATH`, dan menjalankan `kite-mcp doctor`.
+
+### Pengaturan Cepat untuk AI Agent
+
+Daftarkan `kite` langsung via CLI:
+
+```bash
+# Claude Code
+claude mcp add kite -- kite-mcp --headless
+
+# Codex CLI
+codex mcp add kite -- kite-mcp --headless
+```
+
+Atau tempel prompt ini ke **Claude Code, Cursor, OpenCode, Codex, atau Antigravity**:
+
+```text
+Instal kite-mcp dari GitHub (`curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh` di Linux/macOS, atau `irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex` di Windows), jalankan `kite-mcp doctor --json` untuk memeriksa browser/profil, lalu tambahkan `kite` (`kite-mcp --headless`) ke konfigurasi klien MCP saya.
+```
+
+### Instal dengan Go / Build dari Source
+
 ```bash
 go install github.com/bizbox-asia/kite/cmd/kite-mcp@latest
 ```

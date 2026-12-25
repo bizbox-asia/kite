@@ -127,7 +127,7 @@ codex mcp add kite -- kite-mcp --headless
 Or paste this prompt into **Claude Code, Cursor, OpenCode, Codex, or Antigravity** to let the agent install and verify Kite automatically:
 
 ```text
-Install kite-mcp using scripts/install.sh (or scripts/install.ps1 on Windows), run `kite-mcp doctor --json` to verify browser/profile health, and add `kite` (`kite-mcp --headless`) to my MCP client configuration.
+Install kite-mcp from GitHub (`curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh` on Linux/macOS, or `irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex` on Windows), run `kite-mcp doctor --json` to verify browser/profile health, and add `kite` (`kite-mcp --headless`) to my MCP client configuration.
 ```
 
 ### Install with Go / Build from Source

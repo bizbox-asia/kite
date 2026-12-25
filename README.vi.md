@@ -127,7 +127,7 @@ codex mcp add kite -- kite-mcp --headless
 Hoặc copy-paste prompt sau vào **Claude Code, Cursor, OpenCode, Codex hoặc Antigravity** để agent tự cài đặt và kiểm tra môi trường:
 
 ```text
-Cài đặt kite-mcp bằng scripts/install.sh (hoặc scripts/install.ps1 trên Windows), chạy `kite-mcp doctor --json` để kiểm tra trình duyệt/profile, rồi thêm `kite` (`kite-mcp --headless`) vào cấu hình MCP client của tôi.
+Cài đặt kite-mcp từ GitHub (`curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh` trên Linux/macOS, hoặc `irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex` trên Windows), chạy `kite-mcp doctor --json` để kiểm tra trình duyệt/profile, rồi thêm `kite` (`kite-mcp --headless`) vào cấu hình MCP client của tôi.
 ```
 
 ### Cài bằng Go / Build từ mã nguồn

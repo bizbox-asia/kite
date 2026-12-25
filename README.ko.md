@@ -96,6 +96,42 @@
 
 ## 빠른 시작
 
+### 원라인 설치 (권장)
+
+**Linux / macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
+```
+
+GitHub Releases(또는 Go 소스 빌드)에서 `kite-mcp`를 자동 설치하고 `PATH`를 구성한 뒤 `kite-mcp doctor`를 실행합니다.
+
+### AI 에이전트용 빠른 설정
+
+CLI로 `kite` 직접 등록:
+
+```bash
+# Claude Code
+claude mcp add kite -- kite-mcp --headless
+
+# Codex CLI
+codex mcp add kite -- kite-mcp --headless
+```
+
+또는 아래 프롬프트를 **Claude Code, Cursor, OpenCode, Codex, Antigravity**에 붙여넣어 자동 설치하세요:
+
+```text
+GitHub에서 kite-mcp를 설치하고(Linux/macOS: `curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh`, Windows: `irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex`), `kite-mcp doctor --json`으로 브라우저 상태를 확인한 뒤 `kite`(`kite-mcp --headless`)를 내 MCP 클라이언트 설정에 추가해 주세요.
+```
+
+### Go로 설치 / 소스 빌드
+
 ```bash
 go install github.com/bizbox-asia/kite/cmd/kite-mcp@latest
 ```

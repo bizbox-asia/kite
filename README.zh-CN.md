@@ -96,7 +96,41 @@
 
 ## 快速开始
 
-安装 `kite-mcp` 二进制文件：
+### 一行命令安装（推荐）
+
+**Linux / macOS：**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell)：**
+
+```powershell
+irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
+```
+
+脚本会自动从 GitHub Releases（或回退到 Go 源码）安装 `kite-mcp`，配置 `PATH`，并运行 `kite-mcp doctor`。
+
+### AI Agent 快速配置
+
+通过 CLI 直接注册 `kite`：
+
+```bash
+# Claude Code
+claude mcp add kite -- kite-mcp --headless
+
+# Codex CLI
+codex mcp add kite -- kite-mcp --headless
+```
+
+或将以下 Prompt 直接粘贴给 **Claude Code、Cursor、OpenCode、Codex 或 Antigravity**，让 Agent 自动完成安装与检测：
+
+```text
+从 GitHub 安装 kite-mcp（Linux/macOS 运行 `curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh`，Windows 运行 `irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex`），运行 `kite-mcp doctor --json` 验证浏览器与配置状态，并将 `kite`（`kite-mcp --headless`）添加到我的 MCP 客户端配置中。
+```
+
+### 使用 Go 安装 / 从源码构建
 
 ```bash
 go install github.com/bizbox-asia/kite/cmd/kite-mcp@latest

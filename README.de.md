@@ -94,6 +94,42 @@ Gemessen unter Windows 10 (2× Intel Xeon E5-2697 v2, 24 Kerne / 48 Threads), Go
 
 ## Schnellstart
 
+### Ein-Zeilen-Installation (Empfohlen)
+
+**Linux / macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
+```
+
+Installiert `kite-mcp` aus GitHub Releases (oder Go-Source-Fallback), richtet `PATH` ein und startet `kite-mcp doctor`.
+
+### Schnelleinrichtung für KI-Agenten
+
+`kite` direkt per CLI registrieren:
+
+```bash
+# Claude Code
+claude mcp add kite -- kite-mcp --headless
+
+# Codex CLI
+codex mcp add kite -- kite-mcp --headless
+```
+
+Oder diesen Prompt in **Claude Code, Cursor, OpenCode, Codex oder Antigravity** einfügen:
+
+```text
+Installiere kite-mcp von GitHub (`curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh` unter Linux/macOS, oder `irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex` unter Windows), führe `kite-mcp doctor --json` aus und füge `kite` (`kite-mcp --headless`) meiner MCP-Client-Konfiguration hinzu.
+```
+
+### Mit Go installieren / Aus Quellcode bauen
+
 ```bash
 go install github.com/bizbox-asia/kite/cmd/kite-mcp@latest
 ```

@@ -94,6 +94,42 @@
 
 ## Быстрый старт
 
+### Установка одной командой (Рекомендуется)
+
+**Linux / macOS:**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
+```
+
+Скрипт устанавливает `kite-mcp` из GitHub Releases (или собирает из исходников на Go), настраивает `PATH` и запускает `kite-mcp doctor`.
+
+### Быстрая настройка для ИИ-агентов
+
+Зарегистрируйте `kite` через CLI:
+
+```bash
+# Claude Code
+claude mcp add kite -- kite-mcp --headless
+
+# Codex CLI
+codex mcp add kite -- kite-mcp --headless
+```
+
+Или вставьте этот промпт в **Claude Code, Cursor, OpenCode, Codex или Antigravity**:
+
+```text
+Установи kite-mcp с GitHub (`curl -fsSL https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.sh | sh` на Linux/macOS, или `irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex` на Windows), выполни `kite-mcp doctor --json` для проверки браузера/профиля и добавь `kite` (`kite-mcp --headless`) в конфигурацию моего MCP-клиента.
+```
+
+### Установка через Go / Сборка из исходников
+
 ```bash
 go install github.com/bizbox-asia/kite/cmd/kite-mcp@latest
 ```
