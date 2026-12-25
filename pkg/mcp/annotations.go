@@ -14,6 +14,7 @@ var toolTitles = map[string]string{
 	"expect":                "Expect page state",
 	"find":                  "Find in snapshot",
 	"read":                  "Read page as markdown",
+	"extract":               "Extract structured data",
 	"grep":                  "Grep page text",
 	"wait":                  "Wait for condition",
 	"tabs":                  "Manage tabs",
@@ -67,7 +68,7 @@ var toolTitles = map[string]string{
 }
 
 var readOnlyTools = map[string]bool{
-	"snapshot": true, "read": true, "find": true, "grep": true, "expect": true,
+	"snapshot": true, "read": true, "extract": true, "find": true, "grep": true, "expect": true,
 	"wait": true, "get_html": true, "get_attribute": true, "get_css_styles": true,
 	"get_cookies": true, "list_frames": true, "list_routes": true,
 	"list_network_requests": true, "get_network_request": true,

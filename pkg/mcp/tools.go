@@ -105,6 +105,16 @@ func toolDefs() []Tool {
 			}),
 		},
 		{
+			Name:        "extract",
+			Description: "Extract structured HTML tables or schema-mapped fields as JSON without writing custom JavaScript.",
+			InputSchema: objectSchema(map[string]any{
+				"mode":           enumProp("Extraction mode: tables or schema (auto-detected from fields/selector if omitted)", "tables", "schema"),
+				"selector":       stringProp("CSS selector for container elements (schema) or table elements (tables)"),
+				"fields":         objectSchema(map[string]any{}),
+				"include_hidden": boolProp("Include display:none/visibility:hidden/content-visibility:hidden elements"),
+			}),
+		},
+		{
 			Name:        "grep",
 			Description: "Find lines matching a pattern in the page text or the cached snapshot.",
 			InputSchema: objectSchema(map[string]any{

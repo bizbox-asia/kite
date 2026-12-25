@@ -1,6 +1,9 @@
 package mcp
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -208,4 +211,60 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(digits)
+}
+
+func TestMCPExtractTool(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<!doctype html><html><body>
+		  <table>
+		    <thead><tr><th>Item</th><th>Qty</th></tr></thead>
+		    <tbody><tr><td>Widget</td><td>3</td></tr></tbody>
+		  </table>
+		  <div class="post"><span class="name">One</span><a href="/1">Go</a></div>
+		  <div class="post"><span class="name">Two</span><a href="/2">MCP</a></div>
+		</body></html>`))
+	}))
+	defer srv.Close()
+
+	h, _ := newHarnessWith(t, Options{OutputDir: t.TempDir()})
+	defer h.stop()
+	h.initialize()
+	callOKText(t, h, 1, "navigate", map[string]any{"url": srv.URL})
+
+	tablesOut := callOKText(t, h, 2, "extract", map[string]any{"mode": "tables"})
+	var tblRes struct {
+		Tables []struct {
+			Headers []string   `json:"headers"`
+			Rows    [][]string `json:"rows"`
+		} `json:"tables"`
+	}
+	if err := json.Unmarshal([]byte(tablesOut), &tblRes); err != nil {
+		t.Fatalf("unmarshal extract tables: %v\n%s", err, tablesOut)
+	}
+	if len(tblRes.Tables) != 1 || tblRes.Tables[0].Rows[0][0] != "Widget" {
+		t.Fatalf("unexpected tables: %+v", tblRes)
+	}
+
+	schemaOut := callOKText(t, h, 3, "extract", map[string]any{
+		"selector": ".post",
+		"fields": map[string]any{
+			"name": map[string]any{"selector": ".name"},
+			"link": map[string]any{"selector": "a", "attr": "href"},
+		},
+	})
+	var scRes struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal([]byte(schemaOut), &scRes); err != nil {
+		t.Fatalf("unmarshal extract schema: %v\n%s", err, schemaOut)
+	}
+	if len(scRes.Items) != 2 || scRes.Items[1]["link"] != "/2" {
+		t.Fatalf("unexpected items: %+v", scRes)
+	}
+
+	errMsg := callErrorText(t, h, 4, "extract", map[string]any{})
+	if !strings.Contains(errMsg, "extract requires") {
+		t.Fatalf("expected validation error, got %q", errMsg)
+	}
 }

@@ -196,6 +196,28 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		return toolText(md), true, nil
 
+	case "extract":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		var opts kite.ExtractOptions
+		opts.Mode, _ = args["mode"].(string)
+		opts.Selector, _ = args["selector"].(string)
+		opts.IncludeHidden, _ = args["include_hidden"].(bool)
+		if raw, ok := args["fields"]; ok && raw != nil {
+			fields, err := decodeArg[map[string]kite.ExtractField](args, "fields")
+			if err != nil {
+				return toolError(fmt.Errorf("extract: fields: %w", err)), true, nil
+			}
+			opts.Fields = fields
+		}
+		res, err := p.Extract(ctx, opts)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return jsonText(res), true, nil
+
 	case "grep":
 		pattern, err := argString(args, "pattern")
 		if err != nil {

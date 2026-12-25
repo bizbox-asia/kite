@@ -83,15 +83,63 @@ const readScript = `(opts) => {
   const includeHidden = !!opts.includeHidden;
   const closedMode = opts.closedDetails || 'expand';
   const out = [];
+  const codeBlocks = [];
   const txt = (el) => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
-  const block = new Set(['p','div','section','article','ul','ol','li','table','tr','td','th','pre','blockquote','form','nav','main','header','footer','aside','figure','figcaption','dl','dt','dd','details','summary']);
+  const cellTxt = (el) => txt(el).replace(/\|/g, '\\|');
+  const block = new Set(['p','div','section','article','ul','ol','li','pre','blockquote','form','nav','main','header','footer','aside','figure','figcaption','dl','dt','dd','details','summary']);
   const skip = new Set(['script','style','noscript','template','svg','canvas','head']);
-  const fence = '~~~';
   const isHidden = (el) => {
     const cs = getComputedStyle(el);
     return cs.display === 'none' ||
       cs.visibility === 'hidden' || cs.visibility === 'collapse' ||
       cs.contentVisibility === 'hidden';
+  };
+  const renderTable = (table) => {
+    const trs = Array.from(table.querySelectorAll('tr')).filter(tr => includeHidden || !isHidden(tr));
+    if (!trs.length) return;
+    const rows = [];
+    for (const tr of trs) {
+      const cells = Array.from(tr.children).filter(c => {
+        const t = c.tagName && c.tagName.toLowerCase();
+        return (t === 'th' || t === 'td') && (includeHidden || !isHidden(c));
+      });
+      if (cells.length) rows.push(cells.map(cellTxt));
+    }
+    if (!rows.length) return;
+    const cols = Math.max(...rows.map(r => r.length));
+    const pad = (r) => {
+      const copy = r.slice();
+      while (copy.length < cols) copy.push('');
+      return '| ' + copy.join(' | ') + ' |';
+    };
+    const sep = '| ' + Array(cols).fill('---').join(' | ') + ' |';
+    out.push('\n\n' + pad(rows[0]) + '\n' + sep);
+    for (let i = 1; i < rows.length; i++) {
+      out.push('\n' + pad(rows[i]));
+    }
+    out.push('\n\n');
+  };
+  const renderPre = (el) => {
+    const codeEl = el.querySelector('code');
+    const cls = ((codeEl && codeEl.className) || el.className || '');
+    const m = cls.match(/(?:language|lang)-([A-Za-z0-9_+-]+)/);
+    const lang = m ? m[1] : '';
+    let body = (codeEl ? codeEl.textContent : el.innerText) || '';
+    body = body.replace(/^\n+|\n+$/g, '');
+    let maxTicks = 0;
+    const tickRuns = body.match(/\x60+/g);
+    if (tickRuns) {
+      for (const run of tickRuns) {
+        if (run.length > maxTicks) maxTicks = run.length;
+      }
+    }
+    const fence = String.fromCharCode(96).repeat(Math.max(3, maxTicks + 1));
+    const token = '\u0000KITE_CODE_' + codeBlocks.length + '\u0000';
+    codeBlocks.push(fence + lang + '\n' + body + '\n' + fence);
+    out.push('\n\n' + token + '\n\n');
+  };
+  const walkChildren = (parent) => {
+    for (const c of parent.childNodes) walk(c);
   };
   const walk = (node) => {
     if (node.nodeType === 3) {
@@ -117,8 +165,12 @@ const readScript = `(opts) => {
       if (el.alt) out.push('![' + el.alt + '](' + (el.src || '') + ')');
       return;
     }
+    if (tag === 'table') {
+      renderTable(el);
+      return;
+    }
     if (tag === 'pre') {
-      out.push('\n' + fence + '\n' + (el.innerText || '') + '\n' + fence + '\n');
+      renderPre(el);
       return;
     }
     const closed = tag === 'details' && !el.hasAttribute('open');
@@ -133,17 +185,24 @@ const readScript = `(opts) => {
       for (const c of el.childNodes) {
         if (c.nodeType === 1 && c.tagName.toLowerCase() === 'summary') walk(c);
       }
+    } else if (el.shadowRoot) {
+      walkChildren(el.shadowRoot);
+      walkChildren(el);
     } else {
-      for (const c of el.childNodes) walk(c);
+      walkChildren(el);
     }
     if (block.has(tag)) out.push('\n');
   };
   walk(root);
-  return out.join('')
+  let res = out.join('')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .replace(/[ \t]{2,}/g, ' ')
     .trim();
+  for (let i = 0; i < codeBlocks.length; i++) {
+    res = res.replace('\u0000KITE_CODE_' + i + '\u0000', () => codeBlocks[i]);
+  }
+  return res;
 }`
 
 func readFooter(start, end, total int, hasMore bool) string {
@@ -236,31 +295,50 @@ func adjustForLinks(runes []rune, end int) int {
 	return end
 }
 
+func fencePrefix(line string) (byte, int) {
+	if len(line) < 3 || (line[0] != '`' && line[0] != '~') {
+		return 0, 0
+	}
+	ch := line[0]
+	n := 0
+	for n < len(line) && line[n] == ch {
+		n++
+	}
+	if n < 3 {
+		return 0, 0
+	}
+	return ch, n
+}
+
 func adjustForFence(runes []rune, end int) int {
 	total := len(runes)
 	lineStart := 0
-	inFence := false
+	var fenceCh byte
+	fenceLen := 0
 	openEnd := 0
 	for i := 0; i <= total; i++ {
 		if i != total && runes[i] != '\n' {
 			continue
 		}
 		line := strings.TrimSpace(string(runes[lineStart:i]))
-		if strings.HasPrefix(line, "~~~") {
-			if !inFence {
-				inFence = true
+		ch, n := fencePrefix(line)
+		if fenceLen == 0 {
+			if n >= 3 {
+				fenceCh = ch
+				fenceLen = n
 				openEnd = i
-			} else {
-				if end > openEnd && end <= i {
-					end = i
-				}
-				inFence = false
-				openEnd = 0
 			}
+		} else if ch == fenceCh && n >= fenceLen && strings.TrimLeft(line, string(fenceCh)) == "" {
+			if end > openEnd && end <= i {
+				end = i
+			}
+			fenceCh = 0
+			fenceLen = 0
+			openEnd = 0
 		}
 		lineStart = i + 1
 	}
-	if inFence && end > openEnd {
+	if fenceLen > 0 && end > openEnd {
 		end = total
 	}
 	return end

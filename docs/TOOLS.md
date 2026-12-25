@@ -1,6 +1,6 @@
 # Kite MCP Tools
 
-Total: 61 tools.
+Total: 62 tools.
 
 ### `navigate`
 
@@ -372,6 +372,42 @@ Input schema:
     },
     "selector": {
       "description": "CSS selector to scope the read",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `extract`
+
+- Title: Extract structured data
+- Description: Extract structured HTML tables or schema-mapped fields as JSON without writing custom JavaScript.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "fields": {
+      "properties": {},
+      "type": "object"
+    },
+    "include_hidden": {
+      "description": "Include display:none/visibility:hidden/content-visibility:hidden elements",
+      "type": "boolean"
+    },
+    "mode": {
+      "description": "Extraction mode: tables or schema (auto-detected from fields/selector if omitted)",
+      "enum": [
+        "tables",
+        "schema"
+      ],
+      "type": "string"
+    },
+    "selector": {
+      "description": "CSS selector for container elements (schema) or table elements (tables)",
       "type": "string"
     }
   },
