@@ -350,6 +350,68 @@ func (p *Page) FingerprintReport(ctx context.Context) (FingerprintReport, error)
 	}, nil
 }
 
+// WebRTCLeakReport summarizes an SDP/ICE candidate leak self-test.
+type WebRTCLeakReport struct {
+	Status     string   `json:"status"` // "pass", "fail", or "skipped"
+	Candidates []string `json:"candidates,omitempty"`
+	LeakedIPs  []string `json:"leaked_ips,omitempty"`
+	Reason     string   `json:"reason,omitempty"`
+}
+
+// CheckWebRTCLeak creates a local RTCPeerConnection offer and inspects any
+// gathered ICE/SDP candidates for non-loopback host/srflx IP leaks.
+func (p *Page) CheckWebRTCLeak(ctx context.Context) (WebRTCLeakReport, error) {
+	v, err := p.Eval(ctx, `async () => {
+		if (typeof RTCPeerConnection === 'undefined') {
+			return { status: 'skipped', reason: 'RTCPeerConnection unavailable' };
+		}
+		const cands = [];
+		const ips = new Set();
+		const pc = new RTCPeerConnection({ iceServers: [] });
+		try {
+			pc.createDataChannel('probe');
+			await new Promise((resolve) => {
+				let done = false;
+				const finish = () => { if (!done) { done = true; resolve(); } };
+				const timer = setTimeout(finish, 400);
+				pc.onicecandidate = (ev) => {
+					if (!ev || !ev.candidate) {
+						clearTimeout(timer);
+						finish();
+						return;
+					}
+					const c = ev.candidate.candidate || '';
+					cands.push(c);
+					const m = c.match(/(\d{1,3}(?:\.\d{1,3}){3})/);
+					if (m && m[1] !== '127.0.0.1' && m[1] !== '0.0.0.0') {
+						ips.add(m[1]);
+					}
+				};
+				pc.createOffer().then(o => pc.setLocalDescription(o)).catch(() => {
+					clearTimeout(timer);
+					finish();
+				});
+			});
+		} finally {
+			pc.close();
+		}
+		const leaked = Array.from(ips);
+		return {
+			status: leaked.length > 0 ? 'fail' : 'pass',
+			candidates: cands,
+			leaked_ips: leaked
+		};
+	}`)
+	if err != nil {
+		return WebRTCLeakReport{}, err
+	}
+	var rep WebRTCLeakReport
+	if err := v.Unmarshal(&rep); err != nil {
+		return WebRTCLeakReport{}, err
+	}
+	return rep, nil
+}
+
 // ResetIdentity clears timezone, locale, geolocation, viewport, and extra
 // header overrides on the page.
 func (p *Page) ResetIdentity(ctx context.Context) error {
