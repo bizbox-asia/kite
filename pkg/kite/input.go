@@ -40,6 +40,8 @@ func (p *Page) Click(ctx context.Context, ref string, timeout ...time.Duration) 
 
 // ClickWith dispatches a mouse click with options at the center of ref.
 func (p *Page) ClickWith(ctx context.Context, ref string, opts ClickOptions, timeout ...time.Duration) error {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	x, y, err := p.actionCenterForce(ctx, ref, firstTimeout(timeout), opts.Force)
 	if err != nil {
 		return err
@@ -157,6 +159,8 @@ func (p *Page) Hover(ctx context.Context, ref string, timeout ...time.Duration) 
 // text insertion for some input types (time, date, number, ...), in which case
 // the value is set through the native setter and input/change are dispatched.
 func (p *Page) Fill(ctx context.Context, ref, value string, timeout ...time.Duration) error {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	if err := p.actionFocus(ctx, ref, true, firstTimeout(timeout)); err != nil {
 		return err
 	}

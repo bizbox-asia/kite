@@ -3,6 +3,7 @@ package kite
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sync"
 	"sync/atomic"
@@ -35,6 +36,9 @@ type Browser struct {
 	priorityEvents chan cdp.Event
 	droppedEvents  atomic.Uint64
 	stopEvents     chan struct{}
+	eventLoopWG    sync.WaitGroup
+	workerWG       sync.WaitGroup
+	routeJobs      chan routeJob
 	closeOnce      sync.Once
 	closeErr       error
 
@@ -154,13 +158,25 @@ func newBrowser(conn *cdp.Conn) *Browser {
 		events:         make(chan cdp.Event, 256),
 		priorityEvents: make(chan cdp.Event, 256),
 		fileChoosers:   make(chan fileChooserEvent, 16),
+		routeJobs:      make(chan routeJob, 128),
 		stopEvents:     make(chan struct{}),
 		log:            NewEventLog(),
 		navigateSettle: true,
 	}
 	b.dialog.Store(&DialogPolicy{Accept: true})
 	conn.OnEvent(b.dispatchEvent)
-	go b.eventLoop()
+	b.eventLoopWG.Add(1)
+	go func() {
+		defer b.eventLoopWG.Done()
+		b.eventLoop()
+	}()
+	for i := 0; i < 4; i++ {
+		b.workerWG.Add(1)
+		go func() {
+			defer b.workerWG.Done()
+			b.routeWorker()
+		}()
+	}
 	return b
 }
 
@@ -335,20 +351,61 @@ func (b *Browser) SetUploadRoots(roots ...string) {
 	b.mu.Unlock()
 }
 
-// Close closes the browser (only when this process started it) and the
-// DevTools connection.
+// PageForSession opens a new tab owned by ownerSession and optionally navigates it.
+func (b *Browser) PageForSession(ctx context.Context, ownerSession, url string) (*Page, error) {
+	p, err := b.Page(ctx, url)
+	if err != nil {
+		return nil, err
+	}
+	p.ownerSession = ownerSession
+	return p, nil
+}
+
+// PagesForSession returns all live owned pages belonging to ownerSession.
+func (b *Browser) PagesForSession(ownerSession string) []*Page {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []*Page
+	for id, p := range b.pages {
+		if b.ownedTargets[id] && !p.closed.Load() && p.ownerSession == ownerSession {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Close closes the browser (only when this process started it), waits for
+// eventLoop and route workers to drain, and returns any joined errors.
 func (b *Browser) Close() error {
 	b.closeOnce.Do(func() {
 		close(b.stopEvents)
+		done := make(chan struct{})
+		go func() {
+			b.eventLoopWG.Wait()
+			b.workerWG.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+		}
+		var errs []error
 		if b.managed {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			_ = b.conn.Call(ctx, "", "Browser.close", nil, nil)
+			if err := b.conn.Call(ctx, "", "Browser.close", nil, nil); err != nil {
+				errs = append(errs, err)
+			}
 			cancel()
 		}
-		_ = b.conn.Close()
-		if b.proc != nil {
-			b.closeErr = b.proc.Close()
+		if err := b.conn.Close(); err != nil {
+			errs = append(errs, err)
 		}
+		if b.proc != nil {
+			if err := b.proc.Close(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+		b.closeErr = errors.Join(errs...)
 	})
 	return b.closeErr
 }

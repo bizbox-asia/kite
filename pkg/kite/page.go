@@ -14,10 +14,12 @@ var ErrPageClosed = errors.New("page closed")
 
 // Page is one attached tab.
 type Page struct {
-	b         *Browser
-	TargetID  string
-	SessionID string
-	closed    atomic.Bool
+	b            *Browser
+	TargetID     string
+	SessionID    string
+	ownerSession string
+	closed       atomic.Bool
+	opMu         sync.Mutex
 
 	mu           sync.RWMutex
 	cache        map[string]int
@@ -59,6 +61,11 @@ func (p *Page) Closed() bool {
 	return p.closed.Load()
 }
 
+// OwnerSession returns the logical session ID that owns this page (if any).
+func (p *Page) OwnerSession() string {
+	return p.ownerSession
+}
+
 // Navigate loads url and waits until the document is ready. By default it also
 // waits for the adaptive DOM settle period; use WithNavigateSettle(false) or
 // SetNavigateSettle(false) to return at readyState "complete".
@@ -66,6 +73,8 @@ func (p *Page) Navigate(ctx context.Context, url string) error {
 	if p.closed.Load() {
 		return ErrPageClosed
 	}
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	var res struct {
 		ErrorText string `json:"errorText"`
 		LoaderID  string `json:"loaderId"`

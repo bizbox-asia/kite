@@ -178,6 +178,8 @@ type SnapshotOptions struct {
 // returns the compact tree. Later queries (GetAttribute, Find) are answered
 // from the cache without a protocol roundtrip.
 func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot, error) {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	opt := SnapshotOptions{}
 	if len(opts) > 0 {
 		opt = opts[0]

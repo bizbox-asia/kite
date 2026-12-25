@@ -299,6 +299,30 @@ func (b *Browser) RouteList() []RouteInfo {
 	return out
 }
 
+type routeJob struct {
+	sessionID string
+	requestID string
+	resp      RouteResponse
+	hasRoute  bool
+}
+
+func (b *Browser) routeWorker() {
+	for {
+		select {
+		case <-b.stopEvents:
+			return
+		case job := <-b.routeJobs:
+			if !job.hasRoute {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = b.conn.Call(ctx, job.sessionID, "Fetch.continueRequest", map[string]any{"requestId": job.requestID}, nil)
+				cancel()
+				continue
+			}
+			b.applyRoute(job.sessionID, job.requestID, job.resp)
+		}
+	}
+}
+
 func (b *Browser) handleRequestPaused(sessionID string, raw json.RawMessage) {
 	var e struct {
 		RequestID    string `json:"requestId"`
@@ -312,6 +336,14 @@ func (b *Browser) handleRequestPaused(sessionID string, raw json.RawMessage) {
 		return
 	}
 	resp, ok := b.matchRoute(e.Request.URL, e.Request.Method, e.ResourceType)
+	job := routeJob{sessionID: sessionID, requestID: e.RequestID, resp: resp, hasRoute: ok}
+	if b.routeJobs != nil {
+		select {
+		case b.routeJobs <- job:
+		case <-b.stopEvents:
+		}
+		return
+	}
 	if !ok {
 		go func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
