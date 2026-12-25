@@ -34,8 +34,8 @@ type Browser struct {
 	priorityEvents chan cdp.Event
 	droppedEvents  atomic.Uint64
 	stopEvents     chan struct{}
-	closeOnce  sync.Once
-	closeErr   error
+	closeOnce      sync.Once
+	closeErr       error
 
 	userAgent      string
 	viewportW      int
@@ -500,64 +500,64 @@ func (b *Browser) eventLoop() {
 			}
 		}
 		switch e.Method {
-			case "Page.javascriptDialogOpening":
-				pol := DialogPolicy{Accept: true}
-				if stored := b.dialog.Load(); stored != nil {
-					pol = *stored
-				}
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				params := map[string]any{"accept": pol.Accept}
-				if pol.PromptText != "" {
-					params["promptText"] = pol.PromptText
-				}
-				_ = b.conn.Call(ctx, e.SessionID, "Page.handleJavaScriptDialog", params, nil)
-				cancel()
-			case "Runtime.consoleAPICalled":
-				entry := parseConsole(e.Params)
-				entry.SessionID = e.SessionID
-				entry.TargetID = b.targetForSession(e.SessionID)
-				b.log.AddConsole(entry)
-			case "Runtime.exceptionThrown":
-				pe := parseExceptionThrown(e.Params)
-				pe.SessionID = e.SessionID
-				pe.TargetID = b.targetForSession(e.SessionID)
-				b.log.AddError(pe)
-			case "Log.entryAdded":
-				pe := parseLogEntryAdded(e.Params)
-				pe.SessionID = e.SessionID
-				pe.TargetID = b.targetForSession(e.SessionID)
-				b.log.AddError(pe)
-			case "Network.requestWillBeSent":
-				req := parseRequestWillBeSent(e.Params)
-				req.SessionID = e.SessionID
-				req.TargetID = b.targetForSession(e.SessionID)
-				b.log.UpsertRequest(req)
-				b.log.TrackRequestSession(req.ID, e.SessionID)
-			case "Network.responseReceived":
-				resp := parseResponseReceived(e.Params)
-				resp.SessionID = e.SessionID
-				resp.TargetID = b.targetForSession(e.SessionID)
-				b.log.UpsertRequest(resp)
-			case "Network.loadingFailed":
-				failed := parseLoadingFailed(e.Params)
-				failed.SessionID = e.SessionID
-				failed.TargetID = b.targetForSession(e.SessionID)
-				b.log.UpsertRequest(failed)
-				b.log.FinishRequest(failed.ID)
-			case "Network.loadingFinished":
-				var done struct {
-					RequestID         string  `json:"requestId"`
-					Timestamp         float64 `json:"timestamp"`
-					EncodedDataLength float64 `json:"encodedDataLength"`
-				}
-				if err := json.Unmarshal(e.Params, &done); err == nil {
-					b.log.UpsertRequest(NetworkEntry{
-						ID:                done.RequestID,
-						FinishedAt:        done.Timestamp,
-						EncodedDataLength: done.EncodedDataLength,
-					})
-					b.log.FinishRequest(done.RequestID)
-				}
+		case "Page.javascriptDialogOpening":
+			pol := DialogPolicy{Accept: true}
+			if stored := b.dialog.Load(); stored != nil {
+				pol = *stored
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			params := map[string]any{"accept": pol.Accept}
+			if pol.PromptText != "" {
+				params["promptText"] = pol.PromptText
+			}
+			_ = b.conn.Call(ctx, e.SessionID, "Page.handleJavaScriptDialog", params, nil)
+			cancel()
+		case "Runtime.consoleAPICalled":
+			entry := parseConsole(e.Params)
+			entry.SessionID = e.SessionID
+			entry.TargetID = b.targetForSession(e.SessionID)
+			b.log.AddConsole(entry)
+		case "Runtime.exceptionThrown":
+			pe := parseExceptionThrown(e.Params)
+			pe.SessionID = e.SessionID
+			pe.TargetID = b.targetForSession(e.SessionID)
+			b.log.AddError(pe)
+		case "Log.entryAdded":
+			pe := parseLogEntryAdded(e.Params)
+			pe.SessionID = e.SessionID
+			pe.TargetID = b.targetForSession(e.SessionID)
+			b.log.AddError(pe)
+		case "Network.requestWillBeSent":
+			req := parseRequestWillBeSent(e.Params)
+			req.SessionID = e.SessionID
+			req.TargetID = b.targetForSession(e.SessionID)
+			b.log.UpsertRequest(req)
+			b.log.TrackRequestSession(req.ID, e.SessionID)
+		case "Network.responseReceived":
+			resp := parseResponseReceived(e.Params)
+			resp.SessionID = e.SessionID
+			resp.TargetID = b.targetForSession(e.SessionID)
+			b.log.UpsertRequest(resp)
+		case "Network.loadingFailed":
+			failed := parseLoadingFailed(e.Params)
+			failed.SessionID = e.SessionID
+			failed.TargetID = b.targetForSession(e.SessionID)
+			b.log.UpsertRequest(failed)
+			b.log.FinishRequest(failed.ID)
+		case "Network.loadingFinished":
+			var done struct {
+				RequestID         string  `json:"requestId"`
+				Timestamp         float64 `json:"timestamp"`
+				EncodedDataLength float64 `json:"encodedDataLength"`
+			}
+			if err := json.Unmarshal(e.Params, &done); err == nil {
+				b.log.UpsertRequest(NetworkEntry{
+					ID:                done.RequestID,
+					FinishedAt:        done.Timestamp,
+					EncodedDataLength: done.EncodedDataLength,
+				})
+				b.log.FinishRequest(done.RequestID)
+			}
 		case "Fetch.requestPaused":
 			b.handleRequestPaused(e.SessionID, e.Params)
 		case "Target.detachedFromTarget":

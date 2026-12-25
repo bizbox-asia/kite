@@ -13,11 +13,11 @@ var ErrNoSnapshot = errors.New("no snapshot cache: call Snapshot first")
 
 // Node is one element captured by a snapshot.
 type Node struct {
-	Ref       string            `json:"ref"`
-	Role      string            `json:"role"`
-	Name      string            `json:"name"`
-	Tag       string            `json:"tag"`
-	Depth     int               `json:"depth"`
+	Ref        string            `json:"ref"`
+	Role       string            `json:"role"`
+	Name       string            `json:"name"`
+	Tag        string            `json:"tag"`
+	Depth      int               `json:"depth"`
 	Value      string            `json:"value,omitempty"`
 	Checked    bool              `json:"checked,omitempty"`
 	HasChecked bool              `json:"hasChecked,omitempty"`

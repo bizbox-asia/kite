@@ -64,7 +64,7 @@ func TestExportHARStructureAndRawHeaders(t *testing.T) {
 					} `json:"postData"`
 				} `json:"request"`
 				Response struct {
-					Status  int    `json:"status"`
+					Status  int `json:"status"`
 					Content struct {
 						Text string `json:"text"`
 					} `json:"content"`
