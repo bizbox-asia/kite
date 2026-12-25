@@ -50,6 +50,30 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		}
 		return toolText("Reloaded"), true, nil
 
+	case "type":
+		text, err := argString(args, "text")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		ref, _ := args["ref"].(string)
+		var timeout time.Duration
+		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
+			timeout = time.Duration(ms) * time.Millisecond
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		if timeout > 0 {
+			err = p.Type(ctx, ref, text, timeout)
+		} else {
+			err = p.Type(ctx, ref, text)
+		}
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Typed text"), true, nil
+
 	case "press_key", "key_down", "key_up":
 		key, err := argString(args, "key")
 		if err != nil {

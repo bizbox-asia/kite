@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -43,6 +44,14 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 		path, err := s.pathPolicy().WriteFile(rel, data)
 		if err != nil {
 			return toolError(err), true, nil
+		}
+		if inline, _ := args["inline"].(bool); inline && len(data) <= 2*1024*1024 {
+			return ToolResult{
+				Content: []Content{
+					{Type: "text", Text: "Saved to " + path},
+					{Type: "image", Data: base64.StdEncoding.EncodeToString(data), MimeType: "image/" + format},
+				},
+			}, true, nil
 		}
 		return toolText("Saved to " + path), true, nil
 

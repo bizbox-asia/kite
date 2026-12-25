@@ -1,6 +1,6 @@
 # Kite MCP Tools
 
-Total: 62 tools.
+Total: 63 tools.
 
 ### `navigate`
 
@@ -208,6 +208,37 @@ Input schema:
   "required": [
     "ref",
     "value"
+  ],
+  "type": "object"
+}
+```
+
+### `type`
+
+- Title: Type text
+- Description: Insert text (including Unicode/IME characters) at the caret without replacing existing content. Focuses ref if provided, otherwise types into the currently focused element.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "ref": {
+      "description": "Optional ref from snapshot to focus before typing",
+      "type": "string"
+    },
+    "text": {
+      "description": "Text to insert (Unicode/IME supported)",
+      "type": "string"
+    },
+    "timeout_ms": {
+      "description": "Max time to wait for ref if provided (default 5000)",
+      "type": "number"
+    }
+  },
+  "required": [
+    "text"
   ],
   "type": "object"
 }
@@ -813,6 +844,10 @@ Input schema:
     },
     "full_page": {
       "description": "Capture the full scrollable page",
+      "type": "boolean"
+    },
+    "inline": {
+      "description": "Also return the image inline as an MCP image content block",
       "type": "boolean"
     },
     "name": {

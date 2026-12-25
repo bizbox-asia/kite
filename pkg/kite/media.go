@@ -75,9 +75,8 @@ type elementBox struct {
 	H float64 `json:"h"`
 }
 
-// elementBox resolves ref's box in main-frame page coordinates. Elements
-// inside iframes report coordinates relative to the frame, so only use them
-// for top-level elements.
+// elementBox resolves ref's box in main-frame page coordinates, walking up
+// parent same-origin iframes when the element lives inside a frame.
 func (p *Page) elementBox(ctx context.Context, ref string) (elementBox, error) {
 	v, err := p.Eval(ctx, `ref => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
@@ -85,7 +84,16 @@ func (p *Page) elementBox(ctx context.Context, ref string) (elementBox, error) {
 		el.scrollIntoView({ block: 'center', inline: 'center' });
 		const r = el.getBoundingClientRect();
 		if (r.width === 0 && r.height === 0) return null;
-		return { x: r.left + window.scrollX, y: r.top + window.scrollY, w: r.width, h: r.height };
+		let ox = 0, oy = 0;
+		let win = el.ownerDocument && el.ownerDocument.defaultView;
+		while (win && win !== window && win.frameElement) {
+			const fe = win.frameElement;
+			const fr = fe.getBoundingClientRect();
+			ox += fr.left + (fe.clientLeft || 0);
+			oy += fr.top + (fe.clientTop || 0);
+			win = fe.ownerDocument && fe.ownerDocument.defaultView;
+		}
+		return { x: r.left + ox + window.scrollX, y: r.top + oy + window.scrollY, w: r.width, h: r.height };
 	}`, ref)
 	if err != nil {
 		return elementBox{}, err

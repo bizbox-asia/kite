@@ -100,8 +100,10 @@ type ToolAnnotations struct {
 
 // Content is one block of a tool result.
 type Content struct {
-	Type string `json:"type"`
-	Text string `json:"text,omitempty"`
+	Type     string `json:"type"`
+	Text     string `json:"text,omitempty"`
+	Data     string `json:"data,omitempty"`
+	MimeType string `json:"mimeType,omitempty"`
 }
 
 // ToolResult is the result of tools/call.

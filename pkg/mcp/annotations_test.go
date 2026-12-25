@@ -30,8 +30,8 @@ var originalToolNames = map[string]bool{
 
 func TestToolAnnotationsComplete(t *testing.T) {
 	defs := toolDefs()
-	if len(defs) != 62 {
-		t.Fatalf("tools = %d, want 62", len(defs))
+	if len(defs) != 63 {
+		t.Fatalf("tools = %d, want 63", len(defs))
 	}
 	for _, d := range defs {
 		if d.Title == "" {
@@ -123,8 +123,8 @@ func TestMCPToolsAnnotations(t *testing.T) {
 	defer h.stop()
 	h.initialize()
 	tools := listTools(t, h, 1)
-	if len(tools) != 62 {
-		t.Fatalf("tools = %d, want 62", len(tools))
+	if len(tools) != 63 {
+		t.Fatalf("tools = %d, want 63", len(tools))
 	}
 	counts := map[string]int{}
 	byName := map[string]map[string]any{}

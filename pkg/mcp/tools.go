@@ -58,6 +58,15 @@ func toolDefs() []Tool {
 			}, "ref", "value"),
 		},
 		{
+			Name:        "type",
+			Description: "Insert text (including Unicode/IME characters) at the caret without replacing existing content. Focuses ref if provided, otherwise types into the currently focused element.",
+			InputSchema: objectSchema(map[string]any{
+				"ref":        stringProp("Optional ref from snapshot to focus before typing"),
+				"text":       stringProp("Text to insert (Unicode/IME supported)"),
+				"timeout_ms": numberProp("Max time to wait for ref if provided (default 5000)"),
+			}, "text"),
+		},
+		{
 			Name:        "get_attribute",
 			Description: "Read an attribute (or the checked/value/disabled property) of a ref from the latest snapshot.",
 			InputSchema: objectSchema(map[string]any{
@@ -227,6 +236,7 @@ func toolDefs() []Tool {
 				"ref":       stringProp("Capture only this element ref"),
 				"format":    enumProp("Image format", "png", "jpeg", "webp"),
 				"quality":   numberProp("JPEG/WebP quality 0-100"),
+				"inline":    boolProp("Also return the image inline as an MCP image content block"),
 			}, "name"),
 		},
 		{

@@ -281,3 +281,42 @@ func waitFrames(t *testing.T, p *Page, want int) []FrameInfo {
 	t.Fatalf("frames = %+v, want %d ready frames", last, want)
 	return nil
 }
+
+func TestTypeUnicodeAndFocused(t *testing.T) {
+	b, base := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	p, err := b.Page(ctx, base+"/form")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := ""
+	for _, n := range snap.Nodes {
+		if n.Role == "textbox" {
+			ref = n.Ref
+			break
+		}
+	}
+	if ref == "" {
+		t.Fatalf("no textbox ref in snapshot")
+	}
+
+	if err := p.Type(ctx, ref, "Tiếng Việt "); err != nil {
+		t.Fatalf("Type with ref: %v", err)
+	}
+	if err := p.Type(ctx, "", "日本語 🚀"); err != nil {
+		t.Fatalf("Type without ref (focused): %v", err)
+	}
+	v, err := p.Eval(ctx, `document.querySelector('input').value`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.String() != "Tiếng Việt 日本語 🚀" {
+		t.Fatalf("got %q, want %q", v.String(), "Tiếng Việt 日本語 🚀")
+	}
+}

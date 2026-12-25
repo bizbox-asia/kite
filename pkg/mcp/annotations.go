@@ -9,6 +9,7 @@ var toolTitles = map[string]string{
 	"evaluate":              "Evaluate JavaScript",
 	"click":                 "Click element",
 	"fill":                  "Fill input",
+	"type":                  "Type text",
 	"get_attribute":         "Get attribute",
 	"get_css_styles":        "Get CSS styles",
 	"expect":                "Expect page state",
