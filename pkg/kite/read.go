@@ -27,6 +27,12 @@ type ReadOptions struct {
 	// IncludeHidden includes elements hidden by display/visibility/
 	// content-visibility.
 	IncludeHidden bool
+	// Frame scopes the read to a frame ref from Frames ("main", "f1", ...).
+	Frame string
+	// Mode controls extraction scope: "full" (default), "main", or "article".
+	Mode string
+	// Metadata prepends a YAML frontmatter header with title and url.
+	Metadata bool
 }
 
 // Read extracts the visible page (or subtree) as compact markdown.
@@ -48,10 +54,18 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if opt.Frame != "" && opt.Frame != "main" {
+		if _, err := p.Frames(ctx); err != nil {
+			return "", err
+		}
+	}
 	v, err := p.Eval(ctx, readScript, map[string]any{
 		"selector":      opt.Selector,
 		"closedDetails": closed,
 		"includeHidden": opt.IncludeHidden,
+		"frame":         opt.Frame,
+		"mode":          opt.Mode,
+		"metadata":      opt.Metadata,
 	})
 	if err != nil {
 		return "", err
@@ -79,7 +93,21 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 }
 
 const readScript = `(opts) => {
-  const root = opts.selector ? document.querySelector(opts.selector) : document.body;
+  let doc = document;
+  if (opts.frame && opts.frame !== 'main') {
+    const f = window.__kite_frames && window.__kite_frames[opts.frame];
+    if (!f || !f.contentDocument) return null;
+    doc = f.contentDocument;
+  }
+  const articleMode = opts.mode === 'main' || opts.mode === 'article';
+  let root = null;
+  if (opts.selector) {
+    root = doc.querySelector(opts.selector);
+  } else if (articleMode) {
+    root = doc.querySelector('article, main, [role="main"]') || doc.body;
+  } else {
+    root = doc.body;
+  }
   if (!root) return null;
   const includeHidden = !!opts.includeHidden;
   const closedMode = opts.closedDetails || 'expand';
@@ -89,6 +117,15 @@ const readScript = `(opts) => {
   const cellTxt = (el) => txt(el).replace(/\|/g, '\\|');
   const block = new Set(['p','div','section','article','ul','ol','li','pre','blockquote','form','nav','main','header','footer','aside','figure','figcaption','dl','dt','dd','details','summary']);
   const skip = new Set(['script','style','noscript','template','svg','canvas','head']);
+  const boilerplateTags = new Set(['nav','header','footer','aside']);
+  const boilerplateRoles = new Set(['navigation','banner','contentinfo','complementary']);
+  const isBoilerplate = (el) => {
+    if (!articleMode) return false;
+    const t = el.tagName ? el.tagName.toLowerCase() : '';
+    if (boilerplateTags.has(t)) return true;
+    const r = el.getAttribute ? el.getAttribute('role') : '';
+    return r ? boilerplateRoles.has(r) : false;
+  };
   const isHidden = (el) => {
     const cs = getComputedStyle(el);
     return cs.display === 'none' ||
@@ -152,7 +189,7 @@ const readScript = `(opts) => {
     if (node.nodeType !== 1) return;
     const el = node;
     const tag = el.tagName.toLowerCase();
-    if (skip.has(tag)) return;
+    if (skip.has(tag) || isBoilerplate(el)) return;
     if (!includeHidden && isHidden(el)) return;
     if (/^h[1-6]$/.test(tag)) {
       out.push('\n\n' + '#'.repeat(Number(tag[1])) + ' ' + txt(el) + '\n');
@@ -219,6 +256,10 @@ const readScript = `(opts) => {
     .trim();
   for (let i = 0; i < codeBlocks.length; i++) {
     res = res.replace('\u0000KITE_CODE_' + i + '\u0000', () => codeBlocks[i]);
+  }
+  if (opts.metadata) {
+    const hdr = '---\ntitle: ' + (doc.title || '') + '\nurl: ' + (doc.location ? doc.location.href : '') + '\n---\n\n';
+    res = hdr + res;
   }
   return res;
 }`

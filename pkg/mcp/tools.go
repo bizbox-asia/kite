@@ -17,6 +17,7 @@ func toolDefs() []Tool {
 				"depth":          numberProp("Max tree depth (default 14)"),
 				"max_nodes":      numberProp("Max refs/nodes to capture (default 400, max 2000)"),
 				"compact":        boolProp("Emit a denser line format without YAML list/bracket framing"),
+				"diff":           boolProp("Return a diff against the previous cached snapshot"),
 				"ref":            stringProp("Scope the snapshot to this ref from the previous snapshot"),
 				"selector":       stringProp("Scope the snapshot to the first match of this CSS selector"),
 				"frame":          stringProp("Scope the snapshot to one frame from list_frames (main, f1, ...)"),
@@ -119,6 +120,9 @@ func toolDefs() []Tool {
 				"max_inline":     numberProp("Auto-save full markdown to reads/ when it exceeds this many bytes (default 65536)"),
 				"closed_details": enumProp("Content of closed <details>: expand (default), mark or omit", "expand", "mark", "omit"),
 				"include_hidden": boolProp("Include display:none/visibility:hidden/content-visibility:hidden elements"),
+				"frame":          stringProp("Frame ref from list_frames (main, f1, ...)"),
+				"mode":           enumProp("Extraction mode: full (default), main, or article", "full", "main", "article"),
+				"metadata":       boolProp("Prepend YAML frontmatter with title and url"),
 			}),
 		},
 		{

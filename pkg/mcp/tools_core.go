@@ -65,6 +65,9 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if compact, ok := args["compact"].(bool); ok {
 			opts.Compact = compact
 		}
+		if diff, ok := args["diff"].(bool); ok {
+			opts.Diff = diff
+		}
 		if ref, _ := args["ref"].(string); ref != "" {
 			opts.Ref = ref
 		}

@@ -117,6 +117,8 @@ type Snapshot struct {
 	Nodes         []Node
 	SkippedHidden int
 	Truncated     bool
+	CacheHit      bool
+	Diff          string
 }
 
 // String renders the snapshot in the same shape agents already expect.
@@ -130,6 +132,12 @@ func (s Snapshot) String() string {
 	fmt.Fprintf(&b, "%d", s.RefCount)
 	if s.Truncated {
 		b.WriteString("\n- Truncated: true")
+	}
+	if s.Diff != "" {
+		b.WriteString("\n- Diff\n```diff\n")
+		b.WriteString(s.Diff)
+		b.WriteString("\n```\n")
+		return b.String()
 	}
 	b.WriteString("\n- Page Snapshot\n```yaml\n")
 	b.WriteString(s.Tree)
@@ -162,6 +170,8 @@ type SnapshotOptions struct {
 	MaxNodes int
 	// Compact emits a denser line format without YAML list/bracket framing.
 	Compact bool
+	// Diff compares the new snapshot against the previous cached snapshot.
+	Diff bool
 }
 
 // Snapshot walks the DOM, records refs in the page, caches the nodes in Go and
@@ -199,6 +209,13 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 	if closedErr != nil {
 		return Snapshot{}, closedErr
 	}
+
+	if cached, mut, ok := p.trySnapshotCache(ctx, opt); ok {
+		return cached, nil
+	} else {
+		_ = mut
+	}
+	prevNodes, hasPrev := p.cachedNodesCopy()
 	v, err := p.Eval(ctx, snapshotScript, map[string]any{
 		"mode":                   opt.Mode,
 		"depth":                  opt.Depth,
@@ -256,7 +273,7 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 		b.WriteByte('\n')
 	}
 	p.setCache(cache, cachedNodes, opt.IncludeSensitiveValues)
-	return Snapshot{
+	snap := Snapshot{
 		URL:           raw.URL,
 		Title:         raw.Title,
 		Tree:          strings.TrimRight(b.String(), "\n"),
@@ -264,7 +281,15 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 		Nodes:         raw.Nodes,
 		SkippedHidden: raw.SkippedHidden,
 		Truncated:     raw.Truncated,
-	}, nil
+	}
+	if opt.Diff {
+		snap.Diff = diffSnapshots(prevNodes, hasPrev, raw.Nodes)
+		if snap.Diff == "" {
+			snap.Diff = "No changes"
+		}
+	}
+	p.saveSnapshotCache(ctx, opt, snap)
+	return snap, nil
 }
 
 // Find searches the cached snapshot nodes by name, role or value (case
@@ -397,6 +422,57 @@ func (p *Page) invalidateCache() {
 	p.mu.Lock()
 	p.cache = nil
 	p.cacheNodes = nil
+	p.hasLastSnap = false
+	p.mu.Unlock()
+}
+
+func sameSnapshotCacheKey(a, b SnapshotOptions) bool {
+	a.Diff = false
+	b.Diff = false
+	return a == b
+}
+
+func (p *Page) trySnapshotCache(ctx context.Context, opt SnapshotOptions) (Snapshot, int64, bool) {
+	if opt.Diff {
+		return Snapshot{}, 0, false
+	}
+	p.mu.RLock()
+	has := p.hasLastSnap && sameSnapshotCacheKey(p.lastSnapOpts, opt)
+	mut := p.lastSnapMut
+	snap := p.lastSnap
+	p.mu.RUnlock()
+	if !has || mut < 0 {
+		return Snapshot{}, 0, false
+	}
+	v, err := p.Eval(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, r: Boolean(window.__kite_refs)})")
+	if err != nil {
+		return Snapshot{}, 0, false
+	}
+	var st struct {
+		N int64 `json:"n"`
+		R bool  `json:"r"`
+	}
+	if err := v.Unmarshal(&st); err != nil || !st.R || st.N < 0 || st.N != mut {
+		return Snapshot{}, 0, false
+	}
+	snap.CacheHit = true
+	return snap, st.N, true
+}
+
+func (p *Page) saveSnapshotCache(ctx context.Context, opt SnapshotOptions, snap Snapshot) {
+	v, err := p.Eval(ctx, "window.__kite_mut ? window.__kite_mut.n : -1")
+	if err != nil {
+		return
+	}
+	var mut int64
+	if err := v.Unmarshal(&mut); err != nil || mut < 0 {
+		return
+	}
+	p.mu.Lock()
+	p.hasLastSnap = true
+	p.lastSnapMut = mut
+	p.lastSnapOpts = opt
+	p.lastSnap = snap
 	p.mu.Unlock()
 }
 

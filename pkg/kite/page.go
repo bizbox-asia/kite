@@ -13,9 +13,13 @@ type Page struct {
 	TargetID  string
 	SessionID string
 
-	mu         sync.RWMutex
-	cache      map[string]int
-	cacheNodes []cachedNode
+	mu           sync.RWMutex
+	cache        map[string]int
+	cacheNodes   []cachedNode
+	hasLastSnap  bool
+	lastSnapMut  int64
+	lastSnapOpts SnapshotOptions
+	lastSnap     Snapshot
 
 	mouseX, mouseY   float64
 	mouseInit        bool

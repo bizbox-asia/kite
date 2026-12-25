@@ -295,3 +295,42 @@ func TestSnapshotMaxNodesAndCompactMode(t *testing.T) {
 		t.Fatalf("expected compact tree (%d bytes) < default tree (%d bytes)", len(compact.Tree), len(full.Tree))
 	}
 }
+
+func TestSnapshotMutationCacheAndDiffMode(t *testing.T) {
+	b, base := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	p, err := b.Page(ctx, base+"/form")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Eval(ctx, `() => { document.body.innerHTML = '<button id="b1">One</button>'; return true; }`); err != nil {
+		t.Fatal(err)
+	}
+	s1, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s2.CacheHit || s2.Tree != s1.Tree {
+		t.Fatalf("expected CacheHit=true on unchanged DOM, got CacheHit=%v", s2.CacheHit)
+	}
+
+	// Mutate DOM and take diff snapshot.
+	if _, err := p.Eval(ctx, `() => { const b = document.createElement('button'); b.textContent = 'Two'; document.body.appendChild(b); return true; }`); err != nil {
+		t.Fatal(err)
+	}
+	s3, err := p.Snapshot(ctx, SnapshotOptions{Diff: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s3.CacheHit {
+		t.Fatal("expected CacheHit=false after DOM mutation")
+	}
+	if !strings.Contains(s3.Diff, "+") || !strings.Contains(s3.Diff, "Two") {
+		t.Fatalf("expected diff with added button Two, got:\n%s", s3.Diff)
+	}
+}

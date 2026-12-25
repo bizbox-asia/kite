@@ -210,11 +210,21 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			includeHidden = v
 		}
 		saveTo, _ := args["save_to"].(string)
+		frameArg, _ := args["frame"].(string)
+		modeArg, _ := args["mode"].(string)
+		metadata, _ := args["metadata"].(bool)
 		p, err := s.currentPage(ctx)
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		full, err := p.Read(ctx, kite.ReadOptions{Selector: selector, ClosedDetails: closedDetails, IncludeHidden: includeHidden})
+		full, err := p.Read(ctx, kite.ReadOptions{
+			Selector:      selector,
+			ClosedDetails: closedDetails,
+			IncludeHidden: includeHidden,
+			Frame:         frameArg,
+			Mode:          modeArg,
+			Metadata:      metadata,
+		})
 		if err != nil {
 			return toolError(err), true, nil
 		}
@@ -242,6 +252,9 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 				MaxChars:      previewMax,
 				ClosedDetails: closedDetails,
 				IncludeHidden: includeHidden,
+				Frame:         frameArg,
+				Mode:          modeArg,
+				Metadata:      metadata,
 			})
 			if err != nil {
 				return toolError(err), true, nil
@@ -254,6 +267,9 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			MaxChars:      maxChars,
 			ClosedDetails: closedDetails,
 			IncludeHidden: includeHidden,
+			Frame:         frameArg,
+			Mode:          modeArg,
+			Metadata:      metadata,
 		})
 		if err != nil {
 			return toolError(err), true, nil

@@ -193,3 +193,45 @@ func TestReadCoreValidation(t *testing.T) {
 		t.Fatalf("max_chars error = %v", err)
 	}
 }
+
+func TestReadFrameAndArticleModeAndMetadata(t *testing.T) {
+	b, base := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	// Test main/article mode + metadata header + boilerplate removal.
+	p, err := b.Page(ctx, base+"/form")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Eval(ctx, `() => {
+		document.title = 'Article Title';
+		document.body.innerHTML = '<nav>NavBoilerplate</nav><main><article><h1>Story</h1><p>MainBodyText</p></article></main><footer>FooterBoilerplate</footer>';
+		return true;
+	}`); err != nil {
+		t.Fatal(err)
+	}
+	md, err := p.Read(ctx, ReadOptions{Mode: "article", Metadata: true})
+	if err != nil {
+		t.Fatalf("Read article+metadata failed: %v", err)
+	}
+	if !strings.Contains(md, "title: Article Title") || !strings.Contains(md, "MainBodyText") {
+		t.Fatalf("article read missing title/body:\n%s", md)
+	}
+	if strings.Contains(md, "NavBoilerplate") || strings.Contains(md, "FooterBoilerplate") {
+		t.Fatalf("article read leaked boilerplate:\n%s", md)
+	}
+
+	// Test frame scoping on /frames.
+	pf, err := b.Page(ctx, base+"/frames")
+	if err != nil {
+		t.Fatal(err)
+	}
+	frameMD, err := pf.Read(ctx, ReadOptions{Frame: "f1"})
+	if err != nil {
+		t.Fatalf("Read(Frame: f1) failed: %v", err)
+	}
+	if !strings.Contains(frameMD, "One B") {
+		t.Fatalf("frame read unexpected: %q", frameMD)
+	}
+}
