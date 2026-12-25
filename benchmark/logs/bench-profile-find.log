@@ -1,0 +1,8 @@
+goos: windows
+goarch: amd64
+pkg: github.com/bizbox/kite
+cpu: Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz
+BenchmarkLayerGrepSnapshot-48    	  151818	      7522 ns/op	     960 B/op	       3 allocs/op
+BenchmarkFind-48                 	  156955	      7402 ns/op	     896 B/op	       1 allocs/op
+PASS
+ok  	github.com/bizbox/kite	14.408s

@@ -1,0 +1,21 @@
+File: kite.test.exe
+Build ID: <temp>\go-build1611004648\b001\kite.test.exe2026-12-25 02:32:55.3858362 +0700 +07
+Type: cpu
+Time: 2026-12-25 02:32:55 +07
+Duration: 14.22s, Total samples = 29.89s (210.15%)
+Showing nodes accounting for 28.82s, 96.42% of 29.89s total
+Dropped 314 nodes (cum <= 0.15s)
+Showing top 12 nodes out of 62
+      flat  flat%   sum%        cum   cum%
+       27s 90.33% 90.33%     27.01s 90.36%  runtime.cgocall
+     0.88s  2.94% 93.28%      1.42s  4.75%  internal/stringslite.Index
+     0.54s  1.81% 95.08%      2.18s  7.29%  github.com/bizbox/kite.(*Page).Find
+     0.35s  1.17% 96.25%      0.35s  1.17%  indexbody
+     0.02s 0.067% 96.32%      0.20s  0.67%  runtime.mallocgcSmallScanHeader
+     0.02s 0.067% 96.39%      1.44s  4.82%  strings.Index (inline)
+     0.01s 0.033% 96.42%     27.02s 90.40%  syscall.syscalln
+         0     0% 96.42%      0.54s  1.81%  github.com/bizbox/kite.(*Browser).Close
+         0     0% 96.42%      0.54s  1.81%  github.com/bizbox/kite.(*Browser).Close.func1
+         0     0% 96.42%      1.13s  3.78%  github.com/bizbox/kite.(*Page).Grep
+         0     0% 96.42%      1.29s  4.32%  github.com/bizbox/kite.BenchmarkFind
+         0     0% 96.42%      1.29s  4.32%  github.com/bizbox/kite.BenchmarkLayerGrepSnapshot

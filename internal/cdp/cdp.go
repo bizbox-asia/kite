@@ -1,0 +1,269 @@
+// Package cdp implements the Chrome DevTools Protocol wire protocol over a
+// WebSocket or a pair of OS pipes: request/response multiplexing, events and
+// flattened session ids.
+package cdp
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/gorilla/websocket"
+)
+
+// Error is a protocol-level error returned by the browser.
+type Error struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    string `json:"data,omitempty"`
+}
+
+func (e *Error) Error() string {
+	if e.Data != "" {
+		return fmt.Sprintf("cdp %d: %s (%s)", e.Code, e.Message, e.Data)
+	}
+	return fmt.Sprintf("cdp %d: %s", e.Code, e.Message)
+}
+
+// Message is one JSON frame from the browser.
+type Message struct {
+	ID        int64           `json:"id,omitempty"`
+	Method    string          `json:"method,omitempty"`
+	Params    json.RawMessage `json:"params,omitempty"`
+	Result    json.RawMessage `json:"result,omitempty"`
+	Error     *Error          `json:"error,omitempty"`
+	SessionID string          `json:"sessionId,omitempty"`
+}
+
+// Event is a protocol event (a message without an id).
+type Event struct {
+	Method    string
+	Params    json.RawMessage
+	SessionID string
+}
+
+type transport interface {
+	Read() ([]byte, error)
+	Write([]byte) error
+	Close() error
+}
+
+// outMessage avoids double JSON marshaling on every CDP call.
+type outMessage struct {
+	ID        int64  `json:"id"`
+	Method    string `json:"method"`
+	Params    any    `json:"params,omitempty"`
+	SessionID string `json:"sessionId,omitempty"`
+}
+
+// Conn multiplexes CDP commands over one transport.
+type Conn struct {
+	t transport
+
+	writeMu sync.Mutex
+
+	mu      sync.Mutex
+	nextID  int64
+	pending map[int64]chan *Message
+	onEvent atomic.Pointer[func(Event)]
+
+	closeMu  sync.Mutex
+	closeErr error
+	closed   chan struct{}
+}
+
+var msgChanPool = sync.Pool{
+	New: func() any {
+		return make(chan *Message, 1)
+	},
+}
+
+// Dial connects to a DevTools WebSocket endpoint.
+func Dial(ctx context.Context, wsURL string) (*Conn, error) {
+	d := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
+	ws, _, err := d.DialContext(ctx, wsURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("dial %s: %w", wsURL, err)
+	}
+	return newConn(&wsTransport{ws: ws}), nil
+}
+
+// NewPipe speaks CDP over a pair of pipes (NUL-delimited JSON), as used by
+// Chrome's --remote-debugging-pipe / --remote-debugging-io-pipes.
+func NewPipe(rw io.ReadWriteCloser) *Conn {
+	return newConn(&pipeTransport{r: bufio.NewReader(rw), rw: rw})
+}
+
+func newConn(t transport) *Conn {
+	c := &Conn{
+		t:       t,
+		pending: map[int64]chan *Message{},
+		closed:  make(chan struct{}),
+	}
+	go c.readLoop()
+	return c
+}
+
+// OnEvent registers the event handler. It is called from the read loop, so it
+// must not block and must not call back into Call.
+func (c *Conn) OnEvent(fn func(Event)) {
+	if fn == nil {
+		c.onEvent.Store(nil)
+		return
+	}
+	c.onEvent.Store(&fn)
+}
+
+// Call sends a command and decodes its result into result (when non-nil).
+func (c *Conn) Call(ctx context.Context, sessionID, method string, params, result any) error {
+	ch := msgChanPool.Get().(chan *Message)
+	c.mu.Lock()
+	c.nextID++
+	id := c.nextID
+	c.pending[id] = ch
+	c.mu.Unlock()
+
+	b, err := json.Marshal(outMessage{ID: id, Method: method, Params: params, SessionID: sessionID})
+	if err != nil {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		msgChanPool.Put(ch)
+		return err
+	}
+	c.writeMu.Lock()
+	err = c.t.Write(b)
+	c.writeMu.Unlock()
+	if err != nil {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		msgChanPool.Put(ch)
+		return fmt.Errorf("write %s: %w", method, err)
+	}
+
+	select {
+	case msg := <-ch:
+		// readLoop already removed id from c.pending before sending.
+		msgChanPool.Put(ch)
+		if msg.Error != nil {
+			return msg.Error
+		}
+		if result != nil && len(msg.Result) > 0 {
+			if err := json.Unmarshal(msg.Result, result); err != nil {
+				return fmt.Errorf("decode %s result: %w", method, err)
+			}
+		}
+		return nil
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return ctx.Err()
+	case <-c.closed:
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return c.err()
+	}
+}
+
+// Close closes the underlying transport.
+func (c *Conn) Close() error {
+	c.setErr(errors.New("connection closed"))
+	return c.t.Close()
+}
+
+func (c *Conn) readLoop() {
+	defer close(c.closed)
+	for {
+		data, err := c.t.Read()
+		if err != nil {
+			c.setErr(err)
+			return
+		}
+		var msg Message
+		if err := json.Unmarshal(data, &msg); err != nil {
+			continue
+		}
+		if msg.ID != 0 {
+			c.mu.Lock()
+			ch := c.pending[msg.ID]
+			if ch != nil {
+				delete(c.pending, msg.ID)
+			}
+			c.mu.Unlock()
+			if ch != nil {
+				ch <- &msg
+			}
+			continue
+		}
+		if fn := c.onEvent.Load(); fn != nil && msg.Method != "" {
+			(*fn)(Event{Method: msg.Method, Params: msg.Params, SessionID: msg.SessionID})
+		}
+	}
+}
+
+func (c *Conn) setErr(err error) {
+	c.closeMu.Lock()
+	if c.closeErr == nil {
+		c.closeErr = err
+	}
+	c.closeMu.Unlock()
+}
+
+func (c *Conn) err() error {
+	c.closeMu.Lock()
+	defer c.closeMu.Unlock()
+	if c.closeErr == nil {
+		return errors.New("connection closed")
+	}
+	return c.closeErr
+}
+
+type wsTransport struct {
+	ws *websocket.Conn
+}
+
+func (t *wsTransport) Read() ([]byte, error) {
+	_, data, err := t.ws.ReadMessage()
+	return data, err
+}
+
+func (t *wsTransport) Write(b []byte) error {
+	return t.ws.WriteMessage(websocket.TextMessage, b)
+}
+
+func (t *wsTransport) Close() error { return t.ws.Close() }
+
+// pipeTransport frames messages as JSON followed by one NUL byte, the format
+// Chrome uses for --remote-debugging-pipe.
+type pipeTransport struct {
+	r        *bufio.Reader
+	rw       io.ReadWriteCloser
+	writeBuf []byte
+}
+
+func (t *pipeTransport) Read() ([]byte, error) {
+	b, err := t.r.ReadBytes(0)
+	if len(b) > 0 && b[len(b)-1] == 0 {
+		b = b[:len(b)-1]
+	}
+	return b, err
+}
+
+func (t *pipeTransport) Write(b []byte) error {
+	// Caller holds Conn.writeMu.
+	t.writeBuf = append(t.writeBuf[:0], b...)
+	t.writeBuf = append(t.writeBuf, 0)
+	_, err := t.rw.Write(t.writeBuf)
+	return err
+}
+
+func (t *pipeTransport) Close() error { return t.rw.Close() }

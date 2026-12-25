@@ -1,0 +1,408 @@
+package kite
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Selector states accepted by WaitForState/Wait.
+const (
+	StateAttached  = "attached"
+	StateDetached  = "detached"
+	StateVisible   = "visible"
+	StateHidden    = "hidden"
+	StateEnabled   = "enabled"
+	StateEditable  = "editable"
+	StateChecked   = "checked"
+	StateUnchecked = "unchecked"
+	StateStable    = "stable"
+)
+
+func validWaitState(state string) bool {
+	switch state {
+	case StateAttached, StateDetached, StateVisible, StateHidden,
+		StateEnabled, StateEditable, StateChecked, StateUnchecked, StateStable:
+		return true
+	}
+	return false
+}
+
+// WaitOptions describes one AND-combined wait predicate.
+type WaitOptions struct {
+	Selector   string
+	State      string
+	Text       string
+	TextHidden bool
+	URL        string
+	Frame      string
+	JS         string
+	Timeout    time.Duration
+}
+
+// Wait polls until every provided condition holds at the same time, or the
+// timeout elapses. Supported states: attached, detached, visible, hidden,
+// enabled, editable, checked, unchecked, stable.
+func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
+	if opts.Selector == "" && opts.State == "" && opts.Text == "" && !opts.TextHidden &&
+		opts.URL == "" && opts.JS == "" {
+		return fmt.Errorf("wait requires selector, text, state, js, network_idle or time")
+	}
+	if opts.State != "" && opts.Selector == "" {
+		return fmt.Errorf("wait: state requires selector")
+	}
+	if opts.State != "" && !validWaitState(opts.State) {
+		return fmt.Errorf("wait: unknown state %q", opts.State)
+	}
+	if opts.TextHidden && opts.Text == "" {
+		return fmt.Errorf("wait: text_hidden requires text")
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	if opts.Frame != "" && opts.Frame != "main" {
+		if _, err := p.Frames(ctx); err != nil {
+			return err
+		}
+	}
+	deadline := time.Now().Add(timeout)
+	var lastRect []float64
+	var stableSince time.Time
+	for {
+		if opts.Selector != "" || opts.State != "" || opts.Text != "" || opts.TextHidden || opts.URL != "" || opts.Frame != "" {
+			v, err := p.Eval(ctx, waitScript, map[string]any{
+				"selector":   opts.Selector,
+				"state":      opts.State,
+				"text":       opts.Text,
+				"textHidden": opts.TextHidden,
+				"url":        opts.URL,
+				"frame":      opts.Frame,
+			})
+			if err != nil {
+				return err
+			}
+			var res struct {
+				OK   bool      `json:"ok"`
+				Rect []float64 `json:"rect"`
+			}
+			if err := v.Unmarshal(&res); err != nil {
+				return err
+			}
+			if opts.State == StateStable {
+				if res.OK && len(res.Rect) == 4 {
+					if lastRect != nil && sameRect(lastRect, res.Rect) {
+						if time.Since(stableSince) >= 100*time.Millisecond {
+							return nil
+						}
+					} else {
+						lastRect = res.Rect
+						stableSince = time.Now()
+					}
+				} else {
+					lastRect = nil
+				}
+			} else if res.OK {
+				if opts.JS == "" {
+					return nil
+				}
+			} else {
+				goto checkJS
+			}
+		}
+		if opts.JS != "" {
+			v, err := p.Eval(ctx, opts.JS)
+			if err != nil {
+				return err
+			}
+			var out any
+			if err := v.Unmarshal(&out); err == nil && truthy(out) {
+				return nil
+			}
+		}
+	checkJS:
+		if time.Now().After(deadline) {
+			if opts.State != "" {
+				return fmt.Errorf("wait %s %q timeout after %s", opts.State, opts.Selector, timeout)
+			}
+			return fmt.Errorf("wait timeout after %s", timeout)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+const waitScript = `(cfg) => {
+  let doc = document;
+  if (cfg.frame && cfg.frame !== 'main') {
+    const fe = window.__kite_frames && window.__kite_frames[cfg.frame];
+    if (!fe) return { ok: false, rect: null };
+    try { doc = fe.contentDocument; } catch (e) { return { ok: false, rect: null }; }
+    if (!doc) return { ok: false, rect: null };
+  }
+  const styleOf = (el) => {
+    const win = el.ownerDocument && el.ownerDocument.defaultView;
+    return win ? win.getComputedStyle(el) : getComputedStyle(el);
+  };
+  const isVisible = (el) => {
+    if (!el) return false;
+    const cs = styleOf(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse' ||
+        cs.contentVisibility === 'hidden') return false;
+    const rects = el.getClientRects ? el.getClientRects() : null;
+    if (rects && rects.length === 0) return false;
+    const r = el.getBoundingClientRect();
+    if (!(r.width > 0 && r.height > 0)) return false;
+    let cur = el;
+    while (cur) {
+      if (cur.getAttribute && (cur.getAttribute('aria-hidden') === 'true' || cur.hasAttribute('inert'))) return false;
+      if (cur.parentElement) cur = cur.parentElement;
+      else if (cur.getRootNode && cur.getRootNode().host) cur = cur.getRootNode().host;
+      else cur = null;
+    }
+    return true;
+  };
+  const queryDeep = (root, sel) => {
+    if (!root) return null;
+    try {
+      const direct = root.querySelector(sel);
+      if (direct) return direct;
+    } catch (e) { return null; }
+    let all;
+    try { all = root.querySelectorAll('*'); } catch (e) { return null; }
+    for (const node of all) {
+      if (node.shadowRoot) {
+        const hit = queryDeep(node.shadowRoot, sel);
+        if (hit) return hit;
+      }
+    }
+    return null;
+  };
+  const el = cfg.selector ? queryDeep(doc, cfg.selector) : null;
+  if (cfg.state) {
+    switch (cfg.state) {
+      case 'attached': if (!el) return { ok: false, rect: null }; break;
+      case 'detached': if (el) return { ok: false, rect: null }; break;
+      case 'visible': if (!isVisible(el)) return { ok: false, rect: null }; break;
+      case 'hidden': if (isVisible(el)) return { ok: false, rect: null }; break;
+      case 'enabled':
+        if (!el || el.disabled || (el.matches && el.matches(':disabled')) ||
+            (el.closest && el.closest('fieldset[disabled]'))) return { ok: false, rect: null };
+        break;
+      case 'editable': {
+        if (!el || !isVisible(el) || el.disabled || el.readOnly) return { ok: false, rect: null };
+        const tag = el.tagName ? el.tagName.toUpperCase() : '';
+        const editable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+        if (!editable) return { ok: false, rect: null };
+        break;
+      }
+      case 'checked':
+        if (!el || !(el.checked === true || el.getAttribute('aria-checked') === 'true')) return { ok: false, rect: null };
+        break;
+      case 'unchecked':
+        if (!el || !(el.checked === false || el.getAttribute('aria-checked') === 'false')) return { ok: false, rect: null };
+        break;
+      case 'stable': if (!isVisible(el)) return { ok: false, rect: null }; break;
+      default: return { ok: false, rect: null };
+    }
+  } else if (cfg.selector) {
+    if (!el) return { ok: false, rect: null };
+  }
+  const bodyText = doc.body ? doc.body.innerText : '';
+  if (cfg.textHidden) {
+    if (bodyText.includes(cfg.text)) return { ok: false, rect: null };
+  } else if (cfg.text && !bodyText.includes(cfg.text)) {
+    return { ok: false, rect: null };
+  }
+  if (cfg.url) {
+    const loc = (doc.defaultView || window).location.href;
+    const pat = cfg.url;
+    if (pat.includes('*')) {
+      const re = new RegExp('^' + pat.split('*').map(s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*') + '$');
+      if (!re.test(loc)) return { ok: false, rect: null };
+    } else if (!loc.includes(pat)) {
+      return { ok: false, rect: null };
+    }
+  }
+  let rect = null;
+  if (el && el.getBoundingClientRect) {
+    const r = el.getBoundingClientRect();
+    rect = [r.x, r.y, r.width, r.height];
+  }
+  return { ok: true, rect };
+}`
+
+func sameRect(a, b []float64) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// WaitForState waits until selector matches state (attached, detached, visible,
+// hidden, enabled, editable, checked, unchecked or stable), or the timeout
+// elapses. It polls cheaply (50 ms) and always returns.
+func (p *Page) WaitForState(ctx context.Context, selector, state string, timeout time.Duration) error {
+	if selector == "" {
+		return fmt.Errorf("wait: state requires selector")
+	}
+	if state == "" {
+		state = StateVisible
+	}
+	return p.Wait(ctx, WaitOptions{Selector: selector, State: state, Timeout: timeout})
+}
+
+// WaitForFunc waits until script evaluates to a truthy value.
+func (p *Page) WaitForFunc(ctx context.Context, script string, timeout time.Duration) error {
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		v, err := p.Eval(ctx, script)
+		if err != nil {
+			return err
+		}
+		var out any
+		if err := v.Unmarshal(&out); err == nil && truthy(out) {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("wait func timeout after %s", timeout)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+func truthy(v any) bool {
+	switch t := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return t
+	case float64:
+		return t != 0
+	case string:
+		return t != ""
+	default:
+		return true
+	}
+}
+
+// WaitNetworkIdle waits until no network request has been in flight for idle.
+// Requests still open after timeout are counted in the error.
+func (b *Browser) WaitNetworkIdle(ctx context.Context, idle, timeout time.Duration) error {
+	if idle <= 0 {
+		idle = 300 * time.Millisecond
+	}
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	quietSince := time.Now()
+	for {
+		inflight := b.Inflight()
+		if inflight == 0 {
+			if time.Since(quietSince) >= idle {
+				return nil
+			}
+		} else {
+			quietSince = time.Now()
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("network idle timeout after %s (%d in flight)", timeout, inflight)
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(25 * time.Millisecond):
+		}
+	}
+}
+
+// ExpectOptions is one assertion checked against the page. Every field that
+// is set must hold.
+type ExpectOptions struct {
+	// Selector must match at least one element.
+	Selector string
+	// Count, with Selector, is the exact number of matching elements.
+	Count int
+	// Text must appear in document.body.innerText.
+	Text string
+	// Ref must exist; Value, when non-empty, must equal its value property.
+	Ref   string
+	Value string
+}
+
+// Expect checks assertions and returns a descriptive error when one fails.
+func (p *Page) Expect(ctx context.Context, opts ExpectOptions) error {
+	if opts.Selector == "" && opts.Text == "" && opts.Ref == "" {
+		return errors.New("expect: nothing to check")
+	}
+	v, err := p.Eval(ctx, `(o) => {
+		const problems = [];
+		if (o.Selector) {
+			const list = document.querySelectorAll(o.Selector);
+			if (list.length === 0) problems.push('selector not found: ' + o.Selector);
+			if (o.Count > 0 && list.length !== o.Count) problems.push('count ' + list.length + ' != ' + o.Count + ' for ' + o.Selector);
+		}
+		if (o.Text && !(document.body && document.body.innerText.includes(o.Text))) problems.push('text not found: ' + o.Text);
+		if (o.Ref) {
+			const el = window.__kite_refs && window.__kite_refs[o.Ref];
+			if (!el) problems.push('ref not found: ' + o.Ref);
+			else if (o.Value && String(el.value) !== o.Value) problems.push('value ' + JSON.stringify(String(el.value)) + ' != ' + JSON.stringify(o.Value));
+		}
+		return problems;
+	}`, map[string]any{
+		"Selector": opts.Selector,
+		"Count":    opts.Count,
+		"Text":     opts.Text,
+		"Ref":      opts.Ref,
+		"Value":    opts.Value,
+	})
+	if err != nil {
+		return err
+	}
+	var problems []string
+	if err := v.Unmarshal(&problems); err != nil {
+		return err
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("expect failed: %s", strings.Join(problems, "; "))
+	}
+	return nil
+}
+
+// WaitFor waits until both selector matches and text appears in the body (when
+// provided), or timeout. It returns an error on timeout so callers never
+// proceed on an unready page.
+func (p *Page) WaitFor(ctx context.Context, selector, text string, timeout time.Duration) error {
+	return p.Wait(ctx, WaitOptions{Selector: selector, Text: text, Timeout: timeout})
+}
+
+// Sleep pauses for d or until the context is done.
+func Sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return nil
+	}
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(d):
+		return nil
+	}
+}

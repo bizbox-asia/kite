@@ -1,0 +1,307 @@
+{
+  "engine": "kite",
+  "navigate_settle": false,
+  "runs": 5,
+  "warmup": 1,
+  "stages": 33,
+  "passed": 30,
+  "results": [
+    {
+      "name": "static",
+      "category": "baseline",
+      "type": "",
+      "pass": true,
+      "min_ms": 30.4,
+      "median_ms": 32.8,
+      "detail": "baseline: HTML parse + querySelectorAll"
+    },
+    {
+      "name": "dom-build",
+      "category": "perf",
+      "type": "",
+      "pass": true,
+      "min_ms": 291.7,
+      "median_ms": 331.1,
+      "detail": "vanilla-JS DOM throughput (build 5000 rows)"
+    },
+    {
+      "name": "react",
+      "category": "frameworks",
+      "type": "",
+      "pass": true,
+      "min_ms": 60.7,
+      "median_ms": 62.5,
+      "detail": "client-side React render (full client-side rendering, not just static HTML)"
+    },
+    {
+      "name": "preact",
+      "category": "frameworks",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 37.6,
+      "median_ms": 40.6,
+      "detail": "client-side Preact render via h()/render() (100-item list)"
+    },
+    {
+      "name": "vue",
+      "category": "frameworks",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 55.7,
+      "median_ms": 57.5,
+      "detail": "client-side Vue 3 render via createApp/mount (100-item list)"
+    },
+    {
+      "name": "ssr-hydrate",
+      "category": "modern-web",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 29.1,
+      "median_ms": 33.7,
+      "detail": "SSR hydration: server-rendered \u003cul\u003e of 10 \u003cli\u003e ships in the initial HTML, then Preact hydrate() (../vendor/preact.umd.js) attaches client-side over the existing DOM. The hydrated component runs on the client and computes a checksum (sum of indices 0..9 = 45) the static HTML never contained, and marks the status node 'client', proving the client took over the pre-rendered markup."
+    },
+    {
+      "name": "es-modules",
+      "category": "modern-web",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 31,
+      "median_ms": 32.3,
+      "detail": "ES modules / code-splitting: \u003cscript type=module\u003e statically imports ../modules/util.js (PREFIX + sum(range(5))=10) and does a runtime dynamic import() of ../modules/lazy.js, a code-split chunk that itself imports util.js (lazy.fib(10)=55, lazy.total([0..4])=10). Proves obscura runs module scripts, resolves nested static+dynamic module graphs, and settles on the async chunk load."
+    },
+    {
+      "name": "observer-intersection",
+      "category": "modern-web",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 138.1,
+      "median_ms": 147.8,
+      "detail": "infinite-scroll/lazy-load: IntersectionObserver on a sentinel fires the callback, appends batches of 10 until 50 items are loaded, then disconnects and reports the total card count"
+    },
+    {
+      "name": "observer-mutation",
+      "category": "modern-web",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 25.8,
+      "median_ms": 28.5,
+      "detail": "MutationObserver childList: observing a container, appending 3 children delivers 3 mutation records (3 added nodes total, 3 children), recorded in the MO callback"
+    },
+    {
+      "name": "storage-roundtrip",
+      "category": "modern-web",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 25.5,
+      "median_ms": 27.6,
+      "detail": "Web Storage round-trip: setItem to localStorage and sessionStorage, read both back, and report values plus each store's length (1 each)"
+    },
+    {
+      "name": "raf-update",
+      "category": "modern-web",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 31.9,
+      "median_ms": 53.5,
+      "detail": "requestAnimationFrame-driven DOM update: a 2-frame rAF chain advances a counter and writes the final value into the DOM after the frames run"
+    },
+    {
+      "name": "modern-js-lang",
+      "category": "modern-web",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 23.9,
+      "median_ms": 25.4,
+      "detail": "modern ES language surface in one assert: optional chaining (?.) + nullish coalescing (??), array/object destructuring with defaults, array+object spread, template literals, Map/Set, BigInt arithmetic past Number.MAX_SAFE_INTEGER, Array.flatMap, Array.prototype.at(-1), and Object.fromEntries"
+    },
+    {
+      "name": "modern-js-platform",
+      "category": "modern-web",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 23.8,
+      "median_ms": 25.4,
+      "detail": "modern platform APIs via top-level async/await: Promise.allSettled (mixed fulfil/reject), Promise.any (first winner), structuredClone deep-copy independence, AbortController + AbortSignal.aborted state flip, TextEncoder/TextDecoder UTF-8 round-trip of multi-byte chars (12 bytes), crypto.randomUUID v4 shape, and async crypto.subtle.digest SHA-256 of \"abc\" (known-answer ba7816bf8f01)"
+    },
+    {
+      "name": "spa-mini-app",
+      "category": "modern-web",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 32.4,
+      "median_ms": 33.8,
+      "detail": "composite SPA: same-origin fetch() of a JSON dataset, a pushState client-side router, a Preact list view then a detail view after navigating to /article/\u003cslug\u003e, with a shared store (list count + selection) persisted across the client-side navigation"
+    },
+    {
+      "name": "async-render",
+      "category": "capability",
+      "type": "",
+      "pass": true,
+      "min_ms": 28.5,
+      "median_ms": 31.8,
+      "detail": "fetch() same-origin JSON then render (async settle)"
+    },
+    {
+      "name": "spa-router",
+      "category": "capability",
+      "type": "",
+      "pass": true,
+      "min_ms": 31.4,
+      "median_ms": 31.9,
+      "detail": "pushState client-side routing"
+    },
+    {
+      "name": "timers",
+      "category": "capability",
+      "type": "",
+      "pass": true,
+      "min_ms": 92,
+      "median_ms": 94,
+      "detail": "setTimeout chain + microtask (event-loop settle)"
+    },
+    {
+      "name": "web-component",
+      "category": "web-api",
+      "type": "",
+      "pass": true,
+      "min_ms": 29.6,
+      "median_ms": 32.1,
+      "detail": "custom element + shadow DOM render"
+    },
+    {
+      "name": "url",
+      "category": "web-api",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 28.8,
+      "median_ms": 31,
+      "detail": "WHATWG URL parser: decompose https://u:p@h.test:8/a?x=1#y into protocol/username/password/hostname/port/host/pathname/search/hash"
+    },
+    {
+      "name": "textdecoder",
+      "category": "web-api",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 29.8,
+      "median_ms": 31.5,
+      "detail": "TextDecoder legacy charset: new TextDecoder('shift_jis').decode([0x82,0xA0]) yields the Japanese hiragana あ via the Encoding Standard index tables"
+    },
+    {
+      "name": "fileapi",
+      "category": "web-api",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 29.5,
+      "median_ms": 30.4,
+      "detail": "File API: Blob construction (size 18) plus async FileReader.readAsText load event returning the concatenated blob text"
+    },
+    {
+      "name": "range",
+      "category": "web-api",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 30.1,
+      "median_ms": 30.9,
+      "detail": "Range: createRange + selectNodeContents over a 3-child container, toString walks the subtree (offsets 0..3)"
+    },
+    {
+      "name": "selection",
+      "category": "web-api",
+      "type": "eval",
+      "pass": false,
+      "min_ms": 3042,
+      "median_ms": 3055.3,
+      "detail": "expected \"sel:1:onetwothree\", got \"sel:1:one\\n\\ntwo\\n\\nthree\""
+    },
+    {
+      "name": "custom-element",
+      "category": "web-api",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 30,
+      "median_ms": 31.7,
+      "detail": "Custom element: customElements.define upgrades the connected element and connectedCallback sets its content"
+    },
+    {
+      "name": "dialog",
+      "category": "web-api",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 30.5,
+      "median_ms": 31,
+      "detail": "HTMLDialogElement: showModal sets open=true, close('confirmed') clears open and sets returnValue"
+    },
+    {
+      "name": "input-step",
+      "category": "web-api",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 31.6,
+      "median_ms": 31.8,
+      "detail": "HTMLInputElement number: valueAsNumber reads 10, stepUp(3) advances by 3*step(5) to 25 and reflects into value"
+    },
+    {
+      "name": "extract-article",
+      "category": "extraction",
+      "type": "dump",
+      "pass": false,
+      "min_ms": 37.1,
+      "median_ms": 40.2,
+      "detail": "should not contain [\"Sign in to your account\" \"subscribe to our newsletter\" \"Related links and advertising\" \"All rights reserved\"]"
+    },
+    {
+      "name": "extract-markdown",
+      "category": "extraction",
+      "type": "dump",
+      "pass": false,
+      "min_ms": 32.6,
+      "median_ms": 35.5,
+      "detail": "missing [\"```\"]"
+    },
+    {
+      "name": "extract-links",
+      "category": "extraction",
+      "type": "dump",
+      "pass": true,
+      "min_ms": 31.3,
+      "median_ms": 31.5,
+      "detail": "--dump links: harvests every anchor href from the rendered page"
+    },
+    {
+      "name": "extract-html",
+      "category": "extraction",
+      "type": "dump",
+      "pass": true,
+      "min_ms": 31.6,
+      "median_ms": 31.9,
+      "detail": "--dump html: serializes the live DOM including a JS-injected element to prove rendered state is captured"
+    },
+    {
+      "name": "fingerprint",
+      "category": "scraping",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 31.9,
+      "median_ms": 33.2,
+      "detail": "stealth fingerprint: navigator.userAgent reads as Chrome, navigator.webdriver is not advertised (undefined/false), and platform/language/timezone are populated and consistent"
+    },
+    {
+      "name": "cookies",
+      "category": "scraping",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 33.9,
+      "median_ms": 42.7,
+      "detail": "document.cookie round-trip: cookies written from JS are read back from a real cookie jar"
+    },
+    {
+      "name": "charset-shiftjis",
+      "category": "scraping",
+      "type": "eval",
+      "pass": true,
+      "min_ms": 32.3,
+      "median_ms": 34.7,
+      "detail": "charset meta-sniff: page stored as raw Shift_JIS bytes with \u003cmeta charset=shift_jis\u003e; obscura decodes the body to correct Japanese text"
+    }
+  ]
+}

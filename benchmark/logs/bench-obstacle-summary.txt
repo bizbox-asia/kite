@@ -1,0 +1,6 @@
+kite-obscura-obstacle.json                 pass=30/33 median=  136.1ms mean=  273.7ms min= 129.8ms max= 3156.0ms fails=[selection,extract-article,extract-markdown]
+kite-nosettle-obstacle.json                pass=30/33 median=   32.3ms mean=  140.8ms min=  25.4ms max= 3055.3ms fails=[selection,extract-article,extract-markdown]
+playwright-obstacle.json                   pass=29/33 median=   22.1ms mean=  216.9ms min=  14.5ms max= 3047.0ms fails=[selection,extract-article,extract-markdown,fingerprint]
+playwright-settled-obstacle.json           pass=29/33 median=  153.9ms mean=  362.7ms min= 124.5ms max= 3171.4ms fails=[selection,extract-article,extract-markdown,fingerprint]
+kite-via-lightpanda-obstacle.json          pass=30/33 median=  123.6ms mean=  259.9ms min= 114.4ms max= 3126.1ms fails=[extract-article,extract-markdown,fingerprint]
+obscura-obstacle-adaptive-full.json        pass=32/33 median=   66.8ms mean=   88.8ms min=  54.9ms max=  341.5ms fails=[fingerprint]

@@ -1,0 +1,250 @@
+package kite
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Geolocation is stored in a profile identity.
+type Geolocation struct {
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+	Accuracy  float64 `json:"accuracy,omitempty"`
+}
+
+// ProfileIdentity is the persistent identity bundle stored at
+// <user-data-dir>/kite-profile.json.
+type ProfileIdentity struct {
+	Version             int               `json:"version"`
+	ProfileID           string            `json:"profileId"`
+	CreatedAt           string            `json:"createdAt"`
+	Proxy               string            `json:"proxy,omitempty"`
+	Timezone            string            `json:"timezone,omitempty"`
+	Locale              string            `json:"locale,omitempty"`
+	AcceptLanguage      string            `json:"acceptLanguage,omitempty"`
+	UserAgent           string            `json:"userAgent,omitempty"`
+	Geolocation         *Geolocation      `json:"geolocation,omitempty"`
+	Permissions         []string          `json:"permissions,omitempty"`
+	FingerprintSeed     string            `json:"fingerprintSeed,omitempty"`
+	WindowSize          string            `json:"windowSize,omitempty"`
+	Viewport            string            `json:"viewport,omitempty"`
+	DPR                 float64           `json:"dpr,omitempty"`
+	HardwareConcurrency int               `json:"hardwareConcurrency,omitempty"`
+	Headers             map[string]string `json:"headers,omitempty"`
+	ExpectedExitIP      string            `json:"expectedExitIP,omitempty"`
+	Warmup              []string          `json:"warmup,omitempty"`
+	LastUsed            string            `json:"lastUsed,omitempty"`
+}
+
+const profileFileName = "kite-profile.json"
+
+// ReadProfileIdentity reads <dir>/kite-profile.json.
+func ReadProfileIdentity(dir string) (ProfileIdentity, error) {
+	path := filepath.Join(dir, profileFileName)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ProfileIdentity{}, err
+	}
+	var id ProfileIdentity
+	if err := json.Unmarshal(data, &id); err != nil {
+		return ProfileIdentity{}, fmt.Errorf("read profile %s: %w", path, err)
+	}
+	if id.Version != 1 {
+		return ProfileIdentity{}, fmt.Errorf("unsupported profile version %d in %s", id.Version, path)
+	}
+	return id, nil
+}
+
+// WriteProfileIdentity atomically writes <dir>/kite-profile.json with mode
+// 0600 (creating dir with mode 0700 if needed).
+func WriteProfileIdentity(dir string, id ProfileIdentity) error {
+	if dir == "" {
+		return errors.New("profile: empty directory")
+	}
+	if id.Version == 0 {
+		id.Version = 1
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(id, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	tmp, err := os.CreateTemp(dir, ".kite-profile-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	cleanup := func() { _ = os.Remove(tmpName) }
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	path := filepath.Join(dir, profileFileName)
+	if err := os.Rename(tmpName, path); err != nil {
+		// Windows may refuse replacing an existing file with os.Rename.
+		if removeErr := os.Remove(path); removeErr == nil {
+			if err2 := os.Rename(tmpName, path); err2 == nil {
+				_ = os.Chmod(path, 0o600)
+				return nil
+			}
+		}
+		cleanup()
+		return err
+	}
+	_ = os.Chmod(path, 0o600)
+	return nil
+}
+
+func checkProfileConflict(saved ProfileIdentity, cfg config) error {
+	if cfg.identityOverride {
+		return nil
+	}
+	check := func(name, savedVal, requested string) error {
+		if requested != "" && requested != savedVal {
+			return fmt.Errorf("profile conflict: %s %q in profile does not match requested %q", name, savedVal, requested)
+		}
+		return nil
+	}
+	if err := check("proxy", saved.Proxy, cfg.proxy); err != nil {
+		return err
+	}
+	if err := check("timezone", saved.Timezone, cfg.timezone); err != nil {
+		return err
+	}
+	if err := check("locale", saved.Locale, cfg.locale); err != nil {
+		return err
+	}
+	if err := check("acceptLanguage", saved.AcceptLanguage, cfg.acceptLanguage); err != nil {
+		return err
+	}
+	if err := check("userAgent", saved.UserAgent, cfg.userAgent); err != nil {
+		return err
+	}
+	if cfg.viewportW > 0 || cfg.viewportH > 0 {
+		if saved.Viewport != "" {
+			want := fmt.Sprintf("%dx%d", cfg.viewportW, cfg.viewportH)
+			if want != saved.Viewport {
+				return fmt.Errorf("profile conflict: viewport %q in profile does not match requested %q", saved.Viewport, want)
+			}
+		}
+	}
+	return nil
+}
+
+func parseViewport(s string) (int, int, bool) {
+	parts := strings.SplitN(strings.ToLower(strings.TrimSpace(s)), "x", 2)
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	w, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
+	h, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err1 != nil || err2 != nil || w <= 0 || h <= 0 {
+		return 0, 0, false
+	}
+	return w, h, true
+}
+
+// resolveProfileForLaunch applies an existing profile or creates one from
+// explicit identity options. It returns the identity to update after a
+// successful launch, or nil when no profile should be touched.
+func resolveProfileForLaunch(cfg *config) (*ProfileIdentity, error) {
+	if cfg.userDataDir == "" {
+		return nil, nil
+	}
+	path := filepath.Join(cfg.userDataDir, profileFileName)
+	id, err := ReadProfileIdentity(cfg.userDataDir)
+	if err == nil {
+		if err := checkProfileConflict(id, *cfg); err != nil {
+			return nil, err
+		}
+		if cfg.proxy == "" {
+			cfg.proxy = id.Proxy
+		}
+		if cfg.timezone == "" {
+			cfg.timezone = id.Timezone
+		}
+		if cfg.locale == "" {
+			cfg.locale = id.Locale
+		}
+		if cfg.acceptLanguage == "" {
+			cfg.acceptLanguage = id.AcceptLanguage
+		}
+		if cfg.userAgent == "" {
+			cfg.userAgent = id.UserAgent
+		}
+		if (cfg.viewportW == 0 || cfg.viewportH == 0) && id.Viewport != "" {
+			if w, h, ok := parseViewport(id.Viewport); ok {
+				cfg.viewportW, cfg.viewportH = w, h
+			}
+		}
+		return &id, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	hasExplicit := cfg.proxy != "" || cfg.timezone != "" || cfg.locale != "" ||
+		cfg.acceptLanguage != "" || cfg.userAgent != "" || cfg.viewportW > 0 || cfg.viewportH > 0
+	if !hasExplicit {
+		if cfg.identityOverride {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("profile: %s is missing (kite-profile.json); pass explicit identity options or WithIdentityOverride(true)", path)
+	}
+	now := time.Now().UTC()
+	created := ProfileIdentity{
+		Version:        1,
+		ProfileID:      fmt.Sprintf("profile-%d", now.UnixNano()),
+		CreatedAt:      now.Format(time.RFC3339Nano),
+		Proxy:          cfg.proxy,
+		Timezone:       cfg.timezone,
+		Locale:         cfg.locale,
+		AcceptLanguage: cfg.acceptLanguage,
+		UserAgent:      cfg.userAgent,
+	}
+	if cfg.viewportW > 0 && cfg.viewportH > 0 {
+		created.Viewport = fmt.Sprintf("%dx%d", cfg.viewportW, cfg.viewportH)
+	}
+	if err := WriteProfileIdentity(cfg.userDataDir, created); err != nil {
+		return nil, err
+	}
+	return &created, nil
+}
+
+// LoadOrCreateProfile applies or creates the profile identity for dir using
+// the same fail-closed rules as Launch. It is primarily useful for tests and
+// tooling that wants to inspect the resolved identity before launching.
+func LoadOrCreateProfile(dir string, cfg config) (ProfileIdentity, error) {
+	cfg.userDataDir = dir
+	id, err := resolveProfileForLaunch(&cfg)
+	if err != nil {
+		return ProfileIdentity{}, err
+	}
+	if id == nil {
+		return ProfileIdentity{}, nil
+	}
+	return *id, nil
+}

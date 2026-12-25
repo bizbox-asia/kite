@@ -1,0 +1,256 @@
+package kite
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+type evalParams struct {
+	Expression    string `json:"expression"`
+	ReturnByValue bool   `json:"returnByValue"`
+	AwaitPromise  bool   `json:"awaitPromise"`
+}
+
+// Eval runs a JavaScript expression. A function expression is invoked with
+// args, e.g. Eval(ctx, "k => k + 1", 1).
+func (p *Page) Eval(ctx context.Context, script string, args ...any) (Value, error) {
+	expr, err := buildExpr(script, args)
+	if err != nil {
+		return Value{}, err
+	}
+	var res struct {
+		Result           rawObject `json:"result"`
+		ExceptionDetails *struct {
+			Text      string `json:"text"`
+			Exception *struct {
+				Description string `json:"description"`
+			} `json:"exception"`
+		} `json:"exceptionDetails"`
+	}
+	params := evalParams{
+		Expression:    expr,
+		ReturnByValue: true,
+		AwaitPromise:  true,
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", params, &res); err != nil {
+		return Value{}, err
+	}
+	if res.ExceptionDetails != nil {
+		msg := res.ExceptionDetails.Text
+		if res.ExceptionDetails.Exception != nil && res.ExceptionDetails.Exception.Description != "" {
+			msg = res.ExceptionDetails.Exception.Description
+		}
+		return Value{}, fmt.Errorf("eval exception: %s", msg)
+	}
+	return Value{raw: res.Result.Value}, nil
+}
+
+// EvalTask is one script in an EvalBatch.
+type EvalTask struct {
+	Script string
+	Args   []any
+}
+
+// BatchResult is one EvalBatch outcome.
+type BatchResult struct {
+	OK    bool            `json:"ok"`
+	Value json.RawMessage `json:"value"`
+	Error string          `json:"error"`
+}
+
+// Result returns the value as a Value.
+func (r BatchResult) Result() Value { return Value{raw: r.Value} }
+
+// EvalBatch runs many scripts in one protocol roundtrip. Each task is isolated
+// with try/catch, so one failure does not abort the rest.
+func (p *Page) EvalBatch(ctx context.Context, tasks ...EvalTask) ([]BatchResult, error) {
+	if len(tasks) == 0 {
+		return nil, nil
+	}
+	var expr strings.Builder
+	expr.WriteString("(() => { const r = [];")
+	for _, task := range tasks {
+		inner, err := buildExpr(task.Script, task.Args)
+		if err != nil {
+			return nil, err
+		}
+		expr.WriteString(" try { r.push({ ok: true, value: (")
+		expr.WriteString(inner)
+		expr.WriteString(") }); } catch (e) { r.push({ ok: false, error: String(e) }); }")
+	}
+	expr.WriteString(" return r; })()")
+
+	var res struct {
+		Result           rawObject `json:"result"`
+		ExceptionDetails *struct {
+			Text string `json:"text"`
+		} `json:"exceptionDetails"`
+	}
+	params := evalParams{Expression: expr.String(), ReturnByValue: true, AwaitPromise: true}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", params, &res); err != nil {
+		return nil, err
+	}
+	if res.ExceptionDetails != nil {
+		return nil, fmt.Errorf("eval batch exception: %s", res.ExceptionDetails.Text)
+	}
+	var out []BatchResult
+	if err := json.Unmarshal(res.Result.Value, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AXNode is one node of the accessibility tree.
+type AXNode struct {
+	NodeID   string   `json:"nodeId"`
+	Ignored  bool     `json:"ignored"`
+	Role     *AXValue `json:"role"`
+	Name     *AXValue `json:"name"`
+	ChildIDs []string `json:"childIds"`
+}
+
+// AXValue is a typed accessibility property.
+type AXValue struct {
+	Type  string `json:"type"`
+	Value any    `json:"value,omitempty"`
+}
+
+// AXTree returns the full accessibility tree of the page.
+func (p *Page) AXTree(ctx context.Context) ([]AXNode, error) {
+	var res struct {
+		Nodes []AXNode `json:"nodes"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Accessibility.getFullAXTree", map[string]any{}, &res); err != nil {
+		return nil, err
+	}
+	return res.Nodes, nil
+}
+
+// Value is a JSON result from Eval.
+type Value struct {
+	raw json.RawMessage
+}
+
+// Raw returns the underlying JSON.
+func (v Value) Raw() json.RawMessage { return v.raw }
+
+// Unmarshal decodes the value into out.
+func (v Value) Unmarshal(out any) error {
+	if len(v.raw) == 0 {
+		return nil
+	}
+	return json.Unmarshal(v.raw, out)
+}
+
+// String returns the string form of the value.
+func (v Value) String() string {
+	var s string
+	if err := v.Unmarshal(&s); err == nil {
+		return s
+	}
+	return strings.TrimSpace(string(v.raw))
+}
+
+// Int returns the value as an int64.
+func (v Value) Int() (int64, error) {
+	var n int64
+	err := v.Unmarshal(&n)
+	return n, err
+}
+
+type rawObject struct {
+	Value json.RawMessage `json:"value"`
+}
+
+func isFuncExpr(s string) bool {
+	// Skip leading ASCII whitespace.
+	i := 0
+	for i < len(s) && (s[i] == ' ' || s[i] == '\t' || s[i] == '\n' || s[i] == '\r') {
+		i++
+	}
+	s = s[i:]
+	if len(s) == 0 {
+		return false
+	}
+	if strings.HasPrefix(s, "async") && len(s) > 5 && (s[5] == ' ' || s[5] == '\t' || s[5] == '\n' || s[5] == '\r') {
+		j := 5
+		for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r') {
+			j++
+		}
+		s = s[j:]
+	}
+	if strings.HasPrefix(s, "function") {
+		if len(s) == 8 {
+			return true
+		}
+		c := s[8]
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$') {
+			return true
+		}
+	}
+	// Check arrow function: optional '(' params ')' '=>' or ident '=>'.
+	j := 0
+	if s[0] == '(' {
+		j = 1
+		for j < len(s) && s[j] != ')' {
+			c := s[j]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == ',' || c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+				return false
+			}
+			j++
+		}
+		if j >= len(s) || s[j] != ')' {
+			return false
+		}
+		j++
+	} else {
+		for j < len(s) {
+			c := s[j]
+			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$') {
+				break
+			}
+			j++
+		}
+	}
+	for j < len(s) && (s[j] == ' ' || s[j] == '\t' || s[j] == '\n' || s[j] == '\r') {
+		j++
+	}
+	return j+1 < len(s) && s[j] == '=' && s[j+1] == '>'
+}
+
+func buildExpr(script string, args []any) (string, error) {
+	if len(args) == 0 && !isFuncExpr(script) {
+		return script, nil
+	}
+	var b strings.Builder
+	b.Grow(len(script) + len(args)*16 + 4)
+	b.WriteByte('(')
+	b.WriteString(script)
+	b.WriteString(")(")
+	for i, a := range args {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		raw, err := json.Marshal(a)
+		if err != nil {
+			return "", fmt.Errorf("marshal arg %d: %w", i, err)
+		}
+		b.Write(raw)
+	}
+	b.WriteByte(')')
+	return b.String(), nil
+}
+
+const mutationScript = `(() => {
+  if (window.__kite_mut) return;
+  const st = { n: 0, last: Date.now() };
+  window.__kite_mut = st;
+  const bump = () => { st.n++; st.last = Date.now(); };
+  try {
+    new MutationObserver(bump).observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+  } catch (e) {}
+  document.addEventListener('DOMContentLoaded', bump, true);
+  window.addEventListener('load', bump, true);
+})();`

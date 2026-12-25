@@ -1,0 +1,59 @@
+BenchmarkEventLogUpsertNew                       runs=3 min=       162 med=       163 mean=       164 max=       166 ns/op  B=0 allocs=0
+BenchmarkRouteMatch                              runs=3 min=        46 med=        46 mean=        47 max=        50 ns/op  B=0 allocs=0
+BenchmarkEval                                    runs=3 min=    496683 med=    499949 mean=    513610 max=    544198 ns/op  B=1138 allocs=13
+BenchmarkSnapshot                                runs=3 min=  13511838 med=  14089480 mean=  14452500 max=  15756182 ns/op  B=590960 allocs=2865
+BenchmarkAXTree                                  runs=3 min= 186974033 med= 199700567 mean= 199288544 max= 211191033 ns/op  B=5434752 allocs=27259
+BenchmarkClick                                   runs=3 min=  29672595 med=  32600761 mean=  39615967 max=  56574544 ns/op  B=12798 allocs=66
+BenchmarkFill                                    runs=3 min=   2258315 med=   2592331 mean=   2504123 max=   2661724 ns/op  B=6355 allocs=53
+BenchmarkGetAttributeCache                       runs=3 min=        63 med=        65 mean=        64 max=        65 ns/op  B=0 allocs=0
+BenchmarkGetAttributeLive                        runs=3 min=    606492 med=    609231 mean=    620660 max=    646256 ns/op  B=2715 allocs=23
+BenchmarkFind                                    runs=3 min=      7946 med=      9005 mean=      8676 max=      9077 ns/op  B=896 allocs=1
+BenchmarkEval20                                  runs=3 min=  10094518 med=  11050613 mean=  11016492 max=  11904345 ns/op  B=22728 allocs=260
+BenchmarkEvalBatch20                             runs=3 min=    671935 med=    741561 mean=    719775 max=    745828 ns/op  B=17409 allocs=51
+BenchmarkEvalPipe                                runs=3 min=    517058 med=    595152 mean=    571059 max=    600966 ns/op  B=705 allocs=11
+BenchmarkNavigate                                runs=3 min= 168613133 med= 190889750 mean= 183960317 max= 192378067 ns/op  B=227416 allocs=922
+BenchmarkLayerLaunch                             runs=3 min= 508224900 med= 516082500 mean= 530704367 max= 567805700 ns/op  B=427808 allocs=2033
+BenchmarkLayerNewPage                            runs=3 min=  51933810 med=  64037925 mean=  78175905 max= 118555980 ns/op  B=22084 allocs=155
+BenchmarkLayerNavigateNoSettle                   runs=3 min=  91205988 med= 102426150 mean=  98756373 max= 102636980 ns/op  B=200612 allocs=768
+BenchmarkLayerRead/longread                      runs=3 min=   1357128 med=   1392137 mean=   1440972 max=   1573651 ns/op  B=46948 allocs=41
+BenchmarkLayerRead/links500                      runs=3 min=   7925939 med=   8077220 mean=   8135521 max=   8403403 ns/op  B=130716 allocs=46
+BenchmarkLayerGrepContent                        runs=3 min=    910268 med=    949342 mean=    962808 max=   1028814 ns/op  B=22332 allocs=86
+BenchmarkLayerGrepSnapshot                       runs=3 min=      7857 med=      9473 mean=      9189 max=     10236 ns/op  B=960 allocs=3
+BenchmarkLayerWaitSelector                       runs=3 min=    710362 med=    728221 mean=    761799 max=    846813 ns/op  B=11853 allocs=38
+BenchmarkLayerActFillSnapshot                    runs=3 min= 108097320 med= 109715140 mean= 109499940 max= 110687360 ns/op  B=68272 allocs=268
+BenchmarkLayerEvalBatchSizes/n=1                 runs=3 min=    573964 med=    601327 mean=    613627 max=    665590 ns/op  B=1888 allocs=20
+BenchmarkLayerEvalBatchSizes/n=20                runs=3 min=    662944 med=    666338 mean=    690124 max=    741091 ns/op  B=17436 allocs=51
+BenchmarkLayerEvalBatchSizes/n=100               runs=3 min=   1229113 med=   1242609 mean=   1273098 max=   1347573 ns/op  B=90094 allocs=144
+BenchmarkLayerEvalBatchSizes/n=1000              runs=3 min=   7049737 med=   7408581 mean=   7349266 max=   7589479 ns/op  B=932172 allocs=1073
+BenchmarkLayerEvalSequentialSizes/n=1            runs=3 min=    551631 med=    567372 mean=    594706 max=    665116 ns/op  B=1166 allocs=13
+BenchmarkLayerEvalSequentialSizes/n=20           runs=3 min=  10307350 med=  10686045 mean=  10804541 max=  11420227 ns/op  B=23082 allocs=260
+BenchmarkLayerEvalSequentialSizes/n=100          runs=3 min=  51348908 med=  51709520 mean=  52153993 max=  53403550 ns/op  B=117326 allocs=1306
+BenchmarkLayerEvalSequentialSizes/n=1000         runs=3 min= 517321000 med= 520915800 mean= 523948733 max= 533609400 ns/op  B=1155024 allocs=13018
+BenchmarkLayerParallelPages/pages=2              runs=3 min=    548734 med=    553012 mean=    552507 max=    555776 ns/op  B=2639 allocs=33
+BenchmarkLayerParallelPages/pages=4              runs=3 min=    678645 med=    755175 mean=    753266 max=    825978 ns/op  B=5187 allocs=63
+BenchmarkLayerParallelPages/pages=8              runs=3 min=    828255 med=    936611 mean=    913946 max=    976971 ns/op  B=10503 allocs=125
+BenchmarkMCPPing                                 runs=3 min=     28114 med=     29649 mean=     29481 max=     30680 ns/op  B=1240 allocs=32
+BenchmarkMCPToolsList                            runs=3 min=   1628399 med=   1855109 mean=   1834695 max=   2020576 ns/op  B=271791 allocs=5282
+BenchmarkMCPNavigateNoSettle                     runs=3 min=  44215700 med=  44496200 mean=  51526917 max=  65868850 ns/op  B=81314 allocs=458
+BenchmarkMCPEval                                 runs=3 min=    586605 med=    664097 mean=    655644 max=    716229 ns/op  B=4746 allocs=78
+BenchmarkMCPFindCached                           runs=3 min=     69664 med=     78030 mean=     75858 max=     79881 ns/op  B=4849 allocs=73
+BenchmarkMCPGetAttributeCached                   runs=3 min=     63802 med=     70531 mean=     71576 max=     80394 ns/op  B=3465 allocs=65
+BenchmarkMCPRead                                 runs=3 min=   2933157 med=   2952058 mean=   3057079 max=   3286023 ns/op  B=104405 allocs=145
+BenchmarkMCPActFill                              runs=3 min= 110097840 med= 125909840 mean= 120727252 max= 126174075 ns/op  B=96000 allocs=383
+BenchmarkCallToolFindDirect                      runs=3 min=      6236 med=      6969 mean=      6788 max=      7159 ns/op  B=1312 allocs=11
+--- derived ratios from medians ---
+GetAttributeLive/GetAttributeCache = 9433.7x
+Eval20/EvalBatch20 = 14.90x
+AXTree/Snapshot = 14.17x
+EvalSequential/EvalBatch n=1 = 0.94x (batch=601327 ns, seq=567372 ns)
+EvalSequential/EvalBatch n=20 = 16.04x (batch=666338 ns, seq=10686045 ns)
+EvalSequential/EvalBatch n=100 = 41.61x (batch=1242609 ns, seq=51709520 ns)
+EvalSequential/EvalBatch n=1000 = 70.31x (batch=7408581 ns, seq=520915800 ns)
+ParallelPages pages=2: round=553012 ns, per-page=276506 ns, aggregate-vs-Eval=1.81x
+ParallelPages pages=4: round=755175 ns, per-page=188794 ns, aggregate-vs-Eval=2.65x
+ParallelPages pages=8: round=936611 ns, per-page=117076 ns, aggregate-vs-Eval=4.27x
+MCPFindCached/CallToolFindDirect = 11.20x (framing diff 71061 ns)
+Navigate default/no-settle (bench) = 1.86x (190889750/102426150 ns)
+Obstacle default/no-settle = 4.21x
+Obstacle max E2E vs Playwright raw = 6.16x (136.1/22.1)
+Navigate default/no-settle phase medians = 2.21x (174.289/78.974)

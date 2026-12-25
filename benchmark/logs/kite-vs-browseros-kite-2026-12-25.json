@@ -1,0 +1,107 @@
+[
+  {
+    "url": "https://github.com/adryfish/fingerprint-chromium",
+    "navMs": 1286,
+    "readMs": 30,
+    "totalMs": 1317,
+    "chars": 25252
+  },
+  {
+    "url": "https://github.com/CloakHQ/CloakBrowser",
+    "navMs": 1715,
+    "readMs": 86,
+    "totalMs": 1801,
+    "chars": 4204
+  },
+  {
+    "url": "https://github.com/daijro/camoucat",
+    "navMs": 3132,
+    "readMs": 73,
+    "totalMs": 3205,
+    "chars": 49051
+  },
+  {
+    "url": "https://github.com/h4ckf0r0day/obscura",
+    "navMs": 1370,
+    "readMs": 42,
+    "totalMs": 1412,
+    "chars": 33122
+  },
+  {
+    "url": "https://github.com/furyteamtop/fury-antidetect-browser",
+    "navMs": 1071,
+    "readMs": 45,
+    "totalMs": 1116,
+    "chars": 41260
+  },
+  {
+    "url": "https://github.com/jo-inc/camofox-browser",
+    "navMs": 1560,
+    "readMs": 63,
+    "totalMs": 1623,
+    "chars": 53124
+  },
+  {
+    "url": "https://github.com/Kaliiiiiiiiii-Vinyzu/patchright",
+    "navMs": 1309,
+    "readMs": 39,
+    "totalMs": 1349,
+    "chars": 22576
+  },
+  {
+    "url": "https://github.com/rebrowser/rebrowser-patches",
+    "navMs": 1083,
+    "readMs": 40,
+    "totalMs": 1123,
+    "chars": 33999
+  },
+  {
+    "url": "https://github.com/daijro/camoufox",
+    "navMs": 2334,
+    "readMs": 67,
+    "totalMs": 2402,
+    "chars": 49051
+  },
+  {
+    "url": "https://github.com/daijro/browserforge",
+    "navMs": 1782,
+    "readMs": 67,
+    "totalMs": 1850,
+    "chars": 22848
+  },
+  {
+    "url": "https://github.com/browser-use/browser-use",
+    "navMs": 1580,
+    "readMs": 53,
+    "totalMs": 1634,
+    "chars": 35340
+  },
+  {
+    "url": "https://github.com/microsoft/playwright-mcp",
+    "navMs": 1379,
+    "readMs": 96,
+    "totalMs": 1475,
+    "chars": 64071
+  },
+  {
+    "url": "https://github.com/abrahamjuliot/creepjs",
+    "navMs": 1176,
+    "readMs": 24,
+    "totalMs": 1201,
+    "chars": 10368
+  },
+  {
+    "url": "https://github.com/fingerprintjs/fingerprintjs",
+    "navMs": 945,
+    "readMs": 30,
+    "totalMs": 975,
+    "chars": 19539
+  },
+  {
+    "url": "https://github.com/ultrafunkamsterdam/undetected-chromedriver",
+    "navMs": 2189,
+    "readMs": 42,
+    "totalMs": 2232,
+    "chars": 52328
+  }
+]

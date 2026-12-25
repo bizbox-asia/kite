@@ -1,0 +1,546 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/bizbox-asia/kite/pkg/kite"
+)
+
+// callExtraState handles page state, storage, routing, profile and browser
+// lifecycle tools.
+func (s *Server) callExtraState(ctx context.Context, name string, args map[string]any) (ToolResult, bool, *rpcError) {
+	switch name {
+	case "resize":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		w, okW := numberArg(args, "width")
+		h, okH := numberArg(args, "height")
+		if !okW || !okH {
+			return toolError(errors.New("resize requires width and height")), true, nil
+		}
+		if err := p.Resize(ctx, int(w), int(h)); err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText(fmt.Sprintf("Resized to %dx%d", int(w), int(h))), true, nil
+
+	case "emulate":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		var applied []string
+		media, _ := args["media"].(string)
+		scheme, _ := args["color_scheme"].(string)
+		if media != "" || scheme != "" {
+			if err := p.EmulateMedia(ctx, media, scheme); err != nil {
+				return toolError(err), true, nil
+			}
+			applied = append(applied, "media")
+		}
+		if ua, _ := args["user_agent"].(string); ua != "" {
+			if err := p.SetUserAgent(ctx, ua); err != nil {
+				return toolError(err), true, nil
+			}
+			applied = append(applied, "user_agent")
+		}
+		latency, hasLatency := numberArg(args, "latency_ms")
+		down, hasDown := numberArg(args, "download_kbps")
+		up, hasUp := numberArg(args, "upload_kbps")
+		offlineRaw, hasOffline := args["offline"]
+		if hasOffline || hasLatency || hasDown || hasUp {
+			offline, _ := offlineRaw.(bool)
+			l := 0
+			if hasLatency {
+				l = int(latency)
+			}
+			d, u := -1, -1
+			if hasDown {
+				d = int(down) * 1000 / 8
+			}
+			if hasUp {
+				u = int(up) * 1000 / 8
+			}
+			if err := p.EmulateNetworkConditions(ctx, offline, l, d, u); err != nil {
+				return toolError(err), true, nil
+			}
+			applied = append(applied, "network")
+		}
+		lat, hasLat := numberArg(args, "latitude")
+		lon, hasLon := numberArg(args, "longitude")
+		if hasLat || hasLon {
+			if !hasLat || !hasLon {
+				return toolError(errors.New("emulate: latitude and longitude must be provided together")), true, nil
+			}
+			acc := 1.0
+			if a, ok := numberArg(args, "accuracy"); ok {
+				acc = a
+			}
+			if err := p.SetGeolocation(ctx, lat, lon, acc); err != nil {
+				return toolError(err), true, nil
+			}
+			applied = append(applied, "geolocation")
+		}
+		if len(applied) == 0 {
+			return toolError(errors.New("emulate requires at least one group: media/color_scheme, user_agent, network or geolocation")), true, nil
+		}
+		return toolText("Emulated: " + strings.Join(applied, ", ")), true, nil
+
+	case "tabs":
+		return s.tabsTool(ctx, args), true, nil
+
+	case "get_cookies":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		cks, err := p.Cookies(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return jsonText(cks), true, nil
+
+	case "set_cookies":
+		dtos, err := decodeArg[[]kite.Cookie](args, "cookies")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		if err := p.SetCookies(ctx, dtos...); err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText(fmt.Sprintf("Set %d cookies", len(dtos))), true, nil
+
+	case "clear_cookies":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		if err := p.ClearCookies(ctx); err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Cookies cleared"), true, nil
+
+	case "local_storage":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		key, _ := args["key"].(string)
+		raw, hasValue := args["value"]
+		if key != "" && hasValue && raw != nil {
+			value, _ := raw.(string)
+			if err := p.SetLocalStorage(ctx, key, value); err != nil {
+				return toolError(err), true, nil
+			}
+			return toolText("localStorage set"), true, nil
+		}
+		all, err := p.LocalStorage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		if key != "" {
+			return toolText(all[key]), true, nil
+		}
+		return jsonText(all), true, nil
+
+	case "session_storage":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		key, _ := args["key"].(string)
+		raw, hasValue := args["value"]
+		if key != "" && hasValue && raw != nil {
+			value, _ := raw.(string)
+			if err := p.SetSessionStorage(ctx, key, value); err != nil {
+				return toolError(err), true, nil
+			}
+			return toolText("sessionStorage set"), true, nil
+		}
+		all, err := p.SessionStorage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		if key != "" {
+			return toolText(all[key]), true, nil
+		}
+		return jsonText(all), true, nil
+
+	case "save_state":
+		path, err := argString(args, "path")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		var origins []string
+		if raw, ok := args["origins"]; ok && raw != nil {
+			origins, err = decodeArg[[]string](args, "origins")
+			if err != nil {
+				return toolError(err), true, nil
+			}
+		}
+		data, err := p.StateFor(ctx, origins...)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		saved, err := s.pathPolicy().WriteFile(path, data)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Saved " + saved), true, nil
+
+	case "load_state":
+		path, err := argString(args, "path")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		abs, err := s.pathPolicy().ReadPath(path)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		if err := p.LoadState(ctx, abs); err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Loaded " + abs), true, nil
+
+	case "route":
+		pattern, err := argString(args, "pattern")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		b, err := s.ensureBrowser(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		resp := kite.RouteResponse{Body: stringOr(args, "body", ""), ContentType: stringOr(args, "content_type", "")}
+		if status, ok := numberArg(args, "status"); ok {
+			resp.Status = int(status)
+		}
+		if action, _ := args["action"].(string); action != "" {
+			resp.Action = action
+		}
+		if dm, ok := numberArg(args, "delay_ms"); ok {
+			resp.DelayMs = int(dm)
+		}
+		if raw, ok := args["headers"]; ok && raw != nil {
+			resp.Headers, err = decodeArg[map[string]string](args, "headers")
+			if err != nil {
+				return toolError(err), true, nil
+			}
+		}
+		if err := b.Route(ctx, pattern, resp); err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Routed " + pattern), true, nil
+
+	case "list_routes":
+		b, err := s.ensureBrowser(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return jsonText(b.RouteList()), true, nil
+
+	case "unroute":
+		b, err := s.ensureBrowser(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		pattern, _ := args["pattern"].(string)
+		if err := b.Unroute(ctx, pattern); err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Unrouted"), true, nil
+
+	case "profile_create":
+		dir, err := argString(args, "dir")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		id, err := kite.ReadProfileIdentity(dir)
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				return toolError(err), true, nil
+			}
+			now := time.Now().UTC()
+			id = kite.ProfileIdentity{
+				Version:   1,
+				ProfileID: fmt.Sprintf("profile-%d", now.UnixNano()),
+				CreatedAt: now.Format(time.RFC3339Nano),
+			}
+		}
+		if v, ok := args["profile_id"].(string); ok && v != "" {
+			id.ProfileID = v
+		}
+		if v, ok := args["timezone"].(string); ok {
+			id.Timezone = v
+		}
+		if v, ok := args["locale"].(string); ok {
+			id.Locale = v
+		}
+		if v, ok := args["accept_language"].(string); ok {
+			id.AcceptLanguage = v
+		}
+		if v, ok := args["proxy"].(string); ok {
+			id.Proxy = v
+		}
+		if v, ok := args["user_agent"].(string); ok {
+			id.UserAgent = v
+		}
+		if err := kite.WriteProfileIdentity(dir, id); err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText(fmt.Sprintf("Created profile at %s", filepath.Join(dir, "kite-profile.json"))), true, nil
+
+	case "profile_show":
+		dir, err := argString(args, "dir")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		id, err := kite.ReadProfileIdentity(dir)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return jsonText(id), true, nil
+
+	case "profile_export":
+		dir, err := argString(args, "dir")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		id, err := kite.ReadProfileIdentity(dir)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		out, _ := args["out"].(string)
+		if out == "" {
+			return jsonText(id), true, nil
+		}
+		data, err := json.MarshalIndent(id, "", "  ")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		data = append(data, '\n')
+		path, err := s.pathPolicy().WriteFile(out, data)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Exported profile to " + path), true, nil
+
+	case "profile_list":
+		root, err := argString(args, "root")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		type profileListEntry struct {
+			ProfileID string `json:"profileId"`
+			Dir       string `json:"dir"`
+			Timezone  string `json:"timezone,omitempty"`
+			Locale    string `json:"locale,omitempty"`
+			Proxy     string `json:"proxy,omitempty"`
+		}
+		out := make([]profileListEntry, 0)
+		for _, entry := range entries {
+			if !entry.IsDir() {
+				continue
+			}
+			dir := filepath.Join(root, entry.Name())
+			id, err := kite.ReadProfileIdentity(dir)
+			if err != nil {
+				continue
+			}
+			out = append(out, profileListEntry{ProfileID: id.ProfileID, Dir: dir, Timezone: id.Timezone, Locale: id.Locale, Proxy: id.Proxy})
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].Dir < out[j].Dir })
+		return jsonText(out), true, nil
+
+	case "close_browser":
+		s.mu.Lock()
+		b := s.browser
+		s.mu.Unlock()
+		attachMode := s.opts.CDPEndpoint != "" || (b != nil && !b.Managed())
+		if err := s.Close(); err != nil {
+			return toolError(err), true, nil
+		}
+		if attachMode {
+			return toolText("Detached from browser; browser left running (not launched by Kite)"), true, nil
+		}
+		return toolText("Browser closed"), true, nil
+	}
+	return ToolResult{}, false, nil
+}
+
+type pageRow struct {
+	ID      string `json:"id"`
+	URL     string `json:"url"`
+	Title   string `json:"title"`
+	Current bool   `json:"current"`
+	Window  int    `json:"window"`
+	Owned   bool   `json:"owned"`
+}
+
+func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
+	action := stringOr(args, "action", "list")
+	browser, err := s.ensureBrowser(ctx)
+	if err != nil {
+		return toolError(err)
+	}
+	switch action {
+	case "list":
+		targets, err := browser.ListTargets(ctx)
+		if err != nil {
+			return toolError(err)
+		}
+		s.mu.Lock()
+		currentID := ""
+		if s.page != nil {
+			currentID = s.page.TargetID
+		}
+		s.mu.Unlock()
+		rows := make([]pageRow, 0, len(targets))
+		for _, tgt := range targets {
+			window := 0
+			s.mu.Lock()
+			pg := s.pages[tgt.TargetID]
+			s.mu.Unlock()
+			if pg != nil {
+				window, _ = pg.WindowID(ctx)
+			}
+			rows = append(rows, pageRow{
+				ID:      tgt.TargetID,
+				URL:     tgt.URL,
+				Title:   tgt.Title,
+				Current: tgt.TargetID == currentID,
+				Window:  window,
+				Owned:   tgt.Owned,
+			})
+		}
+		return jsonText(rows)
+
+	case "new":
+		url, _ := args["url"].(string)
+		if url != "" && !isHTTP(url) {
+			return toolError(fmt.Errorf("invalid URL %q: only http and https are supported", url))
+		}
+		newWindow, _ := args["new_window"].(bool)
+		p, err := browser.NewPage(ctx, url, newWindow)
+		if err != nil {
+			return toolError(err)
+		}
+		s.mu.Lock()
+		s.pages[p.TargetID] = p
+		s.page = p
+		s.mu.Unlock()
+		return toolText("Opened page " + p.TargetID)
+
+	case "switch":
+		id, _ := args["id"].(string)
+		s.mu.Lock()
+		p := s.pages[id]
+		if p != nil {
+			s.page = p
+		}
+		s.mu.Unlock()
+		if p == nil {
+			if refusal := s.refuseUnownedTab(ctx, browser, "switch", id); refusal != nil {
+				return toolError(refusal)
+			}
+			return toolError(fmt.Errorf("unknown page id %s (run tabs list)", id))
+		}
+		return toolText("Switched to page " + id)
+
+	case "close":
+		id, _ := args["id"].(string)
+		s.mu.Lock()
+		var target *kite.Page
+		if id == "" {
+			target = s.page
+		} else {
+			target = s.pages[id]
+		}
+		pageCount := len(s.pages)
+		s.mu.Unlock()
+		if target == nil {
+			if id != "" {
+				if refusal := s.refuseUnownedTab(ctx, browser, "close", id); refusal != nil {
+					return toolError(refusal)
+				}
+			}
+			return toolError(fmt.Errorf("unknown page id %s (run tabs list)", id))
+		}
+		if pageCount <= 1 && browser.Managed() {
+			return toolError(errors.New("cannot close the last page"))
+		}
+		if err := target.Close(ctx); err != nil {
+			return toolError(err)
+		}
+		s.mu.Lock()
+		delete(s.pages, target.TargetID)
+		needPick := s.page == target
+		var candidates []*kite.Page
+		if needPick {
+			s.page = nil
+			for _, p := range s.pages {
+				candidates = append(candidates, p)
+			}
+		}
+		s.mu.Unlock()
+
+		if needPick {
+			// Prefer a real http(s) tab over about:blank (opaque origin).
+			var chosen *kite.Page
+			for _, p := range candidates {
+				if url, _, err := pageInfo(ctx, p); err == nil && url != "about:blank" {
+					chosen = p
+					break
+				}
+			}
+			if chosen == nil && len(candidates) > 0 {
+				chosen = candidates[0]
+			}
+			s.mu.Lock()
+			s.page = chosen
+			s.mu.Unlock()
+		}
+		return toolText("Closed page " + target.TargetID)
+	}
+	return toolError(fmt.Errorf("unknown tabs action %q", action))
+}
+
+// refuseUnownedTab returns a clear refusal when id names an existing target
+// that was not created by this session. It never attaches to the target.
+func (s *Server) refuseUnownedTab(ctx context.Context, browser *kite.Browser, action, id string) error {
+	targets, err := browser.ListTargets(ctx)
+	if err != nil {
+		return nil
+	}
+	for _, tgt := range targets {
+		if tgt.TargetID == id && !tgt.Owned {
+			return fmt.Errorf("refusing to %s page %s: tab was not created by this session (owned=false)", action, id)
+		}
+	}
+	return nil
+}

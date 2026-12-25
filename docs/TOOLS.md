@@ -1,0 +1,1905 @@
+# Kite MCP Tools
+
+Total: 61 tools.
+
+### `navigate`
+
+- Title: Navigate to URL
+- Description: Navigate the current tab to an http(s) URL.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "url": {
+      "description": "URL to open",
+      "type": "string"
+    }
+  },
+  "required": [
+    "url"
+  ],
+  "type": "object"
+}
+```
+
+### `snapshot`
+
+- Title: Snapshot page
+- Description: Capture a compact accessibility snapshot of the page. Interactive nodes carry [ref=eN] handles used by click/fill.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "closed_details": {
+      "description": "Content of closed \u003cdetails\u003e: expand (default), mark or omit",
+      "enum": [
+        "expand",
+        "mark",
+        "omit"
+      ],
+      "type": "string"
+    },
+    "depth": {
+      "description": "Max tree depth (default 14)",
+      "type": "number"
+    },
+    "frame": {
+      "description": "Scope the snapshot to one frame from list_frames (main, f1, ...)",
+      "type": "string"
+    },
+    "include_hidden": {
+      "description": "Include display:none/visibility:hidden/content-visibility:hidden elements",
+      "type": "boolean"
+    },
+    "max_inline": {
+      "description": "Auto-save to snapshots/ when the snapshot exceeds this many bytes: range [1024, 4194304], default 65536",
+      "type": "number"
+    },
+    "mode": {
+      "description": "Node set: full (default) or interactive only",
+      "enum": [
+        "full",
+        "interactive"
+      ],
+      "type": "string"
+    },
+    "ref": {
+      "description": "Scope the snapshot to this ref from the previous snapshot",
+      "type": "string"
+    },
+    "save_to": {
+      "description": "Write the snapshot to this file (relative to --output-dir) instead of returning it",
+      "type": "string"
+    },
+    "selector": {
+      "description": "Scope the snapshot to the first match of this CSS selector",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `list_frames`
+
+- Title: List frames
+- Description: List the main frame and every iframe in pre-order document order (refs main, f1, f2, ...). Pass a frame ref to snapshot to scope the snapshot and its refs to that frame.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `evaluate`
+
+- Title: Evaluate JavaScript
+- Description: Evaluate a JavaScript expression in the page. A function expression is invoked, e.g. "k => k + 1".
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "script": {
+      "description": "JavaScript expression or function",
+      "type": "string"
+    }
+  },
+  "required": [
+    "script"
+  ],
+  "type": "object"
+}
+```
+
+### `click`
+
+- Title: Click element
+- Description: Click the element with a ref from the latest snapshot.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "button": {
+      "description": "Mouse button",
+      "enum": [
+        "left",
+        "right",
+        "middle"
+      ],
+      "type": "string"
+    },
+    "click_count": {
+      "description": "Number of clicks (2 = double click)",
+      "type": "number"
+    },
+    "force": {
+      "description": "Skip the occlusion hit-test",
+      "type": "boolean"
+    },
+    "modifiers": {
+      "description": "Modifier keys held: Alt, Control, Meta, Shift",
+      "items": {
+        "enum": [
+          "Alt",
+          "Control",
+          "Meta",
+          "Shift"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ref": {
+      "description": "Ref from snapshot, e.g. e12",
+      "type": "string"
+    },
+    "timeout_ms": {
+      "description": "Max time to wait for the ref to be actionable (default 5000)",
+      "type": "number"
+    }
+  },
+  "required": [
+    "ref"
+  ],
+  "type": "object"
+}
+```
+
+### `fill`
+
+- Title: Fill input
+- Description: Focus an input by ref, select its content and insert text.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "ref": {
+      "description": "Ref from snapshot",
+      "type": "string"
+    },
+    "timeout_ms": {
+      "description": "Max time to wait for the ref to be actionable (default 5000)",
+      "type": "number"
+    },
+    "value": {
+      "description": "Text to insert",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ref",
+    "value"
+  ],
+  "type": "object"
+}
+```
+
+### `get_attribute`
+
+- Title: Get attribute
+- Description: Read an attribute (or the checked/value/disabled property) of a ref from the latest snapshot.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "name": {
+      "description": "Attribute or property name",
+      "type": "string"
+    },
+    "ref": {
+      "description": "Ref from snapshot",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ref",
+    "name"
+  ],
+  "type": "object"
+}
+```
+
+### `get_css_styles`
+
+- Title: Get CSS styles
+- Description: Read computed CSS properties of a ref. Omit properties to return all of them.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "properties": {
+      "description": "Property names to return (e.g. display, color)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ref": {
+      "description": "Ref from snapshot",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ref"
+  ],
+  "type": "object"
+}
+```
+
+### `expect`
+
+- Title: Expect page state
+- Description: Assert page state: selector exists (optionally with an exact count), text is present, or a ref's value equals a string.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "count": {
+      "description": "Exact number of selector matches",
+      "type": "number"
+    },
+    "ref": {
+      "description": "Ref that must exist",
+      "type": "string"
+    },
+    "selector": {
+      "description": "CSS selector that must match",
+      "type": "string"
+    },
+    "text": {
+      "description": "Substring that must appear in body innerText",
+      "type": "string"
+    },
+    "value": {
+      "description": "Expected value of ref (requires ref)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `find`
+
+- Title: Find in snapshot
+- Description: Search the latest snapshot cache by name, role or value (case-insensitive substring).
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "pattern": {
+      "description": "Substring to search for",
+      "type": "string"
+    }
+  },
+  "required": [
+    "pattern"
+  ],
+  "type": "object"
+}
+```
+
+### `read`
+
+- Title: Read page as markdown
+- Description: Extract the visible page (or a subtree) as compact markdown with rune-safe pagination and auto-save.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "closed_details": {
+      "description": "Content of closed \u003cdetails\u003e: expand (default), mark or omit",
+      "enum": [
+        "expand",
+        "mark",
+        "omit"
+      ],
+      "type": "string"
+    },
+    "include_hidden": {
+      "description": "Include display:none/visibility:hidden/content-visibility:hidden elements",
+      "type": "boolean"
+    },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "type": "number"
+    },
+    "max_inline": {
+      "description": "Auto-save full markdown to reads/ when it exceeds this many bytes (default 65536)",
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the markdown (default 0)",
+      "type": "number"
+    },
+    "save_to": {
+      "description": "Write the full markdown to this path (relative to --output-dir)",
+      "type": "string"
+    },
+    "selector": {
+      "description": "CSS selector to scope the read",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `grep`
+
+- Title: Grep page text
+- Description: Find lines matching a pattern in the page text or the cached snapshot.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "limit": {
+      "description": "Max matching lines (default 50)",
+      "type": "number"
+    },
+    "over": {
+      "description": "Where to search",
+      "enum": [
+        "content",
+        "snapshot"
+      ],
+      "type": "string"
+    },
+    "pattern": {
+      "description": "Substring (or regex) to search for",
+      "type": "string"
+    },
+    "regex": {
+      "description": "Treat pattern as a case-insensitive regular expression",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "pattern"
+  ],
+  "type": "object"
+}
+```
+
+### `wait`
+
+- Title: Wait for condition
+- Description: Wait for a CSS selector, text in the page, or a duration (seconds).
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "frame": {
+      "description": "Frame ref for wait (main, f1, ...)",
+      "type": "string"
+    },
+    "js": {
+      "description": "JavaScript expression that must become truthy",
+      "type": "string"
+    },
+    "network_idle": {
+      "description": "Wait until the network is idle",
+      "type": "boolean"
+    },
+    "selector": {
+      "description": "CSS selector to wait for",
+      "type": "string"
+    },
+    "state": {
+      "description": "Selector state to wait for (requires selector)",
+      "enum": [
+        "visible",
+        "hidden",
+        "attached",
+        "detached",
+        "enabled",
+        "editable",
+        "checked",
+        "unchecked",
+        "stable"
+      ],
+      "type": "string"
+    },
+    "text": {
+      "description": "Substring that must appear in document.body.innerText",
+      "type": "string"
+    },
+    "text_hidden": {
+      "description": "Wait until text is absent",
+      "type": "boolean"
+    },
+    "time": {
+      "description": "Sleep duration in seconds; cannot be combined with other wait conditions",
+      "type": "number"
+    },
+    "timeout_ms": {
+      "description": "Timeout for waits (default 30000)",
+      "type": "number"
+    },
+    "url": {
+      "description": "Wait until location.href contains this value (or glob with *)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `tabs`
+
+- Title: Manage tabs
+- Description: Manage tabs: list, open a new one, switch, or close.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "action": {
+      "description": "Tab action",
+      "enum": [
+        "list",
+        "new",
+        "switch",
+        "close"
+      ],
+      "type": "string"
+    },
+    "id": {
+      "description": "Page id from action=list",
+      "type": "string"
+    },
+    "new_window": {
+      "description": "Open action=new in a new OS window",
+      "type": "boolean"
+    },
+    "url": {
+      "description": "URL for action=new (http/https only)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `get_cookies`
+
+- Title: Get cookies
+- Description: List cookies visible to the current page.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `set_cookies`
+
+- Title: Set cookies
+- Description: Set cookies. Accepts an array of {name,value,domain,path,url,secure,httpOnly,...} or a JSON-encoded string of it.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "cookies": {
+      "description": "Array of cookie objects",
+      "items": {
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "cookies"
+  ],
+  "type": "object"
+}
+```
+
+### `local_storage`
+
+- Title: Local storage
+- Description: Get or set localStorage. Omit key to dump all. Pass key+value to set.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "key": {
+      "description": "localStorage key",
+      "type": "string"
+    },
+    "value": {
+      "description": "Value to set (omit to get)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `session_storage`
+
+- Title: Session storage
+- Description: Get or set sessionStorage. Omit key to dump all. Pass key+value to set.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "key": {
+      "description": "sessionStorage key",
+      "type": "string"
+    },
+    "value": {
+      "description": "Value to set (omit to get)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `save_state`
+
+- Title: Save storage state
+- Description: Save cookies and web storage (per origin) to a JSON file.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "origins": {
+      "description": "Origins to persist (default: current origin)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "path": {
+      "description": "File path",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `load_state`
+
+- Title: Load storage state
+- Description: Restore cookies and localStorage from a file written by save_state.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "path": {
+      "description": "File path",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `route`
+
+- Title: Mock network route
+- Description: Mock network responses matching a URL glob pattern (e.g. */api/*). Supports abort, pass-through and delay.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "action": {
+      "description": "Route action",
+      "enum": [
+        "fulfill",
+        "abort",
+        "continue"
+      ],
+      "type": "string"
+    },
+    "body": {
+      "description": "Response body",
+      "type": "string"
+    },
+    "content_type": {
+      "description": "Content-Type header",
+      "type": "string"
+    },
+    "delay_ms": {
+      "description": "Delay before applying the action",
+      "type": "number"
+    },
+    "headers": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Extra response headers",
+      "type": "object"
+    },
+    "pattern": {
+      "description": "URL glob pattern",
+      "type": "string"
+    },
+    "status": {
+      "description": "HTTP status (default 200)",
+      "type": "number"
+    }
+  },
+  "required": [
+    "pattern"
+  ],
+  "type": "object"
+}
+```
+
+### `unroute`
+
+- Title: Remove network route
+- Description: Remove a mocked route by pattern. Omit pattern to remove all.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "pattern": {
+      "description": "Pattern previously passed to route",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `list_routes`
+
+- Title: List routes
+- Description: List the registered routes in match order.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `screenshot`
+
+- Title: Capture screenshot
+- Description: Capture a screenshot (viewport, full page or one element) and save it under tmp/screenshots.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "format": {
+      "description": "Image format",
+      "enum": [
+        "png",
+        "jpeg",
+        "webp"
+      ],
+      "type": "string"
+    },
+    "full_page": {
+      "description": "Capture the full scrollable page",
+      "type": "boolean"
+    },
+    "name": {
+      "description": "File name without extension",
+      "type": "string"
+    },
+    "quality": {
+      "description": "JPEG/WebP quality 0-100",
+      "type": "number"
+    },
+    "ref": {
+      "description": "Capture only this element ref",
+      "type": "string"
+    }
+  },
+  "required": [
+    "name"
+  ],
+  "type": "object"
+}
+```
+
+### `pdf`
+
+- Title: Print page to PDF
+- Description: Print the current page to a PDF file inside the output directory.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "file_name": {
+      "description": "File name ending in .pdf (default page-\u003cunixnano\u003e.pdf)",
+      "type": "string"
+    },
+    "file_path": {
+      "description": "Output directory relative to --output-dir (default pdfs)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `trace_start`
+
+- Title: Start trace
+- Description: Start a browser-wide performance trace.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "categories": {
+      "description": "Trace categories (default: Chrome's default set)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `trace_stop`
+
+- Title: Stop trace
+- Description: Stop the trace and save the collected events as JSON.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "path": {
+      "description": "Output file (default tmp/traces/trace-\u003cunix\u003e.json)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `trace_analyze`
+
+- Title: Analyze trace
+- Description: Summarize a saved trace: event counts by category, long tasks (> 50 ms) and scripting/rendering time.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "path": {
+      "description": "Trace JSON file written by trace_stop",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `trace_export`
+
+- Title: Export trace
+- Description: Package a saved trace into a DevTools-loadable JSON document with metadata.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "note": {
+      "description": "Free-form note",
+      "type": "string"
+    },
+    "out": {
+      "description": "Output file (default \u003cpath\u003e.exported.json)",
+      "type": "string"
+    },
+    "path": {
+      "description": "Input trace JSON written by trace_stop",
+      "type": "string"
+    },
+    "title": {
+      "description": "Page title metadata",
+      "type": "string"
+    },
+    "url": {
+      "description": "Page URL metadata",
+      "type": "string"
+    }
+  },
+  "required": [
+    "path"
+  ],
+  "type": "object"
+}
+```
+
+### `screencast_start`
+
+- Title: Start screencast
+- Description: Start recording page frames (screencast).
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "every_nth_frame": {
+      "description": "Record every nth frame",
+      "type": "number"
+    },
+    "format": {
+      "description": "Frame format",
+      "enum": [
+        "png",
+        "jpeg"
+      ],
+      "type": "string"
+    },
+    "max_height": {
+      "description": "Max frame height",
+      "type": "number"
+    },
+    "max_width": {
+      "description": "Max frame width",
+      "type": "number"
+    },
+    "quality": {
+      "description": "JPEG quality 0-100",
+      "type": "number"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `screencast_stop`
+
+- Title: Stop screencast
+- Description: Stop recording, write the frames to a directory and optionally encode them into an MP4.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "dir": {
+      "description": "Output directory (default tmp/screencast)",
+      "type": "string"
+    },
+    "fps": {
+      "description": "Video frame rate (default 10)",
+      "type": "number"
+    },
+    "video": {
+      "description": "Encode the frames into video.mp4 with ffmpeg",
+      "type": "boolean"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `heap_snapshot`
+
+- Title: Capture heap snapshot
+- Description: Capture a V8 heap snapshot of the page and save it as JSON.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "path": {
+      "description": "Output file (default tmp/heap/heap-\u003cunix\u003e.json)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `lighthouse_audit`
+
+- Title: Run Lighthouse audit
+- Description: Run Lighthouse on a URL (default: the current page) and save the JSON report.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "categories": {
+      "description": "Lighthouse categories: performance, accessibility, best-practices, seo",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "path": {
+      "description": "Output JSON file (default tmp/lighthouse/lh-\u003cunix\u003e.json)",
+      "type": "string"
+    },
+    "url": {
+      "description": "URL to audit (default: current page URL)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `list_network_requests`
+
+- Title: List network requests
+- Description: List captured network requests of this session.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `get_network_request`
+
+- Title: Get network request
+- Description: Show one captured network request by id, with headers and optionally the response body.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "body": {
+      "description": "Include the response body (fetched on demand)",
+      "type": "boolean"
+    },
+    "id": {
+      "description": "Request id from list_network_requests",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+### `list_console_messages`
+
+- Title: List console messages and errors
+- Description: Return captured console messages and page errors (exceptions, network/CSP log entries).
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "levels": {
+      "description": "Optional levels to filter by, e.g. [\"error\"]",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `go_back`
+
+- Title: Go back
+- Description: Go back in browser history.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `go_forward`
+
+- Title: Go forward
+- Description: Go forward in browser history.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `reload`
+
+- Title: Reload page
+- Description: Reload the current page.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `press_key`
+
+- Title: Press key
+- Description: Press a keyboard key (Enter, Tab, ArrowLeft), a chord like Control+Shift+R, or type one character.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "key": {
+      "description": "Key name, chord, or single character",
+      "type": "string"
+    },
+    "modifiers": {
+      "description": "Extra modifiers held during the key press",
+      "items": {
+        "enum": [
+          "Alt",
+          "Control",
+          "Meta",
+          "Shift"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "type": "object"
+}
+```
+
+### `key_down`
+
+- Title: Key down
+- Description: Dispatch a keyDown event (named key or one character).
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "key": {
+      "description": "Key name or single character",
+      "type": "string"
+    },
+    "modifiers": {
+      "description": "Extra modifiers held during the keyDown event",
+      "items": {
+        "enum": [
+          "Alt",
+          "Control",
+          "Meta",
+          "Shift"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "type": "object"
+}
+```
+
+### `key_up`
+
+- Title: Key up
+- Description: Dispatch a keyUp event (named key or one character).
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "key": {
+      "description": "Key name or single character",
+      "type": "string"
+    },
+    "modifiers": {
+      "description": "Extra modifiers held during the keyUp event",
+      "items": {
+        "enum": [
+          "Alt",
+          "Control",
+          "Meta",
+          "Shift"
+        ],
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "key"
+  ],
+  "type": "object"
+}
+```
+
+### `mouse`
+
+- Title: Mouse event
+- Description: Dispatch a raw mouse event at viewport coordinates.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "action": {
+      "description": "Mouse action",
+      "enum": [
+        "move",
+        "click",
+        "down",
+        "up"
+      ],
+      "type": "string"
+    },
+    "button": {
+      "description": "Mouse button",
+      "enum": [
+        "left",
+        "right",
+        "middle"
+      ],
+      "type": "string"
+    },
+    "click_count": {
+      "description": "Click count",
+      "type": "number"
+    },
+    "modifiers": {
+      "description": "Modifier keys held: Alt, Control, Meta, Shift",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "x": {
+      "description": "Viewport x",
+      "type": "number"
+    },
+    "y": {
+      "description": "Viewport y",
+      "type": "number"
+    }
+  },
+  "required": [
+    "x",
+    "y"
+  ],
+  "type": "object"
+}
+```
+
+### `drop`
+
+- Title: Drop files or text
+- Description: Dispatch an HTML5 file/MIME drop on a ref. Files must be inside an upload root.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "files": {
+      "description": "File paths inside an upload root (default \u003ccwd\u003e/uploads)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "mime_type": {
+      "description": "MIME type for text (default text/plain)",
+      "type": "string"
+    },
+    "ref": {
+      "description": "Ref of the drop target",
+      "type": "string"
+    },
+    "text": {
+      "description": "Text payload to drop",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ref"
+  ],
+  "type": "object"
+}
+```
+
+### `select_option`
+
+- Title: Select option
+- Description: Select options of a native <select> by value or visible text.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "ref": {
+      "description": "Ref of the select element",
+      "type": "string"
+    },
+    "values": {
+      "description": "Option values or texts to select",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "ref",
+    "values"
+  ],
+  "type": "object"
+}
+```
+
+### `hover`
+
+- Title: Hover element
+- Description: Move the mouse over an element by ref.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "ref": {
+      "description": "Ref from snapshot",
+      "type": "string"
+    },
+    "timeout_ms": {
+      "description": "Max time to wait for the ref to be actionable (default 5000)",
+      "type": "number"
+    }
+  },
+  "required": [
+    "ref"
+  ],
+  "type": "object"
+}
+```
+
+### `scroll`
+
+- Title: Scroll page or element
+- Description: Scroll a ref into view, or scroll the page by x/y pixels.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "ref": {
+      "description": "Ref to scroll into view",
+      "type": "string"
+    },
+    "x": {
+      "description": "Horizontal pixels",
+      "type": "number"
+    },
+    "y": {
+      "description": "Vertical pixels",
+      "type": "number"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `drag`
+
+- Title: Drag element
+- Description: Drag from one element to another by ref.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "end_ref": {
+      "description": "Ref to drop on",
+      "type": "string"
+    },
+    "start_ref": {
+      "description": "Ref to drag from",
+      "type": "string"
+    },
+    "timeout_ms": {
+      "description": "Max time to wait for refs to be actionable (default 5000)",
+      "type": "number"
+    }
+  },
+  "required": [
+    "start_ref",
+    "end_ref"
+  ],
+  "type": "object"
+}
+```
+
+### `handle_dialog`
+
+- Title: Handle dialog
+- Description: Set how the next JavaScript dialog (alert/confirm/prompt) is answered. Default is accept.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "accept": {
+      "description": "true to accept, false to dismiss",
+      "type": "boolean"
+    },
+    "prompt_text": {
+      "description": "Text for a prompt dialog",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `upload_file`
+
+- Title: Upload files
+- Description: Set files on an <input type=file> identified by ref. Files must be inside an upload root.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "paths": {
+      "description": "File paths inside an upload root (default \u003ccwd\u003e/uploads)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "ref": {
+      "description": "Ref of the file input",
+      "type": "string"
+    }
+  },
+  "required": [
+    "ref",
+    "paths"
+  ],
+  "type": "object"
+}
+```
+
+### `get_html`
+
+- Title: Get HTML
+- Description: Get the outer HTML of a ref, or of the whole document when ref is omitted.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "ref": {
+      "description": "Ref from snapshot",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `clear_cookies`
+
+- Title: Clear cookies
+- Description: Clear all browser cookies.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `fill_form`
+
+- Title: Fill form
+- Description: Fill several refs in one call. fields: [{ref, value}].
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "fields": {
+      "description": "Array of {ref, value}",
+      "items": {
+        "properties": {
+          "ref": {
+            "description": "Ref",
+            "type": "string"
+          },
+          "value": {
+            "description": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ref",
+          "value"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "fields"
+  ],
+  "type": "object"
+}
+```
+
+### `resize`
+
+- Title: Resize viewport
+- Description: Resize the page viewport (CSS px). A non-positive width or height clears the override.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "height": {
+      "description": "Viewport height",
+      "type": "number"
+    },
+    "width": {
+      "description": "Viewport width",
+      "type": "number"
+    }
+  },
+  "required": [
+    "width",
+    "height"
+  ],
+  "type": "object"
+}
+```
+
+### `emulate`
+
+- Title: Emulate device or network
+- Description: Emulate media/color scheme, user agent, network conditions or geolocation. Only the groups present in the arguments are applied.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "accuracy": {
+      "description": "Geolocation accuracy in meters (default 1)",
+      "type": "number"
+    },
+    "color_scheme": {
+      "description": "prefers-color-scheme",
+      "enum": [
+        "light",
+        "dark"
+      ],
+      "type": "string"
+    },
+    "download_kbps": {
+      "description": "Download speed in kilobit/s",
+      "type": "number"
+    },
+    "latency_ms": {
+      "description": "Network latency in ms",
+      "type": "number"
+    },
+    "latitude": {
+      "description": "Geolocation latitude",
+      "type": "number"
+    },
+    "longitude": {
+      "description": "Geolocation longitude",
+      "type": "number"
+    },
+    "media": {
+      "description": "CSS media type",
+      "enum": [
+        "screen",
+        "print"
+      ],
+      "type": "string"
+    },
+    "offline": {
+      "description": "Cut the network entirely",
+      "type": "boolean"
+    },
+    "upload_kbps": {
+      "description": "Upload speed in kilobit/s",
+      "type": "number"
+    },
+    "user_agent": {
+      "description": "User agent override",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `close_browser`
+
+- Title: Close browser
+- Description: Close the browser this server launched. In attach mode only detaches and leaves the browser running.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+### `act`
+
+- Title: Act on page and verify
+- Description: Perform one action, wait for settle, optionally verify an expectation, capture a snapshot/diff and new console/network errors in one call.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "action": {
+      "description": "Action to perform",
+      "enum": [
+        "click",
+        "fill",
+        "press",
+        "select"
+      ],
+      "type": "string"
+    },
+    "expect": {
+      "description": "Expectation to poll after the action",
+      "properties": {
+        "count": {
+          "description": "Exact selector count",
+          "type": "number"
+        },
+        "selector": {
+          "description": "CSS selector that must match",
+          "type": "string"
+        },
+        "text": {
+          "description": "Substring that must appear in body innerText",
+          "type": "string"
+        },
+        "value": {
+          "description": "Expected value of ref",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "max_chars": {
+      "description": "Truncate the returned snapshot to this many runes",
+      "type": "number"
+    },
+    "ref": {
+      "description": "Ref from snapshot",
+      "type": "string"
+    },
+    "snapshot": {
+      "description": "Capture a fresh snapshot after the action (default true)",
+      "type": "boolean"
+    },
+    "timeout_ms": {
+      "description": "Timeout for action/expect in ms (default 5000)",
+      "type": "number"
+    },
+    "value": {
+      "description": "Text to fill, key to press, or option to select",
+      "type": "string"
+    }
+  },
+  "required": [
+    "action"
+  ],
+  "type": "object"
+}
+```
+
+### `profile_create`
+
+- Title: Create profile
+- Description: Create or update a profile identity file (<dir>/kite-profile.json).
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "accept_language": {
+      "description": "Accept-Language header",
+      "type": "string"
+    },
+    "dir": {
+      "description": "Profile directory",
+      "type": "string"
+    },
+    "locale": {
+      "description": "Browser locale, e.g. en-US",
+      "type": "string"
+    },
+    "proxy": {
+      "description": "Proxy URL",
+      "type": "string"
+    },
+    "timezone": {
+      "description": "IANA timezone, e.g. America/New_York",
+      "type": "string"
+    },
+    "user_agent": {
+      "description": "User-Agent string",
+      "type": "string"
+    }
+  },
+  "required": [
+    "dir"
+  ],
+  "type": "object"
+}
+```
+
+### `profile_show`
+
+- Title: Show profile
+- Description: Read and return the profile identity JSON for a directory.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "dir": {
+      "description": "Profile directory",
+      "type": "string"
+    }
+  },
+  "required": [
+    "dir"
+  ],
+  "type": "object"
+}
+```
+
+### `profile_export`
+
+- Title: Export profile
+- Description: Export a profile identity as JSON, optionally to a file in the output directory.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "dir": {
+      "description": "Profile directory",
+      "type": "string"
+    },
+    "out": {
+      "description": "Optional output path (relative to the output directory)",
+      "type": "string"
+    }
+  },
+  "required": [
+    "dir"
+  ],
+  "type": "object"
+}
+```
+
+### `profile_list`
+
+- Title: List profiles
+- Description: List profile identities found one directory level below root.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "root": {
+      "description": "Parent directory containing profile directories",
+      "type": "string"
+    }
+  },
+  "required": [
+    "root"
+  ],
+  "type": "object"
+}
+```
+

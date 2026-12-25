@@ -1,0 +1,6 @@
+ok  	github.com/bizbox/kite	220.737s
+?   	github.com/bizbox/kite/cmd/gendocs	[no test files]
+?   	github.com/bizbox/kite/cmd/kite-mcp	[no test files]
+ok  	github.com/bizbox/kite/internal/cdp	2.443s
+ok  	github.com/bizbox/kite/internal/launcher	1.559s
+ok  	github.com/bizbox/kite/mcp	138.938s

@@ -1,0 +1,489 @@
+package kite
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"math/rand/v2"
+	"strings"
+	"time"
+)
+
+// ErrUnknownRef means the ref is not in the latest snapshot (or is stale
+// after a navigation). Take a new snapshot.
+var ErrUnknownRef = errors.New("unknown ref: take a new snapshot")
+
+// DefaultActionTimeout bounds how long input actions wait for their ref to
+// become actionable (present, visible, enabled).
+const DefaultActionTimeout = 5 * time.Second
+
+// ClickOptions tunes ClickWith.
+type ClickOptions struct {
+	// Button is "left" (default), "right" or "middle".
+	Button string
+	// ClickCount is the number of clicks (2 = double click).
+	ClickCount int
+	// Modifiers holds Alt, Control, Meta and/or Shift keys held during the click.
+	Modifiers []string
+	// Force skips the occlusion hit-test (not other actionability checks).
+	Force bool
+}
+
+// Click dispatches a native left click at the center of ref.
+func (p *Page) Click(ctx context.Context, ref string, timeout ...time.Duration) error {
+	return p.ClickWith(ctx, ref, ClickOptions{}, timeout...)
+}
+
+// ClickWith dispatches a mouse click with options at the center of ref.
+func (p *Page) ClickWith(ctx context.Context, ref string, opts ClickOptions, timeout ...time.Duration) error {
+	x, y, err := p.actionCenterForce(ctx, ref, firstTimeout(timeout), opts.Force)
+	if err != nil {
+		return err
+	}
+	button := opts.Button
+	if button == "" {
+		button = "left"
+	}
+	count := opts.ClickCount
+	if count <= 0 {
+		count = 1
+	}
+	mods := modifiersMask(opts.Modifiers)
+	call := func(typ string, extra map[string]any) error {
+		params := map[string]any{"type": typ, "x": x, "y": y, "button": button}
+		if mods != 0 {
+			params["modifiers"] = mods
+		}
+		for k, v := range extra {
+			params[k] = v
+		}
+		return p.b.conn.Call(ctx, p.SessionID, "Input.dispatchMouseEvent", params, nil)
+	}
+	if err := p.moveTo(ctx, x, y); err != nil {
+		return err
+	}
+	for i := 1; i <= count; i++ {
+		if err := call("mousePressed", map[string]any{"clickCount": i, "buttons": buttonsMask(button)}); err != nil {
+			return err
+		}
+		if err := call("mouseReleased", map[string]any{"clickCount": i, "buttons": 0}); err != nil {
+			return err
+		}
+	}
+	p.invalidateCache()
+	return nil
+}
+
+// moveTo moves the pointer to (x, y). In human-input mode it glides there in
+// several eased steps with jittered delays; otherwise it dispatches a single
+// mouseMoved event.
+func (p *Page) moveTo(ctx context.Context, x, y float64) error {
+	call := func(mx, my float64) error {
+		return p.b.conn.Call(ctx, p.SessionID, "Input.dispatchMouseEvent", map[string]any{"type": "mouseMoved", "x": mx, "y": my}, nil)
+	}
+	if !p.b.humanInput {
+		return call(x, y)
+	}
+	p.mu.Lock()
+	sx, sy, init := p.mouseX, p.mouseY, p.mouseInit
+	p.mu.Unlock()
+	if !init {
+		sx = math.Max(0, x+(rand.Float64()-0.5)*240)
+		sy = math.Max(0, y+(rand.Float64()-0.5)*160)
+	}
+	steps := 8 + rand.IntN(5)
+	for i := 1; i <= steps; i++ {
+		t := float64(i) / float64(steps)
+		eased := 1 - math.Pow(1-t, 3)
+		mx := sx + (x-sx)*eased + (rand.Float64()-0.5)*2
+		my := sy + (y-sy)*eased + (rand.Float64()-0.5)*2
+		if err := call(mx, my); err != nil {
+			return err
+		}
+		time.Sleep(time.Duration(1+rand.IntN(3)) * time.Millisecond)
+	}
+	p.mu.Lock()
+	p.mouseX, p.mouseY, p.mouseInit = x, y, true
+	p.mu.Unlock()
+	return nil
+}
+
+// modifiersMask maps modifier names to the CDP bitmask (Alt=1, Ctrl=2, Meta=4, Shift=8).
+func modifiersMask(mods []string) int {
+	mask := 0
+	for _, m := range mods {
+		switch strings.ToLower(m) {
+		case "alt":
+			mask |= 1
+		case "control", "ctrl":
+			mask |= 2
+		case "meta", "cmd", "command":
+			mask |= 4
+		case "shift":
+			mask |= 8
+		}
+	}
+	return mask
+}
+
+func buttonsMask(button string) int {
+	switch button {
+	case "right":
+		return 2
+	case "middle":
+		return 4
+	default:
+		return 1
+	}
+}
+
+// Hover moves the mouse to the center of ref.
+func (p *Page) Hover(ctx context.Context, ref string, timeout ...time.Duration) error {
+	x, y, err := p.actionCenter(ctx, ref, firstTimeout(timeout))
+	if err != nil {
+		return err
+	}
+	return p.moveTo(ctx, x, y)
+}
+
+// Fill focuses ref, selects its content and inserts value as text input.
+// After inserting it verifies the field actually holds value; browsers ignore
+// text insertion for some input types (time, date, number, ...), in which case
+// the value is set through the native setter and input/change are dispatched.
+func (p *Page) Fill(ctx context.Context, ref, value string, timeout ...time.Duration) error {
+	if err := p.actionFocus(ctx, ref, true, firstTimeout(timeout)); err != nil {
+		return err
+	}
+	if p.b.humanInput {
+		if err := p.humanType(ctx, value); err != nil {
+			return err
+		}
+	} else if err := p.b.conn.Call(ctx, p.SessionID, "Input.insertText", map[string]any{"text": value}, nil); err != nil {
+		return err
+	}
+	if err := p.verifyFill(ctx, ref, value); err != nil {
+		return err
+	}
+	p.setCachedValue(ref, value)
+	return nil
+}
+
+// verifyFill checks that value landed in the field. When the browser ignored
+// the insertion (e.g. <input type=time>), it falls back to the native value
+// setter plus input/change events so frameworks see a normal edit. Fields
+// without a value property (contenteditable) are left alone.
+func (p *Page) verifyFill(ctx context.Context, ref, want string) error {
+	v, err := p.Eval(ctx, `(ref, want) => {
+		const el = window.__kite_refs && window.__kite_refs[ref];
+		if (!el) return { ok: false, reason: 'missing' };
+		if (!('value' in el) || el.value === undefined) return { ok: true };
+		if (el.value === want) return { ok: true };
+		try {
+			const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+			if (desc && desc.set) desc.set.call(el, want); else el.value = want;
+		} catch (e) {
+			return { ok: false, reason: String(e) };
+		}
+		if (el.value !== want) return { ok: false, reason: 'value stayed ' + JSON.stringify(el.value) };
+		el.dispatchEvent(new Event('input', { bubbles: true }));
+		el.dispatchEvent(new Event('change', { bubbles: true }));
+		return { ok: true };
+	}`, ref, want)
+	if err != nil {
+		return err
+	}
+	var res struct {
+		OK     bool   `json:"ok"`
+		Reason string `json:"reason"`
+	}
+	if err := v.Unmarshal(&res); err != nil {
+		return err
+	}
+	if !res.OK {
+		return fmt.Errorf("fill %s: %s", ref, res.Reason)
+	}
+	return nil
+}
+
+// Type focuses ref and inserts text at the caret (without replacing).
+func (p *Page) Type(ctx context.Context, ref, text string, timeout ...time.Duration) error {
+	if err := p.actionFocus(ctx, ref, false, firstTimeout(timeout)); err != nil {
+		return err
+	}
+	if p.b.humanInput {
+		if err := p.humanType(ctx, text); err != nil {
+			return err
+		}
+	} else if err := p.b.conn.Call(ctx, p.SessionID, "Input.insertText", map[string]any{"text": text}, nil); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	if idx, ok := p.cache[ref]; ok {
+		cn := &p.cacheNodes[idx]
+		cn.node.Value += text
+		cn.valueLower = strings.ToLower(cn.node.Value)
+	}
+	p.mu.Unlock()
+	return nil
+}
+
+// humanType dispatches key events one character at a time with jittered
+// delays, so the page sees typing rather than a single paste.
+func (p *Page) humanType(ctx context.Context, text string) error {
+	for _, r := range text {
+		key, txt := string(r), string(r)
+		if r == '\n' {
+			key, txt = "Enter", "\r"
+		}
+		down := map[string]any{"type": "keyDown", "key": key, "text": txt, "unmodifiedText": txt}
+		if r == '\n' {
+			down["windowsVirtualKeyCode"] = 13
+		}
+		if err := p.b.conn.Call(ctx, p.SessionID, "Input.dispatchKeyEvent", down, nil); err != nil {
+			return err
+		}
+		if err := p.b.conn.Call(ctx, p.SessionID, "Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": key}, nil); err != nil {
+			return err
+		}
+		time.Sleep(time.Duration(30+rand.IntN(90)) * time.Millisecond)
+	}
+	return nil
+}
+
+func (p *Page) focusRef(ctx context.Context, ref string, selectAll bool) (string, error) {
+	v, err := p.Eval(ctx, `(ref, selectAll) => {
+		const el = window.__kite_refs && window.__kite_refs[ref];
+		if (!el) return 'missing';
+		if (el.disabled) return 'disabled';
+		if (el.checkVisibility && !el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true })) return 'hidden';
+		el.focus();
+		if (selectAll && el.select) el.select();
+		return '';
+	}`, ref, selectAll)
+	if err != nil {
+		return "", err
+	}
+	return v.String(), nil
+}
+
+// Select selects options of a native <select> by option value or visible text.
+func (p *Page) Select(ctx context.Context, ref string, values ...string) ([]string, error) {
+	if err := p.waitRef(ctx, ref, 0); err != nil {
+		return nil, err
+	}
+	v, err := p.Eval(ctx, `(ref, values) => {
+		const el = window.__kite_refs && window.__kite_refs[ref];
+		if (!el) return { error: 'unknown ref' };
+		if (el.tagName.toLowerCase() !== 'select') return { error: 'not a select element' };
+		const wanted = new Set(values);
+		let matched = 0;
+		for (const opt of el.options) {
+			const text = (opt.textContent || '').trim();
+			if (wanted.has(opt.value) || wanted.has(text)) {
+				opt.selected = true;
+				matched++;
+			}
+		}
+		if (matched === 0) return { error: 'no option matched' };
+		el.dispatchEvent(new Event('input', { bubbles: true }));
+		el.dispatchEvent(new Event('change', { bubbles: true }));
+		return { values: [...el.selectedOptions].map(o => o.value) };
+	}`, ref, values)
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Error  string   `json:"error"`
+		Values []string `json:"values"`
+	}
+	if err := v.Unmarshal(&res); err != nil {
+		return nil, err
+	}
+	if res.Error != "" {
+		return nil, errors.New(res.Error)
+	}
+	p.invalidateCache()
+	return res.Values, nil
+}
+
+// Drag presses the mouse on fromRef, moves to toRef and releases.
+func (p *Page) Drag(ctx context.Context, fromRef, toRef string, timeout ...time.Duration) error {
+	fromX, fromY, err := p.actionCenter(ctx, fromRef, firstTimeout(timeout))
+	if err != nil {
+		return err
+	}
+	toX, toY, err := p.actionCenter(ctx, toRef, firstTimeout(timeout))
+	if err != nil {
+		return err
+	}
+	call := func(params map[string]any) error {
+		return p.b.conn.Call(ctx, p.SessionID, "Input.dispatchMouseEvent", params, nil)
+	}
+	if err := call(map[string]any{"type": "mouseMoved", "x": fromX, "y": fromY}); err != nil {
+		return err
+	}
+	if err := call(map[string]any{"type": "mousePressed", "x": fromX, "y": fromY, "button": "left", "clickCount": 1, "buttons": 1}); err != nil {
+		return err
+	}
+	const steps = 5
+	for i := 1; i <= steps; i++ {
+		x := fromX + (toX-fromX)*float64(i)/steps
+		y := fromY + (toY-fromY)*float64(i)/steps
+		if err := call(map[string]any{"type": "mouseMoved", "x": x, "y": y, "buttons": 1}); err != nil {
+			return err
+		}
+	}
+	if err := call(map[string]any{"type": "mouseReleased", "x": toX, "y": toY, "button": "left", "clickCount": 1, "buttons": 0}); err != nil {
+		return err
+	}
+	p.invalidateCache()
+	return nil
+}
+
+// ScrollIntoView scrolls ref into the viewport.
+func (p *Page) ScrollIntoView(ctx context.Context, ref string) error {
+	v, err := p.Eval(ctx, `ref => {
+		const el = window.__kite_refs && window.__kite_refs[ref];
+		if (!el) return false;
+		el.scrollIntoView({ block: 'center', inline: 'center' });
+		return true;
+	}`, ref)
+	if err != nil {
+		return err
+	}
+	var ok bool
+	if err := v.Unmarshal(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrUnknownRef
+	}
+	return nil
+}
+
+// ScrollBy scrolls the page by dx/dy pixels.
+func (p *Page) ScrollBy(ctx context.Context, dx, dy float64) error {
+	_, err := p.Eval(ctx, `(x, y) => window.scrollBy(x, y)`, dx, dy)
+	return err
+}
+
+// MouseAction is one raw mouse event at viewport coordinates.
+type MouseAction struct {
+	// Action is "move", "click", "down" or "up".
+	Action     string
+	X, Y       float64
+	Button     string
+	ClickCount int
+	Modifiers  []string
+}
+
+// Mouse dispatches a raw mouse event.
+func (p *Page) Mouse(ctx context.Context, m MouseAction) error {
+	button := m.Button
+	if button == "" {
+		button = "left"
+	}
+	mods := modifiersMask(m.Modifiers)
+	count := m.ClickCount
+	if count <= 0 {
+		count = 1
+	}
+	base := func(typ string) map[string]any {
+		params := map[string]any{"type": typ, "x": m.X, "y": m.Y}
+		if mods != 0 {
+			params["modifiers"] = mods
+		}
+		return params
+	}
+	call := func(params map[string]any) error {
+		return p.b.conn.Call(ctx, p.SessionID, "Input.dispatchMouseEvent", params, nil)
+	}
+	switch m.Action {
+	case "move":
+		return call(base("mouseMoved"))
+	case "down", "up", "click":
+	case "":
+		return fmt.Errorf("mouse: action is required")
+	default:
+		return fmt.Errorf("unknown mouse action %q", m.Action)
+	}
+	if m.Action == "click" || m.Action == "down" {
+		down := base("mousePressed")
+		down["button"] = button
+		down["clickCount"] = count
+		down["buttons"] = buttonsMask(button)
+		if err := call(down); err != nil {
+			return err
+		}
+	}
+	if m.Action == "click" || m.Action == "up" {
+		up := base("mouseReleased")
+		up["button"] = button
+		up["clickCount"] = count
+		up["buttons"] = 0
+		if err := call(up); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// MouseMove moves the mouse to viewport coordinates.
+func (p *Page) MouseMove(ctx context.Context, x, y float64) error {
+	return p.Mouse(ctx, MouseAction{Action: "move", X: x, Y: y})
+}
+
+// MouseClick clicks at viewport coordinates.
+func (p *Page) MouseClick(ctx context.Context, x, y float64) error {
+	return p.Mouse(ctx, MouseAction{Action: "click", X: x, Y: y})
+}
+
+// DragItem is one MIME-typed entry carried by Drop.
+type DragItem struct {
+	MimeType string
+	Data     string
+}
+
+// DropData is what Drop carries: files and/or MIME-typed items.
+type DropData struct {
+	Files []string
+	Items []DragItem
+}
+
+// Drop dispatches an HTML5 file/MIME drop on ref.
+func (p *Page) Drop(ctx context.Context, ref string, data DropData) error {
+	if len(data.Files) > 0 {
+		resolved, err := ResolveUploadFiles(p.b.uploadRoots, data.Files)
+		if err != nil {
+			return err
+		}
+		data.Files = resolved
+	}
+	x, y, err := p.actionCenter(ctx, ref, 0)
+	if err != nil {
+		return err
+	}
+	items := make([]map[string]string, 0, len(data.Items))
+	for _, it := range data.Items {
+		items = append(items, map[string]string{"mimeType": it.MimeType, "data": it.Data})
+	}
+	files := data.Files
+	if files == nil {
+		files = []string{}
+	}
+	payload := map[string]any{
+		"items":              items,
+		"files":              files,
+		"dragOperationsMask": 1,
+	}
+	for _, typ := range []string{"dragEnter", "dragOver", "drop"} {
+		if err := p.b.conn.Call(ctx, p.SessionID, "Input.dispatchDragEvent", map[string]any{
+			"type": typ, "x": x, "y": y, "data": payload,
+		}, nil); err != nil {
+			return err
+		}
+	}
+	p.invalidateCache()
+	return nil
+}

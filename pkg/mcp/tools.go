@@ -1,0 +1,593 @@
+package mcp
+
+func toolDefs() []Tool {
+	defs := []Tool{
+		{
+			Name:        "navigate",
+			Description: "Navigate the current tab to an http(s) URL.",
+			InputSchema: objectSchema(map[string]any{
+				"url": stringProp("URL to open"),
+			}, "url"),
+		},
+		{
+			Name:        "snapshot",
+			Description: "Capture a compact accessibility snapshot of the page. Interactive nodes carry [ref=eN] handles used by click/fill.",
+			InputSchema: objectSchema(map[string]any{
+				"mode":           enumProp("Node set: full (default) or interactive only", "full", "interactive"),
+				"depth":          numberProp("Max tree depth (default 14)"),
+				"ref":            stringProp("Scope the snapshot to this ref from the previous snapshot"),
+				"selector":       stringProp("Scope the snapshot to the first match of this CSS selector"),
+				"frame":          stringProp("Scope the snapshot to one frame from list_frames (main, f1, ...)"),
+				"save_to":        stringProp("Write the snapshot to this file (relative to --output-dir) instead of returning it"),
+				"max_inline":     numberProp("Auto-save to snapshots/ when the snapshot exceeds this many bytes: range [1024, 4194304], default 65536"),
+				"closed_details": enumProp("Content of closed <details>: expand (default), mark or omit", "expand", "mark", "omit"),
+				"include_hidden": boolProp("Include display:none/visibility:hidden/content-visibility:hidden elements"),
+			}),
+		},
+		{
+			Name:        "list_frames",
+			Description: "List the main frame and every iframe in pre-order document order (refs main, f1, f2, ...). Pass a frame ref to snapshot to scope the snapshot and its refs to that frame.",
+			InputSchema: objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "evaluate",
+			Description: "Evaluate a JavaScript expression in the page. A function expression is invoked, e.g. \"k => k + 1\".",
+			InputSchema: objectSchema(map[string]any{
+				"script": stringProp("JavaScript expression or function"),
+			}, "script"),
+		},
+		{
+			Name:        "click",
+			Description: "Click the element with a ref from the latest snapshot.",
+			InputSchema: objectSchema(map[string]any{
+				"ref":         stringProp("Ref from snapshot, e.g. e12"),
+				"timeout_ms":  numberProp("Max time to wait for the ref to be actionable (default 5000)"),
+				"button":      enumProp("Mouse button", "left", "right", "middle"),
+				"click_count": numberProp("Number of clicks (2 = double click)"),
+				"modifiers":   modifierArrayProp("Modifier keys held: Alt, Control, Meta, Shift"),
+				"force":       boolProp("Skip the occlusion hit-test"),
+			}, "ref"),
+		},
+		{
+			Name:        "fill",
+			Description: "Focus an input by ref, select its content and insert text.",
+			InputSchema: objectSchema(map[string]any{
+				"ref":        stringProp("Ref from snapshot"),
+				"value":      stringProp("Text to insert"),
+				"timeout_ms": numberProp("Max time to wait for the ref to be actionable (default 5000)"),
+			}, "ref", "value"),
+		},
+		{
+			Name:        "get_attribute",
+			Description: "Read an attribute (or the checked/value/disabled property) of a ref from the latest snapshot.",
+			InputSchema: objectSchema(map[string]any{
+				"ref":  stringProp("Ref from snapshot"),
+				"name": stringProp("Attribute or property name"),
+			}, "ref", "name"),
+		},
+		{
+			Name:        "get_css_styles",
+			Description: "Read computed CSS properties of a ref. Omit properties to return all of them.",
+			InputSchema: objectSchema(map[string]any{
+				"ref":        stringProp("Ref from snapshot"),
+				"properties": stringsArrayProp("Property names to return (e.g. display, color)"),
+			}, "ref"),
+		},
+		{
+			Name:        "expect",
+			Description: "Assert page state: selector exists (optionally with an exact count), text is present, or a ref's value equals a string.",
+			InputSchema: objectSchema(map[string]any{
+				"selector": stringProp("CSS selector that must match"),
+				"count":    numberProp("Exact number of selector matches"),
+				"text":     stringProp("Substring that must appear in body innerText"),
+				"ref":      stringProp("Ref that must exist"),
+				"value":    stringProp("Expected value of ref (requires ref)"),
+			}),
+		},
+		{
+			Name:        "find",
+			Description: "Search the latest snapshot cache by name, role or value (case-insensitive substring).",
+			InputSchema: objectSchema(map[string]any{
+				"pattern": stringProp("Substring to search for"),
+			}, "pattern"),
+		},
+		{
+			Name:        "read",
+			Description: "Extract the visible page (or a subtree) as compact markdown with rune-safe pagination and auto-save.",
+			InputSchema: objectSchema(map[string]any{
+				"selector":       stringProp("CSS selector to scope the read"),
+				"offset":         numberProp("Rune offset into the markdown (default 0)"),
+				"max_chars":      numberProp("Max runes in this chunk (0 = no limit)"),
+				"save_to":        stringProp("Write the full markdown to this path (relative to --output-dir)"),
+				"max_inline":     numberProp("Auto-save full markdown to reads/ when it exceeds this many bytes (default 65536)"),
+				"closed_details": enumProp("Content of closed <details>: expand (default), mark or omit", "expand", "mark", "omit"),
+				"include_hidden": boolProp("Include display:none/visibility:hidden/content-visibility:hidden elements"),
+			}),
+		},
+		{
+			Name:        "grep",
+			Description: "Find lines matching a pattern in the page text or the cached snapshot.",
+			InputSchema: objectSchema(map[string]any{
+				"pattern": stringProp("Substring (or regex) to search for"),
+				"over":    enumProp("Where to search", "content", "snapshot"),
+				"regex":   boolProp("Treat pattern as a case-insensitive regular expression"),
+				"limit":   numberProp("Max matching lines (default 50)"),
+			}, "pattern"),
+		},
+		{
+			Name:        "wait",
+			Description: "Wait for a CSS selector, text in the page, or a duration (seconds).",
+			InputSchema: objectSchema(map[string]any{
+				"selector":     stringProp("CSS selector to wait for"),
+				"state":        enumProp("Selector state to wait for (requires selector)", "visible", "hidden", "attached", "detached", "enabled", "editable", "checked", "unchecked", "stable"),
+				"text":         stringProp("Substring that must appear in document.body.innerText"),
+				"text_hidden":  boolProp("Wait until text is absent"),
+				"url":          stringProp("Wait until location.href contains this value (or glob with *)"),
+				"frame":        stringProp("Frame ref for wait (main, f1, ...)"),
+				"js":           stringProp("JavaScript expression that must become truthy"),
+				"network_idle": boolProp("Wait until the network is idle"),
+				"time":         numberProp("Sleep duration in seconds; cannot be combined with other wait conditions"),
+				"timeout_ms":   numberProp("Timeout for waits (default 30000)"),
+			}),
+		},
+		{
+			Name:        "tabs",
+			Description: "Manage tabs: list, open a new one, switch, or close.",
+			InputSchema: objectSchema(map[string]any{
+				"action":     enumProp("Tab action", "list", "new", "switch", "close"),
+				"id":         stringProp("Page id from action=list"),
+				"url":        stringProp("URL for action=new (http/https only)"),
+				"new_window": boolProp("Open action=new in a new OS window"),
+			}),
+		},
+		{
+			Name:        "get_cookies",
+			Description: "List cookies visible to the current page.",
+			InputSchema: objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "set_cookies",
+			Description: "Set cookies. Accepts an array of {name,value,domain,path,url,secure,httpOnly,...} or a JSON-encoded string of it.",
+			InputSchema: objectSchema(map[string]any{
+				"cookies": arrayProp("Array of cookie objects"),
+			}, "cookies"),
+		},
+		{
+			Name:        "local_storage",
+			Description: "Get or set localStorage. Omit key to dump all. Pass key+value to set.",
+			InputSchema: objectSchema(map[string]any{
+				"key":   stringProp("localStorage key"),
+				"value": stringProp("Value to set (omit to get)"),
+			}),
+		},
+		{
+			Name:        "session_storage",
+			Description: "Get or set sessionStorage. Omit key to dump all. Pass key+value to set.",
+			InputSchema: objectSchema(map[string]any{
+				"key":   stringProp("sessionStorage key"),
+				"value": stringProp("Value to set (omit to get)"),
+			}),
+		},
+		{
+			Name:        "save_state",
+			Description: "Save cookies and web storage (per origin) to a JSON file.",
+			InputSchema: objectSchema(map[string]any{
+				"path":    stringProp("File path"),
+				"origins": stringsArrayProp("Origins to persist (default: current origin)"),
+			}, "path"),
+		},
+		{
+			Name:        "load_state",
+			Description: "Restore cookies and localStorage from a file written by save_state.",
+			InputSchema: objectSchema(map[string]any{
+				"path": stringProp("File path"),
+			}, "path"),
+		},
+		{
+			Name:        "route",
+			Description: "Mock network responses matching a URL glob pattern (e.g. */api/*). Supports abort, pass-through and delay.",
+			InputSchema: objectSchema(map[string]any{
+				"pattern":      stringProp("URL glob pattern"),
+				"body":         stringProp("Response body"),
+				"status":       numberProp("HTTP status (default 200)"),
+				"content_type": stringProp("Content-Type header"),
+				"headers":      map[string]any{"type": "object", "description": "Extra response headers", "additionalProperties": map[string]any{"type": "string"}},
+				"action":       enumProp("Route action", "fulfill", "abort", "continue"),
+				"delay_ms":     numberProp("Delay before applying the action"),
+			}, "pattern"),
+		},
+		{
+			Name:        "unroute",
+			Description: "Remove a mocked route by pattern. Omit pattern to remove all.",
+			InputSchema: objectSchema(map[string]any{
+				"pattern": stringProp("Pattern previously passed to route"),
+			}),
+		},
+		{
+			Name:        "list_routes",
+			Description: "List the registered routes in match order.",
+			InputSchema: objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "screenshot",
+			Description: "Capture a screenshot (viewport, full page or one element) and save it under tmp/screenshots.",
+			InputSchema: objectSchema(map[string]any{
+				"name":      stringProp("File name without extension"),
+				"full_page": boolProp("Capture the full scrollable page"),
+				"ref":       stringProp("Capture only this element ref"),
+				"format":    enumProp("Image format", "png", "jpeg", "webp"),
+				"quality":   numberProp("JPEG/WebP quality 0-100"),
+			}, "name"),
+		},
+		{
+			Name:        "pdf",
+			Description: "Print the current page to a PDF file inside the output directory.",
+			InputSchema: objectSchema(map[string]any{
+				"file_path": stringProp("Output directory relative to --output-dir (default pdfs)"),
+				"file_name": stringProp("File name ending in .pdf (default page-<unixnano>.pdf)"),
+			}),
+		},
+		{
+			Name:        "trace_start",
+			Description: "Start a browser-wide performance trace.",
+			InputSchema: objectSchema(map[string]any{
+				"categories": stringsArrayProp("Trace categories (default: Chrome's default set)"),
+			}),
+		},
+		{
+			Name:        "trace_stop",
+			Description: "Stop the trace and save the collected events as JSON.",
+			InputSchema: objectSchema(map[string]any{
+				"path": stringProp("Output file (default tmp/traces/trace-<unix>.json)"),
+			}),
+		},
+		{
+			Name:        "trace_analyze",
+			Description: "Summarize a saved trace: event counts by category, long tasks (> 50 ms) and scripting/rendering time.",
+			InputSchema: objectSchema(map[string]any{
+				"path": stringProp("Trace JSON file written by trace_stop"),
+			}, "path"),
+		},
+		{
+			Name:        "trace_export",
+			Description: "Package a saved trace into a DevTools-loadable JSON document with metadata.",
+			InputSchema: objectSchema(map[string]any{
+				"path":  stringProp("Input trace JSON written by trace_stop"),
+				"out":   stringProp("Output file (default <path>.exported.json)"),
+				"url":   stringProp("Page URL metadata"),
+				"title": stringProp("Page title metadata"),
+				"note":  stringProp("Free-form note"),
+			}, "path"),
+		},
+		{
+			Name:        "screencast_start",
+			Description: "Start recording page frames (screencast).",
+			InputSchema: objectSchema(map[string]any{
+				"format":          enumProp("Frame format", "png", "jpeg"),
+				"quality":         numberProp("JPEG quality 0-100"),
+				"max_width":       numberProp("Max frame width"),
+				"max_height":      numberProp("Max frame height"),
+				"every_nth_frame": numberProp("Record every nth frame"),
+			}),
+		},
+		{
+			Name:        "screencast_stop",
+			Description: "Stop recording, write the frames to a directory and optionally encode them into an MP4.",
+			InputSchema: objectSchema(map[string]any{
+				"dir":   stringProp("Output directory (default tmp/screencast)"),
+				"video": boolProp("Encode the frames into video.mp4 with ffmpeg"),
+				"fps":   numberProp("Video frame rate (default 10)"),
+			}),
+		},
+		{
+			Name:        "heap_snapshot",
+			Description: "Capture a V8 heap snapshot of the page and save it as JSON.",
+			InputSchema: objectSchema(map[string]any{
+				"path": stringProp("Output file (default tmp/heap/heap-<unix>.json)"),
+			}),
+		},
+		{
+			Name:        "lighthouse_audit",
+			Description: "Run Lighthouse on a URL (default: the current page) and save the JSON report.",
+			InputSchema: objectSchema(map[string]any{
+				"url":        stringProp("URL to audit (default: current page URL)"),
+				"path":       stringProp("Output JSON file (default tmp/lighthouse/lh-<unix>.json)"),
+				"categories": stringsArrayProp("Lighthouse categories: performance, accessibility, best-practices, seo"),
+			}),
+		},
+		{
+			Name:        "list_network_requests",
+			Description: "List captured network requests of this session.",
+			InputSchema: objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "get_network_request",
+			Description: "Show one captured network request by id, with headers and optionally the response body.",
+			InputSchema: objectSchema(map[string]any{
+				"id":   stringProp("Request id from list_network_requests"),
+				"body": boolProp("Include the response body (fetched on demand)"),
+			}, "id"),
+		},
+		{
+			Name:        "list_console_messages",
+			Description: "Return captured console messages and page errors (exceptions, network/CSP log entries).",
+			InputSchema: objectSchema(map[string]any{
+				"levels": stringsArrayProp("Optional levels to filter by, e.g. [\"error\"]"),
+			}),
+		},
+		{
+			Name:        "go_back",
+			Description: "Go back in browser history.",
+			InputSchema: objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "go_forward",
+			Description: "Go forward in browser history.",
+			InputSchema: objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "reload",
+			Description: "Reload the current page.",
+			InputSchema: objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "press_key",
+			Description: "Press a keyboard key (Enter, Tab, ArrowLeft), a chord like Control+Shift+R, or type one character.",
+			InputSchema: objectSchema(map[string]any{
+				"key":       stringProp("Key name, chord, or single character"),
+				"modifiers": modifierArrayProp("Extra modifiers held during the key press"),
+			}, "key"),
+		},
+		{
+			Name:        "key_down",
+			Description: "Dispatch a keyDown event (named key or one character).",
+			InputSchema: objectSchema(map[string]any{
+				"key":       stringProp("Key name or single character"),
+				"modifiers": modifierArrayProp("Extra modifiers held during the keyDown event"),
+			}, "key"),
+		},
+		{
+			Name:        "key_up",
+			Description: "Dispatch a keyUp event (named key or one character).",
+			InputSchema: objectSchema(map[string]any{
+				"key":       stringProp("Key name or single character"),
+				"modifiers": modifierArrayProp("Extra modifiers held during the keyUp event"),
+			}, "key"),
+		},
+		{
+			Name:        "mouse",
+			Description: "Dispatch a raw mouse event at viewport coordinates.",
+			InputSchema: objectSchema(map[string]any{
+				"action":      enumProp("Mouse action", "move", "click", "down", "up"),
+				"x":           numberProp("Viewport x"),
+				"y":           numberProp("Viewport y"),
+				"button":      enumProp("Mouse button", "left", "right", "middle"),
+				"click_count": numberProp("Click count"),
+				"modifiers":   stringsArrayProp("Modifier keys held: Alt, Control, Meta, Shift"),
+			}, "x", "y"),
+		},
+		{
+			Name:        "drop",
+			Description: "Dispatch an HTML5 file/MIME drop on a ref. Files must be inside an upload root.",
+			InputSchema: objectSchema(map[string]any{
+				"ref":       stringProp("Ref of the drop target"),
+				"files":     stringsArrayProp("File paths inside an upload root (default <cwd>/uploads)"),
+				"text":      stringProp("Text payload to drop"),
+				"mime_type": stringProp("MIME type for text (default text/plain)"),
+			}, "ref"),
+		},
+		{
+			Name:        "select_option",
+			Description: "Select options of a native <select> by value or visible text.",
+			InputSchema: objectSchema(map[string]any{
+				"ref":    stringProp("Ref of the select element"),
+				"values": stringsArrayProp("Option values or texts to select"),
+			}, "ref", "values"),
+		},
+		{
+			Name:        "hover",
+			Description: "Move the mouse over an element by ref.",
+			InputSchema: objectSchema(map[string]any{
+				"ref":        stringProp("Ref from snapshot"),
+				"timeout_ms": numberProp("Max time to wait for the ref to be actionable (default 5000)"),
+			}, "ref"),
+		},
+		{
+			Name:        "scroll",
+			Description: "Scroll a ref into view, or scroll the page by x/y pixels.",
+			InputSchema: objectSchema(map[string]any{
+				"ref": stringProp("Ref to scroll into view"),
+				"x":   numberProp("Horizontal pixels"),
+				"y":   numberProp("Vertical pixels"),
+			}),
+		},
+		{
+			Name:        "drag",
+			Description: "Drag from one element to another by ref.",
+			InputSchema: objectSchema(map[string]any{
+				"start_ref":  stringProp("Ref to drag from"),
+				"end_ref":    stringProp("Ref to drop on"),
+				"timeout_ms": numberProp("Max time to wait for refs to be actionable (default 5000)"),
+			}, "start_ref", "end_ref"),
+		},
+		{
+			Name:        "handle_dialog",
+			Description: "Set how the next JavaScript dialog (alert/confirm/prompt) is answered. Default is accept.",
+			InputSchema: objectSchema(map[string]any{
+				"accept":      boolProp("true to accept, false to dismiss"),
+				"prompt_text": stringProp("Text for a prompt dialog"),
+			}),
+		},
+		{
+			Name:        "upload_file",
+			Description: "Set files on an <input type=file> identified by ref. Files must be inside an upload root.",
+			InputSchema: objectSchema(map[string]any{
+				"ref":   stringProp("Ref of the file input"),
+				"paths": stringsArrayProp("File paths inside an upload root (default <cwd>/uploads)"),
+			}, "ref", "paths"),
+		},
+		{
+			Name:        "get_html",
+			Description: "Get the outer HTML of a ref, or of the whole document when ref is omitted.",
+			InputSchema: objectSchema(map[string]any{
+				"ref": stringProp("Ref from snapshot"),
+			}),
+		},
+		{
+			Name:        "clear_cookies",
+			Description: "Clear all browser cookies.",
+			InputSchema: objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "fill_form",
+			Description: "Fill several refs in one call. fields: [{ref, value}].",
+			InputSchema: objectSchema(map[string]any{
+				"fields": map[string]any{
+					"type":        "array",
+					"description": "Array of {ref, value}",
+					"items": map[string]any{
+						"type":       "object",
+						"properties": map[string]any{"ref": stringProp("Ref"), "value": stringProp("Value")},
+						"required":   []string{"ref", "value"},
+					},
+				},
+			}, "fields"),
+		},
+		{
+			Name:        "resize",
+			Description: "Resize the page viewport (CSS px). A non-positive width or height clears the override.",
+			InputSchema: objectSchema(map[string]any{
+				"width":  numberProp("Viewport width"),
+				"height": numberProp("Viewport height"),
+			}, "width", "height"),
+		},
+		{
+			Name:        "emulate",
+			Description: "Emulate media/color scheme, user agent, network conditions or geolocation. Only the groups present in the arguments are applied.",
+			InputSchema: objectSchema(map[string]any{
+				"media":         enumProp("CSS media type", "screen", "print"),
+				"color_scheme":  enumProp("prefers-color-scheme", "light", "dark"),
+				"user_agent":    stringProp("User agent override"),
+				"offline":       boolProp("Cut the network entirely"),
+				"latency_ms":    numberProp("Network latency in ms"),
+				"download_kbps": numberProp("Download speed in kilobit/s"),
+				"upload_kbps":   numberProp("Upload speed in kilobit/s"),
+				"latitude":      numberProp("Geolocation latitude"),
+				"longitude":     numberProp("Geolocation longitude"),
+				"accuracy":      numberProp("Geolocation accuracy in meters (default 1)"),
+			}),
+		},
+		{
+			Name:        "close_browser",
+			Description: "Close the browser this server launched. In attach mode only detaches and leaves the browser running.",
+			InputSchema: objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "act",
+			Description: "Perform one action, wait for settle, optionally verify an expectation, capture a snapshot/diff and new console/network errors in one call.",
+			InputSchema: objectSchema(map[string]any{
+				"action": enumProp("Action to perform", "click", "fill", "press", "select"),
+				"ref":    stringProp("Ref from snapshot"),
+				"value":  stringProp("Text to fill, key to press, or option to select"),
+				"expect": map[string]any{
+					"type":        "object",
+					"description": "Expectation to poll after the action",
+					"properties": map[string]any{
+						"selector": stringProp("CSS selector that must match"),
+						"text":     stringProp("Substring that must appear in body innerText"),
+						"count":    numberProp("Exact selector count"),
+						"value":    stringProp("Expected value of ref"),
+					},
+				},
+				"timeout_ms": numberProp("Timeout for action/expect in ms (default 5000)"),
+				"snapshot":   boolProp("Capture a fresh snapshot after the action (default true)"),
+				"max_chars":  numberProp("Truncate the returned snapshot to this many runes"),
+			}, "action"),
+		},
+		{
+			Name:        "profile_create",
+			Description: "Create or update a profile identity file (<dir>/kite-profile.json).",
+			InputSchema: objectSchema(map[string]any{
+				"dir":             stringProp("Profile directory"),
+				"timezone":        stringProp("IANA timezone, e.g. America/New_York"),
+				"locale":          stringProp("Browser locale, e.g. en-US"),
+				"accept_language": stringProp("Accept-Language header"),
+				"proxy":           stringProp("Proxy URL"),
+				"user_agent":      stringProp("User-Agent string"),
+			}, "dir"),
+		},
+		{
+			Name:        "profile_show",
+			Description: "Read and return the profile identity JSON for a directory.",
+			InputSchema: objectSchema(map[string]any{
+				"dir": stringProp("Profile directory"),
+			}, "dir"),
+		},
+		{
+			Name:        "profile_export",
+			Description: "Export a profile identity as JSON, optionally to a file in the output directory.",
+			InputSchema: objectSchema(map[string]any{
+				"dir": stringProp("Profile directory"),
+				"out": stringProp("Optional output path (relative to the output directory)"),
+			}, "dir"),
+		},
+		{
+			Name:        "profile_list",
+			Description: "List profile identities found one directory level below root.",
+			InputSchema: objectSchema(map[string]any{
+				"root": stringProp("Parent directory containing profile directories"),
+			}, "root"),
+		},
+	}
+	annotateTools(defs)
+	return defs
+}
+
+// ToolDefs returns a copy of all MCP tool definitions with titles and
+// annotations.
+func ToolDefs() []Tool {
+	defs := toolDefs()
+	out := make([]Tool, len(defs))
+	copy(out, defs)
+	return out
+}
+
+func objectSchema(props map[string]any, required ...string) map[string]any {
+	s := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		s["required"] = required
+	}
+	return s
+}
+
+func stringProp(desc string) map[string]any {
+	return map[string]any{"type": "string", "description": desc}
+}
+
+func numberProp(desc string) map[string]any {
+	return map[string]any{"type": "number", "description": desc}
+}
+
+func boolProp(desc string) map[string]any {
+	return map[string]any{"type": "boolean", "description": desc}
+}
+
+func arrayProp(desc string) map[string]any {
+	return map[string]any{"type": "array", "description": desc, "items": map[string]any{"type": "object"}}
+}
+
+func stringsArrayProp(desc string) map[string]any {
+	return map[string]any{"type": "array", "description": desc, "items": map[string]any{"type": "string"}}
+}
+
+func enumProp(desc string, values ...string) map[string]any {
+	return map[string]any{"type": "string", "description": desc, "enum": values}
+}
+
+func modifierArrayProp(desc string) map[string]any {
+	return map[string]any{
+		"type":        "array",
+		"description": desc,
+		"items":       map[string]any{"type": "string", "enum": []string{"Alt", "Control", "Meta", "Shift"}},
+	}
+}

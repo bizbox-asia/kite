@@ -1,0 +1,112 @@
+package kite
+
+import (
+	"context"
+	"encoding/base64"
+)
+
+// ScreenshotOptions controls CaptureScreenshot.
+type ScreenshotOptions struct {
+	// FullPage captures the whole scrollable page instead of the viewport.
+	FullPage bool
+	// Ref captures only that element (from the latest snapshot).
+	Ref string
+	// Format is "png" (default), "jpeg" or "webp".
+	Format string
+	// Quality (0-100) applies to jpeg/webp only.
+	Quality int
+}
+
+// Screenshot captures the viewport (or the whole page) as PNG bytes.
+func (p *Page) Screenshot(ctx context.Context, fullPage bool) ([]byte, error) {
+	return p.CaptureScreenshot(ctx, ScreenshotOptions{FullPage: fullPage})
+}
+
+// CaptureScreenshot captures the page with options. Full-page and element
+// captures use a page-coordinate clip, so they are not limited to the viewport.
+func (p *Page) CaptureScreenshot(ctx context.Context, opts ScreenshotOptions) ([]byte, error) {
+	format := opts.Format
+	if format == "" {
+		format = "png"
+	}
+	params := map[string]any{"format": format, "fromSurface": true}
+	if opts.Quality > 0 && format != "png" {
+		params["quality"] = opts.Quality
+	}
+	switch {
+	case opts.Ref != "":
+		box, err := p.elementBox(ctx, opts.Ref)
+		if err != nil {
+			return nil, err
+		}
+		params["clip"] = map[string]any{"x": box.X, "y": box.Y, "width": box.W, "height": box.H, "scale": 1}
+		params["captureBeyondViewport"] = true
+	case opts.FullPage:
+		var metrics struct {
+			CSSContentSize struct {
+				Width  float64 `json:"width"`
+				Height float64 `json:"height"`
+			} `json:"cssContentSize"`
+		}
+		if err := p.b.conn.Call(ctx, p.SessionID, "Page.getLayoutMetrics", nil, &metrics); err != nil {
+			return nil, err
+		}
+		params["clip"] = map[string]any{
+			"x": 0, "y": 0,
+			"width":  metrics.CSSContentSize.Width,
+			"height": metrics.CSSContentSize.Height,
+			"scale":  1,
+		}
+		params["captureBeyondViewport"] = true
+	}
+	var res struct {
+		Data string `json:"data"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Page.captureScreenshot", params, &res); err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(res.Data)
+}
+
+type elementBox struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
+// elementBox resolves ref's box in main-frame page coordinates. Elements
+// inside iframes report coordinates relative to the frame, so only use them
+// for top-level elements.
+func (p *Page) elementBox(ctx context.Context, ref string) (elementBox, error) {
+	v, err := p.Eval(ctx, `ref => {
+		const el = window.__kite_refs && window.__kite_refs[ref];
+		if (!el) return null;
+		el.scrollIntoView({ block: 'center', inline: 'center' });
+		const r = el.getBoundingClientRect();
+		if (r.width === 0 && r.height === 0) return null;
+		return { x: r.left + window.scrollX, y: r.top + window.scrollY, w: r.width, h: r.height };
+	}`, ref)
+	if err != nil {
+		return elementBox{}, err
+	}
+	var box *elementBox
+	if err := v.Unmarshal(&box); err != nil {
+		return elementBox{}, err
+	}
+	if box == nil {
+		return elementBox{}, ErrUnknownRef
+	}
+	return *box, nil
+}
+
+// PDF prints the page to PDF bytes.
+func (p *Page) PDF(ctx context.Context) ([]byte, error) {
+	var res struct {
+		Data string `json:"data"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Page.printToPDF", map[string]any{"printBackground": true}, &res); err != nil {
+		return nil, err
+	}
+	return base64.StdEncoding.DecodeString(res.Data)
+}

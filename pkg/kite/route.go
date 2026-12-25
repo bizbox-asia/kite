@@ -1,0 +1,330 @@
+package kite
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+// RouteResponse is a mocked response returned for matching requests.
+type RouteResponse struct {
+	Status      int
+	Body        string
+	ContentType string
+	// Headers are extra response headers for fulfilled responses.
+	Headers map[string]string
+	// Action is "fulfill" (default), "abort" (fail the request) or
+	// "continue" (let it reach the network).
+	Action string
+	// DelayMs delays the action without blocking other requests.
+	DelayMs int
+}
+
+// RouteInfo describes one registered route.
+type RouteInfo struct {
+	Pattern     string `json:"pattern"`
+	Action      string `json:"action,omitempty"`
+	Status      int    `json:"status,omitempty"`
+	ContentType string `json:"contentType,omitempty"`
+	DelayMs     int    `json:"delayMs,omitempty"`
+	BodyLen     int    `json:"bodyLen,omitempty"`
+}
+
+type routeRule struct {
+	pattern string
+	re      *regexp.Regexp
+	resp    RouteResponse
+}
+
+// patternToRegexp turns a glob (* = any run of characters) into a regexp.
+func patternToRegexp(pattern string) (*regexp.Regexp, error) {
+	var b strings.Builder
+	b.WriteString("^")
+	parts := strings.Split(pattern, "*")
+	for i, part := range parts {
+		if i > 0 {
+			b.WriteString(".*")
+		}
+		b.WriteString(regexp.QuoteMeta(part))
+	}
+	b.WriteString("$")
+	return regexp.Compile(b.String())
+}
+
+// Route mocks requests whose URL matches pattern (glob). Matching requests
+// are answered with resp instead of being sent to the network.
+func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse) error {
+	switch resp.Action {
+	case "", "fulfill", "abort", "continue":
+	default:
+		return fmt.Errorf("route: unknown action %q", resp.Action)
+	}
+	re, err := patternToRegexp(pattern)
+	if err != nil {
+		return err
+	}
+	b.routeMu.Lock()
+	replaced := false
+	for i := range b.routes {
+		if b.routes[i].pattern == pattern {
+			b.routes[i] = routeRule{pattern: pattern, re: re, resp: resp}
+			replaced = true
+			break
+		}
+	}
+	if !replaced {
+		b.routes = append(b.routes, routeRule{pattern: pattern, re: re, resp: resp})
+	}
+	snap := make([]routeRule, len(b.routes))
+	copy(snap, b.routes)
+	b.routesSnap.Store(&snap)
+	enable := !b.fetchEnabled
+	b.fetchEnabled = true
+	b.routeMu.Unlock()
+
+	if !enable {
+		return nil
+	}
+	var firstErr error
+	for _, session := range b.pageSessions() {
+		if err := b.conn.Call(ctx, session, "Fetch.enable", fetchEnableParams(), nil); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+func fetchEnableParams() map[string]any {
+	return map[string]any{"patterns": []map[string]any{{"urlPattern": "*"}}}
+}
+
+// pageSessions returns the CDP session id of every attached page.
+func (b *Browser) pageSessions() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]string, 0, len(b.pages))
+	for _, p := range b.pages {
+		out = append(out, p.SessionID)
+	}
+	return out
+}
+
+// enableFetchForPage turns on request interception for a page when routes
+// are active. Fetch must be enabled per page session, not on the browser
+// session.
+func (b *Browser) enableFetchForPage(ctx context.Context, session string) error {
+	b.routeMu.RLock()
+	enabled := b.fetchEnabled
+	b.routeMu.RUnlock()
+	if !enabled {
+		return nil
+	}
+	return b.conn.Call(ctx, session, "Fetch.enable", fetchEnableParams(), nil)
+}
+
+// Unroute removes one mocked pattern. Passing "" removes all routes.
+func (b *Browser) Unroute(ctx context.Context, pattern string) error {
+	b.routeMu.Lock()
+	if pattern == "" {
+		b.routes = nil
+	} else {
+		kept := b.routes[:0]
+		for _, r := range b.routes {
+			if r.pattern != pattern {
+				kept = append(kept, r)
+			}
+		}
+		b.routes = kept
+	}
+	disable := len(b.routes) == 0 && b.fetchEnabled
+	if disable {
+		b.fetchEnabled = false
+	}
+	if len(b.routes) == 0 {
+		b.routesSnap.Store(nil)
+	} else {
+		snap := make([]routeRule, len(b.routes))
+		copy(snap, b.routes)
+		b.routesSnap.Store(&snap)
+	}
+	b.routeMu.Unlock()
+
+	if disable {
+		for _, session := range b.pageSessions() {
+			_ = b.conn.Call(ctx, session, "Fetch.disable", nil, nil)
+		}
+	}
+	return nil
+}
+
+// UnrouteAll removes every mocked route.
+func (b *Browser) UnrouteAll(ctx context.Context) error {
+	return b.Unroute(ctx, "")
+}
+
+// matchGlob matches pattern (where '*' matches any run of bytes) against s
+// with zero allocations.
+func matchGlob(pattern, s string) bool {
+	if pattern == "*" {
+		return true
+	}
+	// Fast paths for the common cases without multiple wildcards.
+	first := strings.IndexByte(pattern, '*')
+	if first < 0 {
+		return s == pattern
+	}
+	last := strings.LastIndexByte(pattern, '*')
+	if first == last {
+		prefix := pattern[:first]
+		suffix := pattern[first+1:]
+		return len(s) >= len(prefix)+len(suffix) &&
+			strings.HasPrefix(s, prefix) &&
+			strings.HasSuffix(s, suffix)
+	}
+	if first == 0 && last == len(pattern)-1 {
+		mid := pattern[1:last]
+		if strings.IndexByte(mid, '*') < 0 {
+			return strings.Contains(s, mid)
+		}
+	}
+
+	// General two-pointer wildcard matcher (O(N+M) average, 0 allocs).
+	pi, si := 0, 0
+	starIdx := -1
+	matchIdx := 0
+	for si < len(s) {
+		if pi < len(pattern) && pattern[pi] == s[si] {
+			pi++
+			si++
+		} else if pi < len(pattern) && pattern[pi] == '*' {
+			starIdx = pi
+			matchIdx = si
+			pi++
+		} else if starIdx != -1 {
+			pi = starIdx + 1
+			matchIdx++
+			si = matchIdx
+		} else {
+			return false
+		}
+	}
+	for pi < len(pattern) && pattern[pi] == '*' {
+		pi++
+	}
+	return pi == len(pattern)
+}
+
+func (b *Browser) matchRoute(url string) (RouteResponse, bool) {
+	if snap := b.routesSnap.Load(); snap != nil {
+		routes := *snap
+		for i := range routes {
+			r := &routes[i]
+			if matchGlob(r.pattern, url) {
+				return r.resp, true
+			}
+		}
+		return RouteResponse{}, false
+	}
+	b.routeMu.RLock()
+	for i := range b.routes {
+		r := &b.routes[i]
+		if matchGlob(r.pattern, url) {
+			resp := r.resp
+			b.routeMu.RUnlock()
+			return resp, true
+		}
+	}
+	b.routeMu.RUnlock()
+	return RouteResponse{}, false
+}
+
+// RouteList returns the registered routes in match order.
+func (b *Browser) RouteList() []RouteInfo {
+	b.routeMu.RLock()
+	defer b.routeMu.RUnlock()
+	out := make([]RouteInfo, 0, len(b.routes))
+	for _, r := range b.routes {
+		out = append(out, RouteInfo{
+			Pattern:     r.pattern,
+			Action:      r.resp.Action,
+			Status:      r.resp.Status,
+			ContentType: r.resp.ContentType,
+			DelayMs:     r.resp.DelayMs,
+			BodyLen:     len(r.resp.Body),
+		})
+	}
+	return out
+}
+
+func (b *Browser) handleRequestPaused(sessionID string, raw json.RawMessage) {
+	var e struct {
+		RequestID string `json:"requestId"`
+		Request   struct {
+			URL string `json:"url"`
+		} `json:"request"`
+	}
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return
+	}
+	resp, ok := b.matchRoute(e.Request.URL)
+	if !ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = b.conn.Call(ctx, sessionID, "Fetch.continueRequest", map[string]any{"requestId": e.RequestID}, nil)
+		cancel()
+		return
+	}
+	b.applyRoute(sessionID, e.RequestID, resp)
+}
+
+// applyRoute runs the route action, honouring DelayMs off the event loop.
+func (b *Browser) applyRoute(sessionID, requestID string, resp RouteResponse) {
+	if resp.DelayMs <= 0 {
+		b.applyRouteNow(sessionID, requestID, resp)
+		return
+	}
+	go func() {
+		select {
+		case <-time.After(time.Duration(resp.DelayMs) * time.Millisecond):
+		case <-b.stopEvents:
+			return
+		}
+		b.applyRouteNow(sessionID, requestID, resp)
+	}()
+}
+
+func (b *Browser) applyRouteNow(sessionID, requestID string, resp RouteResponse) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	switch resp.Action {
+	case "abort":
+		_ = b.conn.Call(ctx, sessionID, "Fetch.failRequest", map[string]any{
+			"requestId":   requestID,
+			"errorReason": "Aborted",
+		}, nil)
+		return
+	case "continue":
+		_ = b.conn.Call(ctx, sessionID, "Fetch.continueRequest", map[string]any{"requestId": requestID}, nil)
+		return
+	}
+	code := resp.Status
+	if code == 0 {
+		code = 200
+	}
+	headers := []map[string]string{}
+	if resp.ContentType != "" {
+		headers = append(headers, map[string]string{"name": "Content-Type", "value": resp.ContentType})
+	}
+	for k, v := range resp.Headers {
+		headers = append(headers, map[string]string{"name": k, "value": v})
+	}
+	_ = b.conn.Call(ctx, sessionID, "Fetch.fulfillRequest", map[string]any{
+		"requestId":       requestID,
+		"responseCode":    code,
+		"responseHeaders": headers,
+		"body":            base64.StdEncoding.EncodeToString([]byte(resp.Body)),
+	}, nil)
+}

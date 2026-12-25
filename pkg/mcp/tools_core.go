@@ -1,0 +1,276 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/bizbox-asia/kite/pkg/kite"
+)
+
+func toolText(text string) ToolResult {
+	return ToolResult{Content: []Content{{Type: "text", Text: text}}}
+}
+
+func toolError(err error) ToolResult {
+	return ToolResult{Content: []Content{{Type: "text", Text: err.Error()}}, IsError: true}
+}
+
+func (s *Server) callTool(ctx context.Context, name string, args map[string]any) (ToolResult, *rpcError) {
+	switch name {
+	case "navigate":
+		url, err := argString(args, "url")
+		if err != nil {
+			return toolError(err), nil
+		}
+		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
+			return toolError(fmt.Errorf("invalid URL %q: only http and https are supported", url)), nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), nil
+		}
+		if err := p.Navigate(ctx, url); err != nil {
+			return toolError(err), nil
+		}
+		return toolText("Navigated to " + url), nil
+
+	case "snapshot":
+		maxInline := 64 * 1024
+		if raw, ok := args["max_inline"]; ok && raw != nil {
+			mc, isNum := numberArg(args, "max_inline")
+			if !isNum {
+				return toolError(fmt.Errorf("max_inline must be a number between 1024 and 4194304")), nil
+			}
+			if mc < 1024 || mc > 4194304 {
+				return toolError(fmt.Errorf("max_inline must be between 1024 and 4194304")), nil
+			}
+			maxInline = int(mc)
+		}
+		var opts kite.SnapshotOptions
+		if mode, _ := args["mode"].(string); mode != "" {
+			opts.Mode = mode
+		}
+		if depth, ok := numberArg(args, "depth"); ok {
+			opts.Depth = int(depth)
+		}
+		if ref, _ := args["ref"].(string); ref != "" {
+			opts.Ref = ref
+		}
+		if sel, _ := args["selector"].(string); sel != "" {
+			opts.Selector = sel
+		}
+		if frame, _ := args["frame"].(string); frame != "" {
+			opts.Frame = frame
+		}
+		if raw, ok := args["closed_details"]; ok && raw != nil {
+			mode, isString := raw.(string)
+			if !isString {
+				return toolError(fmt.Errorf("closed_details must be a string")), nil
+			}
+			opts.ClosedDetails = mode
+		}
+		if raw, ok := args["include_hidden"]; ok && raw != nil {
+			v, isBool := raw.(bool)
+			if !isBool {
+				return toolError(fmt.Errorf("include_hidden must be a boolean")), nil
+			}
+			opts.IncludeHidden = v
+		}
+		opts.IncludeSensitiveValues = s.opts.IncludeSecrets
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), nil
+		}
+		snap, err := p.Snapshot(ctx, opts)
+		if err != nil {
+			return toolError(err), nil
+		}
+		rendered := snap.String()
+		saveTo, _ := args["save_to"].(string)
+		if saveTo == "" && len(rendered) > maxInline {
+			saveTo = fmt.Sprintf("snapshots/snap-%d.txt", time.Now().UnixNano())
+		}
+		if saveTo != "" {
+			path, err := s.pathPolicy().WriteFile(saveTo, []byte(rendered))
+			if err != nil {
+				return toolError(err), nil
+			}
+			return toolText(fmt.Sprintf("- Page URL: %s\n- Page Title: %s\n- Refs: %d\n- Snapshot saved to %s (%d bytes)",
+				snap.URL, snap.Title, snap.RefCount, path, len(rendered))), nil
+		}
+		return toolText(rendered), nil
+
+	case "evaluate":
+		script, err := argString(args, "script")
+		if err != nil {
+			return toolError(err), nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), nil
+		}
+		v, err := p.Eval(ctx, script)
+		if err != nil {
+			return toolError(err), nil
+		}
+		out := v.String()
+		if out == "" {
+			// Keep the exact shape: "" for an empty string, null for null,
+			// undefined when the expression produced no value. An empty text
+			// block is rejected as an invalid MCP tool result by clients.
+			if raw := v.Raw(); len(raw) > 0 {
+				out = string(raw)
+			} else {
+				out = "undefined"
+			}
+		}
+		return toolText(out), nil
+
+	case "click":
+		ref, err := argString(args, "ref")
+		if err != nil {
+			return toolError(err), nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), nil
+		}
+		var timeout []time.Duration
+		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
+			timeout = append(timeout, time.Duration(ms)*time.Millisecond)
+		}
+		opts := kite.ClickOptions{}
+		if btn, _ := args["button"].(string); btn != "" {
+			opts.Button = btn
+		}
+		if c, ok := numberArg(args, "click_count"); ok {
+			opts.ClickCount = int(c)
+		}
+		if raw, ok := args["modifiers"]; ok && raw != nil {
+			opts.Modifiers, err = decodeArg[[]string](args, "modifiers")
+			if err != nil {
+				return toolError(err), nil
+			}
+		}
+		if raw, ok := args["force"]; ok && raw != nil {
+			force, isBool := raw.(bool)
+			if !isBool {
+				return toolError(fmt.Errorf("force must be a boolean")), nil
+			}
+			opts.Force = force
+		}
+		if err := p.ClickWith(ctx, ref, opts, timeout...); err != nil {
+			return toolError(err), nil
+		}
+		return toolText("Clicked " + ref), nil
+
+	case "fill":
+		ref, err := argString(args, "ref")
+		if err != nil {
+			return toolError(err), nil
+		}
+		raw, ok := args["value"]
+		value, isString := raw.(string)
+		if !ok || !isString {
+			return toolError(fmt.Errorf("missing value")), nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), nil
+		}
+		var timeout []time.Duration
+		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
+			timeout = append(timeout, time.Duration(ms)*time.Millisecond)
+		}
+		if err := p.Fill(ctx, ref, value, timeout...); err != nil {
+			return toolError(err), nil
+		}
+		return toolText("Filled " + ref), nil
+
+	case "get_attribute":
+		ref, err := argString(args, "ref")
+		if err != nil {
+			return toolError(err), nil
+		}
+		attr, err := argString(args, "name")
+		if err != nil {
+			return toolError(err), nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), nil
+		}
+		p.SetIncludeSensitiveValues(s.opts.IncludeSecrets)
+		v, err := p.GetAttribute(ctx, ref, attr)
+		if err != nil {
+			return toolError(err), nil
+		}
+		return toolText(v), nil
+
+	case "get_css_styles":
+		ref, err := argString(args, "ref")
+		if err != nil {
+			return toolError(err), nil
+		}
+		var props []string
+		if raw, ok := args["properties"]; ok && raw != nil {
+			props, err = decodeArg[[]string](args, "properties")
+			if err != nil {
+				return toolError(err), nil
+			}
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), nil
+		}
+		styles, err := p.ComputedStyle(ctx, ref, props...)
+		if err != nil {
+			return toolError(err), nil
+		}
+		return jsonText(styles), nil
+
+	case "find":
+		pattern, err := argString(args, "pattern")
+		if err != nil {
+			return toolError(err), nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), nil
+		}
+		nodes, err := p.Find(pattern)
+		if err != nil {
+			return toolError(err), nil
+		}
+		b, err := json.Marshal(nodes)
+		if err != nil {
+			return toolError(err), nil
+		}
+		return toolText(string(b)), nil
+
+	case "expect":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), nil
+		}
+		opts := kite.ExpectOptions{}
+		opts.Selector, _ = args["selector"].(string)
+		opts.Text, _ = args["text"].(string)
+		opts.Ref, _ = args["ref"].(string)
+		opts.Value, _ = args["value"].(string)
+		if c, ok := numberArg(args, "count"); ok {
+			opts.Count = int(c)
+		}
+		if err := p.Expect(ctx, opts); err != nil {
+			return toolError(err), nil
+		}
+		return toolText("Expectation satisfied"), nil
+	}
+	if res, handled, rpcErr := s.callExtraTool(ctx, name, args); handled {
+		return res, rpcErr
+	}
+	return ToolResult{}, &rpcError{Code: codeInvalidParams, Message: "unknown tool: " + name}
+}

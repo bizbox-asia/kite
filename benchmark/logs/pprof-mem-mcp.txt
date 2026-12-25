@@ -1,0 +1,20 @@
+File: mcp.test.exe
+Build ID: <temp>\go-build1737797122\b001\mcp.test.exe2026-12-25 00:33:42.2060924 +0700 +07
+Type: alloc_space
+Time: 2026-12-25 00:34:02 +07
+Showing nodes accounting for 670.75MB, 91.54% of 732.74MB total
+Dropped 152 nodes (cum <= 3.66MB)
+Showing top 12 nodes out of 71
+      flat  flat%   sum%        cum   cum%
+  251.21MB 34.28% 34.28%   253.21MB 34.56%  github.com/bizbox/kite.(*Page).Find
+  129.54MB 17.68% 51.96%   129.54MB 17.68%  reflect.mapassign_faststr0
+   93.50MB 12.76% 64.72%    93.50MB 12.76%  reflect.unsafe_New
+   38.50MB  5.25% 69.98%    38.50MB  5.25%  bytes.Clone (inline)
+      38MB  5.19% 75.16%   359.75MB 49.10%  github.com/bizbox/kite/mcp.(*Server).callTool
+   35.51MB  4.85% 80.01%   267.58MB 36.52%  github.com/bizbox/kite/mcp.(*mcpBench).request
+      26MB  3.55% 83.56%       26MB  3.55%  reflect.makemap
+   24.44MB  3.34% 86.89%    24.44MB  3.34%  slices.Grow[go.shape.[]uint8,go.shape.uint8] (inline)
+      10MB  1.37% 88.26%    68.02MB  9.28%  github.com/bizbox/kite/mcp.(*mcpBench).call
+    8.50MB  1.16% 89.42%    57.53MB  7.85%  github.com/bizbox/kite/mcp.(*Server).handle
+       8MB  1.09% 90.51%    76.53MB 10.44%  github.com/bizbox/kite/mcp.BenchmarkMCPFindCached
+    7.53MB  1.03% 91.54%   110.16MB 15.03%  github.com/bizbox/kite/mcp.(*Server).Serve

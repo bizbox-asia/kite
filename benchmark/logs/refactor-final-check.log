@@ -1,0 +1,24 @@
+GOFMT:
+clean
+VET:
+VET_EXIT=0
+GENDOCS:
+GENDOCS_EXIT=0
+README_TESTS:
+=== RUN   TestToolDocsUpToDate
+--- PASS: TestToolDocsUpToDate (0.01s)
+=== RUN   TestReadmeClientConfigs
+--- PASS: TestReadmeClientConfigs (0.00s)
+=== RUN   TestReadmeFlagsMatchMain
+--- PASS: TestReadmeFlagsMatchMain (0.00s)
+PASS
+ok  	github.com/bizbox/kite/mcp	1.267s
+README_TESTS_EXIT=0
+COMPILE:
+ok  	github.com/bizbox/kite	1.875s [no tests to run]
+?   	github.com/bizbox/kite/cmd/gendocs	[no test files]
+?   	github.com/bizbox/kite/cmd/kite-mcp	[no test files]
+ok  	github.com/bizbox/kite/internal/cdp	2.243s [no tests to run]
+ok  	github.com/bizbox/kite/internal/launcher	1.652s [no tests to run]
+ok  	github.com/bizbox/kite/mcp	2.144s [no tests to run]
+COMPILE_EXIT=0

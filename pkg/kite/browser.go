@@ -1,0 +1,566 @@
+package kite
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/bizbox-asia/kite/internal/cdp"
+	"github.com/bizbox-asia/kite/internal/launcher"
+)
+
+// Browser owns one DevTools connection and the pages attached to it.
+type Browser struct {
+	conn *cdp.Conn
+	proc *launcher.Browser
+	// managed is true when this process started the browser.
+	managed bool
+
+	mu             sync.Mutex
+	pages          map[string]*Page
+	sessionTargets map[string]string
+	ownedTargets   map[string]bool
+
+	log          *EventLog
+	routes       []routeRule
+	routesSnap   atomic.Pointer[[]routeRule]
+	routeMu      sync.RWMutex
+	fetchEnabled bool
+
+	events     chan cdp.Event
+	stopEvents chan struct{}
+	closeOnce  sync.Once
+	closeErr   error
+
+	userAgent      string
+	viewportW      int
+	viewportH      int
+	runtimeEvents  bool
+	humanInput     bool
+	timezone       string
+	locale         string
+	acceptLanguage string
+	uploadRoots    []string
+	navigateSettle bool
+
+	dialog atomic.Pointer[DialogPolicy]
+
+	traceMu     sync.Mutex
+	traceChunks []json.RawMessage
+	traceDone   chan struct{}
+}
+
+// DialogPolicy controls how JavaScript dialogs are answered.
+type DialogPolicy struct {
+	Accept     bool
+	PromptText string
+}
+
+// Launch starts a browser and connects to it.
+func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
+	cfg := config{navigateSettle: true}
+	for _, o := range opts {
+		o(&cfg)
+	}
+	profile, err := resolveProfileForLaunch(&cfg)
+	if err != nil {
+		return nil, err
+	}
+	proc, err := launcher.Launch(ctx, launcher.Options{
+		BinPath:     cfg.binPath,
+		UserDataDir: cfg.userDataDir,
+		Headless:    cfg.headless,
+		NoSandbox:   cfg.noSandbox,
+		Proxy:       cfg.proxy,
+		ExtraArgs:   cfg.extraArgs,
+		KeepProfile: cfg.keepProfile,
+		Pipe:        cfg.pipe,
+		Locale:      cfg.locale,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var b *Browser
+	if proc.Pipe != nil {
+		b = newBrowser(cdp.NewPipe(proc.Pipe))
+		var version struct {
+			Browser string `json:"browser"`
+		}
+		if err := b.conn.Call(ctx, "", "Browser.getVersion", nil, &version); err != nil {
+			_ = proc.Close()
+			return nil, fmt.Errorf("pipe handshake: %w", err)
+		}
+	} else {
+		b, err = Connect(ctx, proc.WSURL)
+		if err != nil {
+			_ = proc.Close()
+			return nil, err
+		}
+	}
+	b.proc = proc
+	b.managed = true
+	b.userAgent = cfg.userAgent
+	b.viewportW = cfg.viewportW
+	b.viewportH = cfg.viewportH
+	b.runtimeEvents = cfg.runtimeEvents
+	b.humanInput = cfg.humanInput
+	b.timezone = cfg.timezone
+	b.locale = cfg.locale
+	b.acceptLanguage = cfg.acceptLanguage
+	b.uploadRoots = append([]string(nil), cfg.uploadRoots...)
+	b.navigateSettle = cfg.navigateSettle
+	if profile != nil && cfg.userDataDir != "" {
+		updated := *profile
+		updated.LastUsed = time.Now().UTC().Format(time.RFC3339Nano)
+		if err := WriteProfileIdentity(cfg.userDataDir, updated); err != nil {
+			_ = b.Close()
+			return nil, err
+		}
+	}
+	return b, nil
+}
+
+// Connect attaches to an already running browser.
+func Connect(ctx context.Context, wsURL string) (*Browser, error) {
+	conn, err := cdp.Dial(ctx, wsURL)
+	if err != nil {
+		return nil, err
+	}
+	return newBrowser(conn), nil
+}
+
+func newBrowser(conn *cdp.Conn) *Browser {
+	b := &Browser{
+		conn:           conn,
+		pages:          map[string]*Page{},
+		sessionTargets: map[string]string{},
+		ownedTargets:   map[string]bool{},
+		events:         make(chan cdp.Event, 256),
+		stopEvents:     make(chan struct{}),
+		log:            NewEventLog(),
+		navigateSettle: true,
+	}
+	b.dialog.Store(&DialogPolicy{Accept: true})
+	conn.OnEvent(func(e cdp.Event) {
+		switch e.Method {
+		case "Tracing.dataCollected":
+			b.collectTrace(e.Params)
+			return
+		case "Tracing.tracingComplete":
+			b.finishTrace()
+			return
+		case "Page.screencastFrame":
+			b.collectScreencastFrame(e.SessionID, e.Params)
+			return
+		case "HeapProfiler.addHeapSnapshotChunk":
+			b.collectHeapChunk(e.SessionID, e.Params)
+			return
+		case "HeapProfiler.reportHeapSnapshotProgress":
+			b.heapSnapshotProgress(e.SessionID, e.Params)
+			return
+		}
+		if e.Method == "Fetch.requestPaused" {
+			// Never drop a paused request: the browser waits for our answer.
+			select {
+			case b.events <- e:
+			case <-b.stopEvents:
+			}
+			return
+		}
+		select {
+		case b.events <- e:
+		default: // never let event delivery block the protocol reader
+		}
+	})
+	go b.eventLoop()
+	return b
+}
+
+// Page opens a new tab and optionally navigates it.
+func (b *Browser) Page(ctx context.Context, url string) (*Page, error) {
+	return b.NewPage(ctx, url, false)
+}
+
+// NewPage opens a tab, optionally in a new OS window, and optionally
+// navigates it.
+func (b *Browser) NewPage(ctx context.Context, url string, newWindow bool) (*Page, error) {
+	var created struct {
+		TargetID string `json:"targetId"`
+	}
+	params := map[string]any{"url": "about:blank"}
+	if newWindow {
+		params["newWindow"] = true
+	}
+	if err := b.conn.Call(ctx, "", "Target.createTarget", params, &created); err != nil {
+		return nil, err
+	}
+	p, err := b.attach(ctx, created.TargetID)
+	if err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	b.ownedTargets[created.TargetID] = true
+	b.mu.Unlock()
+	if url != "" {
+		if err := p.Navigate(ctx, url); err != nil {
+			return nil, err
+		}
+	}
+	return p, nil
+}
+
+// TargetInfo is metadata about one browser target. Listing targets never
+// attaches to them and never injects scripts.
+type TargetInfo struct {
+	TargetID string `json:"id"`
+	Type     string `json:"type"`
+	Title    string `json:"title,omitempty"`
+	URL      string `json:"url,omitempty"`
+	Owned    bool   `json:"owned"`
+}
+
+// ListTargets returns metadata for every page target of the browser without
+// attaching to any of them. Owned is true only for tabs created by this Kite
+// session (or every target in a browser launched by Kite).
+func (b *Browser) ListTargets(ctx context.Context) ([]TargetInfo, error) {
+	var res struct {
+		TargetInfos []struct {
+			TargetID string `json:"targetId"`
+			Type     string `json:"type"`
+			Title    string `json:"title"`
+			URL      string `json:"url"`
+		} `json:"targetInfos"`
+	}
+	if err := b.conn.Call(ctx, "", "Target.getTargets", nil, &res); err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	owned := make(map[string]bool, len(b.ownedTargets))
+	for id := range b.ownedTargets {
+		owned[id] = true
+	}
+	managed := b.managed
+	b.mu.Unlock()
+	out := make([]TargetInfo, 0, len(res.TargetInfos))
+	for _, t := range res.TargetInfos {
+		if t.Type != "page" {
+			continue
+		}
+		out = append(out, TargetInfo{
+			TargetID: t.TargetID,
+			Type:     t.Type,
+			Title:    t.Title,
+			URL:      t.URL,
+			Owned:    managed || owned[t.TargetID],
+		})
+	}
+	return out, nil
+}
+
+// Pages returns the pages owned by this Kite session. In attach mode it does
+// not adopt tabs that existed before Connect, so it returns an empty slice
+// until a page is created with NewPage/Page.
+func (b *Browser) Pages(ctx context.Context) ([]*Page, error) {
+	if _, err := b.ListTargets(ctx); err != nil {
+		return nil, err
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]*Page, 0, len(b.pages))
+	for id, p := range b.pages {
+		if b.ownedTargets[id] {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// IsOwned reports whether targetID was created by this Kite session.
+func (b *Browser) IsOwned(targetID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.ownedTargets[targetID]
+}
+
+// Managed reports whether this process launched the browser (as opposed to
+// attaching to an existing one).
+func (b *Browser) Managed() bool { return b.managed }
+
+// SetUploadRoots replaces the roots accepted by SetFiles and Drop. Empty
+// restores the default <cwd>/uploads root.
+func (b *Browser) SetUploadRoots(roots ...string) {
+	b.mu.Lock()
+	b.uploadRoots = append([]string(nil), roots...)
+	b.mu.Unlock()
+}
+
+// Close closes the browser (only when this process started it) and the
+// DevTools connection.
+func (b *Browser) Close() error {
+	b.closeOnce.Do(func() {
+		close(b.stopEvents)
+		if b.managed {
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			_ = b.conn.Call(ctx, "", "Browser.close", nil, nil)
+			cancel()
+		}
+		_ = b.conn.Close()
+		if b.proc != nil {
+			b.closeErr = b.proc.Close()
+		}
+	})
+	return b.closeErr
+}
+
+func (b *Browser) attach(ctx context.Context, targetID string) (*Page, error) {
+	b.mu.Lock()
+	if p, ok := b.pages[targetID]; ok {
+		b.mu.Unlock()
+		return p, nil
+	}
+	b.mu.Unlock()
+
+	var attached struct {
+		SessionID string `json:"sessionId"`
+	}
+	params := map[string]any{"targetId": targetID, "flatten": true}
+	if err := b.conn.Call(ctx, "", "Target.attachToTarget", params, &attached); err != nil {
+		return nil, err
+	}
+	p := &Page{b: b, TargetID: targetID, SessionID: attached.SessionID}
+
+	type attachCmd struct {
+		method string
+		params any
+	}
+	cmds := []attachCmd{
+		{method: "Page.enable"},
+		{method: "Network.enable"},
+		{method: "Accessibility.enable"},
+		{method: "Emulation.setFocusEmulationEnabled", params: struct {
+			Enabled bool `json:"enabled"`
+		}{Enabled: true}},
+		{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
+			Source string `json:"source"`
+		}{Source: mutationScript}},
+	}
+	if b.runtimeEvents {
+		cmds = append(cmds,
+			attachCmd{method: "Runtime.enable"},
+			attachCmd{method: "Log.enable"},
+		)
+	}
+	if b.timezone != "" {
+		cmds = append(cmds, attachCmd{method: "Emulation.setTimezoneOverride", params: struct {
+			TimezoneID string `json:"timezoneId"`
+		}{TimezoneID: b.timezone}})
+	}
+	if b.locale != "" {
+		cmds = append(cmds, attachCmd{method: "Emulation.setLocaleOverride", params: struct {
+			Locale string `json:"locale"`
+		}{Locale: b.locale}})
+	}
+	if b.viewportW > 0 && b.viewportH > 0 {
+		cmds = append(cmds, attachCmd{method: "Emulation.setDeviceMetricsOverride", params: struct {
+			Width             int  `json:"width"`
+			Height            int  `json:"height"`
+			DeviceScaleFactor int  `json:"deviceScaleFactor"`
+			Mobile            bool `json:"mobile"`
+		}{Width: b.viewportW, Height: b.viewportH, DeviceScaleFactor: 1, Mobile: false}})
+	}
+
+	var (
+		wg       sync.WaitGroup
+		errMu    sync.Mutex
+		firstErr error
+	)
+	for _, c := range cmds {
+		wg.Add(1)
+		go func(c attachCmd) {
+			defer wg.Done()
+			if err := b.conn.Call(ctx, p.SessionID, c.method, c.params, nil); err != nil {
+				errMu.Lock()
+				if firstErr == nil {
+					firstErr = fmt.Errorf("%s: %w", c.method, err)
+				}
+				errMu.Unlock()
+			}
+		}(c)
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	if _, err := p.Eval(ctx, mutationScript); err != nil {
+		return nil, err
+	}
+	if b.userAgent != "" || b.acceptLanguage != "" {
+		if err := p.setUserAgentOverride(ctx, b.userAgent, b.acceptLanguage); err != nil {
+			return nil, err
+		}
+	}
+
+	b.mu.Lock()
+	b.pages[targetID] = p
+	b.sessionTargets[attached.SessionID] = targetID
+	b.mu.Unlock()
+	if err := b.enableFetchForPage(ctx, p.SessionID); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// targetForSession resolves the page target id for a CDP session.
+func (b *Browser) targetForSession(sessionID string) string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.sessionTargets[sessionID]
+}
+
+// pageForSession resolves the attached page for a CDP session.
+func (b *Browser) pageForSession(sessionID string) *Page {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.pages[b.sessionTargets[sessionID]]
+}
+
+func (b *Browser) eventLoop() {
+	for {
+		select {
+		case <-b.stopEvents:
+			return
+		case e := <-b.events:
+			switch e.Method {
+			case "Page.javascriptDialogOpening":
+				pol := DialogPolicy{Accept: true}
+				if stored := b.dialog.Load(); stored != nil {
+					pol = *stored
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				params := map[string]any{"accept": pol.Accept}
+				if pol.PromptText != "" {
+					params["promptText"] = pol.PromptText
+				}
+				_ = b.conn.Call(ctx, e.SessionID, "Page.handleJavaScriptDialog", params, nil)
+				cancel()
+			case "Runtime.consoleAPICalled":
+				entry := parseConsole(e.Params)
+				entry.SessionID = e.SessionID
+				entry.TargetID = b.targetForSession(e.SessionID)
+				b.log.AddConsole(entry)
+			case "Runtime.exceptionThrown":
+				pe := parseExceptionThrown(e.Params)
+				pe.SessionID = e.SessionID
+				pe.TargetID = b.targetForSession(e.SessionID)
+				b.log.AddError(pe)
+			case "Log.entryAdded":
+				pe := parseLogEntryAdded(e.Params)
+				pe.SessionID = e.SessionID
+				pe.TargetID = b.targetForSession(e.SessionID)
+				b.log.AddError(pe)
+			case "Network.requestWillBeSent":
+				req := parseRequestWillBeSent(e.Params)
+				req.SessionID = e.SessionID
+				req.TargetID = b.targetForSession(e.SessionID)
+				b.log.UpsertRequest(req)
+				b.log.TrackRequest(req.ID)
+			case "Network.responseReceived":
+				resp := parseResponseReceived(e.Params)
+				resp.SessionID = e.SessionID
+				resp.TargetID = b.targetForSession(e.SessionID)
+				b.log.UpsertRequest(resp)
+			case "Network.loadingFailed":
+				failed := parseLoadingFailed(e.Params)
+				failed.SessionID = e.SessionID
+				failed.TargetID = b.targetForSession(e.SessionID)
+				b.log.UpsertRequest(failed)
+				b.log.FinishRequest(failed.ID)
+			case "Network.loadingFinished":
+				var done struct {
+					RequestID         string  `json:"requestId"`
+					Timestamp         float64 `json:"timestamp"`
+					EncodedDataLength float64 `json:"encodedDataLength"`
+				}
+				if err := json.Unmarshal(e.Params, &done); err == nil {
+					b.log.UpsertRequest(NetworkEntry{
+						ID:                done.RequestID,
+						FinishedAt:        done.Timestamp,
+						EncodedDataLength: done.EncodedDataLength,
+					})
+					b.log.FinishRequest(done.RequestID)
+				}
+			case "Fetch.requestPaused":
+				b.handleRequestPaused(e.SessionID, e.Params)
+			}
+		}
+	}
+}
+
+// Console returns the captured console entries.
+func (b *Browser) Console() []ConsoleEntry { return b.log.Console() }
+
+// Errors returns the captured uncaught exceptions and browser log entries.
+func (b *Browser) Errors() []PageError { return b.log.Errors() }
+
+// PageErrors is an alias for Errors.
+func (b *Browser) PageErrors() []PageError { return b.log.Errors() }
+
+// RuntimeEventsEnabled reports whether Runtime and Log domains were enabled.
+func (b *Browser) RuntimeEventsEnabled() bool { return b.runtimeEvents }
+
+// Network returns the captured network requests in chronological order.
+func (b *Browser) Network() []NetworkEntry { return b.log.Network() }
+
+// NetworkRequest returns one captured request by id.
+func (b *Browser) NetworkRequest(id string) (NetworkEntry, bool) { return b.log.NetworkByID(id) }
+
+// NetworkRequestBody fetches the response body of a captured request on
+// demand. base64Encoded reports whether the body is binary and base64-encoded.
+func (b *Browser) NetworkRequestBody(ctx context.Context, id string) (body string, base64Encoded bool, err error) {
+	e, ok := b.log.NetworkByID(id)
+	if !ok {
+		return "", false, fmt.Errorf("unknown request id %s", id)
+	}
+	var res struct {
+		Body          string `json:"body"`
+		Base64Encoded bool   `json:"base64Encoded"`
+	}
+	if err := b.conn.Call(ctx, e.SessionID, "Network.getResponseBody", map[string]any{"requestId": id}, &res); err != nil {
+		return "", false, err
+	}
+	return res.Body, res.Base64Encoded, nil
+}
+
+// Inflight returns the number of network requests currently in flight.
+func (b *Browser) Inflight() int { return b.log.Inflight() }
+
+// SetDialogPolicy controls how the next JavaScript dialogs are answered. The
+// default is accept.
+func (b *Browser) SetDialogPolicy(p DialogPolicy) { b.dialog.Store(&p) }
+
+// DialogPolicy returns the current dialog policy.
+func (b *Browser) DialogPolicy() DialogPolicy {
+	if p := b.dialog.Load(); p != nil {
+		return *p
+	}
+	return DialogPolicy{Accept: true}
+}
+
+// NavigateSettle reports whether navigations wait for adaptive DOM settle.
+func (b *Browser) NavigateSettle() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.navigateSettle
+}
+
+// SetNavigateSettle changes whether navigations wait for adaptive DOM settle.
+// It is useful for callers that attach with Connect or want to tune behavior
+// per browser instance.
+func (b *Browser) SetNavigateSettle(v bool) {
+	b.mu.Lock()
+	b.navigateSettle = v
+	b.mu.Unlock()
+}

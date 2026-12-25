@@ -1,0 +1,21 @@
+File: mcp.test.exe
+Build ID: <temp>\go-build1737797122\b001\mcp.test.exe2026-12-25 00:33:42.2060924 +0700 +07
+Type: cpu
+Time: 2026-12-25 00:33:42 +07
+Duration: 20.11s, Total samples = 40.11s (199.43%)
+Showing nodes accounting for 34.25s, 85.39% of 40.11s total
+Dropped 553 nodes (cum <= 0.20s)
+Showing top 12 nodes out of 122
+      flat  flat%   sum%        cum   cum%
+    32.41s 80.80% 80.80%     32.44s 80.88%  runtime.cgocall
+     0.57s  1.42% 82.22%      0.58s  1.45%  runtime.semawakeup
+     0.25s  0.62% 82.85%      0.25s  0.62%  runtime.semasleep
+     0.17s  0.42% 83.27%      0.45s  1.12%  runtime.lock2
+     0.17s  0.42% 83.69%      0.24s   0.6%  runtime.unlock2
+     0.16s   0.4% 84.09%      1.23s  3.07%  encoding/json/v2.makeStructArshaler.func2
+     0.13s  0.32% 84.42%      0.24s   0.6%  runtime.stealWork
+     0.09s  0.22% 84.64%      0.33s  0.82%  encoding/json/jsontext.(*decoderState).consumeValue
+     0.09s  0.22% 84.87%      1.53s  3.81%  encoding/json/v2.makeMapArshaler.func3
+     0.08s   0.2% 85.07%      0.49s  1.22%  encoding/json/jsontext.(*decoderState).ReadValue
+     0.07s  0.17% 85.24%      0.26s  0.65%  encoding/json/jsontext.(*decoderState).consumeObject
+     0.06s  0.15% 85.39%      0.24s   0.6%  encoding/json/jsontext.(*encoderState).WriteToken

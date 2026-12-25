@@ -1,0 +1,135 @@
+package mcp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/bizbox-asia/kite/pkg/kite"
+)
+
+// callExtraTool dispatches the tools beyond the core navigate/snapshot set.
+// handled is false when name is not one of them.
+func (s *Server) callExtraTool(ctx context.Context, name string, args map[string]any) (ToolResult, bool, *rpcError) {
+	if res, handled, rpcErr := s.callExtraObserve(ctx, name, args); handled {
+		return res, true, rpcErr
+	}
+	if res, handled, rpcErr := s.callExtraInteract(ctx, name, args); handled {
+		return res, true, rpcErr
+	}
+	if res, handled, rpcErr := s.callExtraState(ctx, name, args); handled {
+		return res, true, rpcErr
+	}
+	return s.callExtraMedia(ctx, name, args)
+}
+
+func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.browser != nil {
+		return s.browser, nil
+	}
+	var b *kite.Browser
+	var err error
+	if s.opts.CDPEndpoint != "" {
+		b, err = kite.Connect(ctx, s.opts.CDPEndpoint)
+		if err == nil {
+			if len(s.opts.UploadRoots) > 0 {
+				b.SetUploadRoots(s.opts.UploadRoots...)
+			}
+			if s.opts.NavigateSettle != nil {
+				b.SetNavigateSettle(*s.opts.NavigateSettle)
+			}
+		}
+	} else {
+		launchOpts := append([]kite.Option{}, s.opts.BrowserOptions...)
+		if len(s.opts.UploadRoots) > 0 {
+			launchOpts = append(launchOpts, kite.WithUploadRoots(s.opts.UploadRoots...))
+		}
+		if s.opts.NavigateSettle != nil {
+			launchOpts = append(launchOpts, kite.WithNavigateSettle(*s.opts.NavigateSettle))
+		}
+		b, err = kite.Launch(ctx, launchOpts...)
+	}
+	if err != nil {
+		return nil, err
+	}
+	s.browser = b
+	return b, nil
+}
+
+func pageInfo(ctx context.Context, p *kite.Page) (url, title string, err error) {
+	v, err := p.Eval(ctx, "({ url: location.href, title: document.title })")
+	if err != nil {
+		return "", "", err
+	}
+	var info struct {
+		URL   string `json:"url"`
+		Title string `json:"title"`
+	}
+	if err := v.Unmarshal(&info); err != nil {
+		return "", "", err
+	}
+	return info.URL, info.Title, nil
+}
+
+func jsonText(v any) ToolResult {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return toolError(err)
+	}
+	return toolText(string(b))
+}
+
+func stringOr(args map[string]any, key, def string) string {
+	if v, ok := args[key].(string); ok && v != "" {
+		return v
+	}
+	return def
+}
+
+func numberArg(args map[string]any, key string) (float64, bool) {
+	raw, ok := args[key]
+	if !ok || raw == nil {
+		return 0, false
+	}
+	switch n := raw.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := n.Float64()
+		return f, err == nil
+	}
+	return 0, false
+}
+
+// decodeArg accepts either a JSON value or a JSON-encoded string for key.
+func decodeArg[T any](args map[string]any, key string) (T, error) {
+	var out T
+	raw, ok := args[key]
+	if !ok || raw == nil {
+		return out, fmt.Errorf("missing %s", key)
+	}
+	if s, isString := raw.(string); isString {
+		if err := json.Unmarshal([]byte(s), &out); err != nil {
+			return out, fmt.Errorf("%s: %w", key, err)
+		}
+		return out, nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return out, fmt.Errorf("%s: %w", key, err)
+	}
+	if err := json.Unmarshal(b, &out); err != nil {
+		return out, fmt.Errorf("%s: %w", key, err)
+	}
+	return out, nil
+}
+
+func isHTTP(raw string) bool {
+	return len(raw) >= 7 && (raw[:7] == "http://" || (len(raw) >= 8 && raw[:8] == "https://"))
+}

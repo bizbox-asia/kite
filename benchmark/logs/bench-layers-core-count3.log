@@ -1,0 +1,66 @@
+goos: windows
+goarch: amd64
+pkg: github.com/bizbox/kite
+cpu: Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz
+BenchmarkLayerLaunch-48                 	       1	 508224900 ns/op	  427808 B/op	    2033 allocs/op
+BenchmarkLayerLaunch-48                 	       1	 567805700 ns/op	  423768 B/op	    1986 allocs/op
+BenchmarkLayerLaunch-48                 	       1	 516082500 ns/op	  403416 B/op	    1822 allocs/op
+BenchmarkLayerNewPage-48                	       8	  64037925 ns/op	   22084 B/op	     155 allocs/op
+BenchmarkLayerNewPage-48                	      10	  51933810 ns/op	   19939 B/op	     149 allocs/op
+BenchmarkLayerNewPage-48                	      10	 118555980 ns/op	   19518 B/op	     146 allocs/op
+BenchmarkLayerNavigateNoSettle-48       	       6	 102426150 ns/op	  200612 B/op	     768 allocs/op
+BenchmarkLayerNavigateNoSettle-48       	       8	  91205988 ns/op	  215198 B/op	     798 allocs/op
+BenchmarkLayerNavigateNoSettle-48       	       5	 102636980 ns/op	  205411 B/op	     779 allocs/op
+BenchmarkLayerRead/longread-48          	     433	   1357128 ns/op	   46948 B/op	      41 allocs/op
+BenchmarkLayerRead/longread-48          	     370	   1392137 ns/op	   47108 B/op	      41 allocs/op
+BenchmarkLayerRead/longread-48          	     390	   1573651 ns/op	   47201 B/op	      41 allocs/op
+BenchmarkLayerRead/links500-48          	      74	   7925939 ns/op	  130716 B/op	      46 allocs/op
+BenchmarkLayerRead/links500-48          	      70	   8403403 ns/op	  131096 B/op	      46 allocs/op
+BenchmarkLayerRead/links500-48          	      76	   8077220 ns/op	  130623 B/op	      46 allocs/op
+BenchmarkLayerGrepContent-48            	     546	    949342 ns/op	   22332 B/op	      86 allocs/op
+BenchmarkLayerGrepContent-48            	     630	   1028814 ns/op	   22361 B/op	      86 allocs/op
+BenchmarkLayerGrepContent-48            	     564	    910268 ns/op	   22359 B/op	      86 allocs/op
+BenchmarkLayerGrepSnapshot-48           	   75625	      9473 ns/op	     960 B/op	       3 allocs/op
+BenchmarkLayerGrepSnapshot-48           	   77181	      7857 ns/op	     960 B/op	       3 allocs/op
+BenchmarkLayerGrepSnapshot-48           	   77862	     10236 ns/op	     960 B/op	       3 allocs/op
+BenchmarkLayerWaitSelector-48           	     822	    728221 ns/op	   11853 B/op	      38 allocs/op
+BenchmarkLayerWaitSelector-48           	     754	    710362 ns/op	   11822 B/op	      38 allocs/op
+BenchmarkLayerWaitSelector-48           	     631	    846813 ns/op	   11930 B/op	      38 allocs/op
+BenchmarkLayerActFillSnapshot-48        	       5	 108097320 ns/op	   68272 B/op	     268 allocs/op
+BenchmarkLayerActFillSnapshot-48        	       5	 109715140 ns/op	   63846 B/op	     263 allocs/op
+BenchmarkLayerActFillSnapshot-48        	       5	 110687360 ns/op	   65736 B/op	     261 allocs/op
+BenchmarkLayerEvalBatchSizes/n=1-48     	     928	    601327 ns/op	    1888 B/op	      20 allocs/op
+BenchmarkLayerEvalBatchSizes/n=1-48     	     897	    573964 ns/op	    1885 B/op	      20 allocs/op
+BenchmarkLayerEvalBatchSizes/n=1-48     	    1062	    665590 ns/op	    1906 B/op	      20 allocs/op
+BenchmarkLayerEvalBatchSizes/n=20-48    	     798	    666338 ns/op	   17436 B/op	      51 allocs/op
+BenchmarkLayerEvalBatchSizes/n=20-48    	     879	    662944 ns/op	   17491 B/op	      51 allocs/op
+BenchmarkLayerEvalBatchSizes/n=20-48    	     769	    741091 ns/op	   17524 B/op	      51 allocs/op
+BenchmarkLayerEvalBatchSizes/n=100-48   	     422	   1347573 ns/op	   90094 B/op	     144 allocs/op
+BenchmarkLayerEvalBatchSizes/n=100-48   	     464	   1229113 ns/op	   89037 B/op	     143 allocs/op
+BenchmarkLayerEvalBatchSizes/n=100-48   	     477	   1242609 ns/op	   88545 B/op	     143 allocs/op
+BenchmarkLayerEvalBatchSizes/n=1000-48  	      78	   7589479 ns/op	  932172 B/op	    1073 allocs/op
+BenchmarkLayerEvalBatchSizes/n=1000-48  	      84	   7408581 ns/op	  934064 B/op	    1074 allocs/op
+BenchmarkLayerEvalBatchSizes/n=1000-48  	      87	   7049737 ns/op	  928432 B/op	    1073 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=1-48         	    1092	    551631 ns/op	    1166 B/op	      13 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=1-48         	    1004	    567372 ns/op	    1154 B/op	      13 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=1-48         	    1059	    665116 ns/op	    1158 B/op	      13 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=20-48        	      52	  11420227 ns/op	   23082 B/op	     260 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=20-48        	      60	  10307350 ns/op	   23216 B/op	     260 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=20-48        	      56	  10686045 ns/op	   23369 B/op	     261 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=100-48       	      10	  53403550 ns/op	  117326 B/op	    1306 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=100-48       	      12	  51348908 ns/op	  115562 B/op	    1302 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=100-48       	      10	  51709520 ns/op	  116735 B/op	    1305 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=1000-48      	       1	 520915800 ns/op	 1155024 B/op	   13018 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=1000-48      	       1	 517321000 ns/op	 1155120 B/op	   13020 allocs/op
+BenchmarkLayerEvalSequentialSizes/n=1000-48      	       1	 533609400 ns/op	 1155056 B/op	   13019 allocs/op
+BenchmarkLayerParallelPages/pages=2-48           	     900	    555776 ns/op	    2639 B/op	      33 allocs/op
+BenchmarkLayerParallelPages/pages=2-48           	     934	    548734 ns/op	    2634 B/op	      33 allocs/op
+BenchmarkLayerParallelPages/pages=2-48           	     990	    553012 ns/op	    2612 B/op	      33 allocs/op
+BenchmarkLayerParallelPages/pages=4-48           	     801	    755175 ns/op	    5187 B/op	      63 allocs/op
+BenchmarkLayerParallelPages/pages=4-48           	     847	    825978 ns/op	    5232 B/op	      63 allocs/op
+BenchmarkLayerParallelPages/pages=4-48           	     853	    678645 ns/op	    5111 B/op	      63 allocs/op
+BenchmarkLayerParallelPages/pages=8-48           	     564	    976971 ns/op	   10503 B/op	     125 allocs/op
+BenchmarkLayerParallelPages/pages=8-48           	     649	    828255 ns/op	   10423 B/op	     125 allocs/op
+BenchmarkLayerParallelPages/pages=8-48           	     604	    936611 ns/op	   10302 B/op	     124 allocs/op
+PASS
+ok  	github.com/bizbox/kite	189.523s

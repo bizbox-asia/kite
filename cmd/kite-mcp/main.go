@@ -1,0 +1,106 @@
+// Command kite-mcp serves Kite over the Model Context Protocol on stdio.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"os"
+	"strings"
+
+	"github.com/bizbox-asia/kite/pkg/kite"
+	kitemcp "github.com/bizbox-asia/kite/pkg/mcp"
+)
+
+func main() {
+	if len(os.Args) > 1 && os.Args[1] == "doctor" {
+		os.Exit(runDoctor(os.Args[2:], os.Stdout, os.Stderr))
+	}
+
+	headless := flag.Bool("headless", false, "run the browser without a window")
+	bin := flag.String("bin", "", "browser executable (default: auto-detect)")
+	cdp := flag.String("cdp", "", "attach to a running browser at this DevTools WebSocket URL")
+	pipe := flag.Bool("pipe", false, "use the CDP pipe transport instead of a WebSocket port (note: pipe sets navigator.webdriver)")
+	noSandbox := flag.Bool("no-sandbox", false, "disable the browser sandbox")
+	runtimeEvents := flag.Bool("runtime-events", false, "enable the CDP Runtime domain (console/exception capture, detectable by anti-bot scripts)")
+	humanInput := flag.Bool("human-input", false, "glide the mouse like a person (slower, less bot-like)")
+	userDataDir := flag.String("user-data-dir", "", "reuse this browser profile directory")
+	keepProfile := flag.Bool("keep-profile", false, "keep the profile directory after the browser closes")
+	timezone := flag.String("timezone", "", "page time zone, e.g. Asia/Ho_Chi_Minh (match your proxy exit)")
+	locale := flag.String("locale", "", "browser language, e.g. vi-VN")
+	proxy := flag.String("proxy", "", "browser proxy URL, e.g. http://host:port or socks5://host:port (WebRTC leak policy is added automatically)")
+	userAgent := flag.String("user-agent", "", "override the user agent (also sets coherent Client Hints metadata and navigator.platform)")
+	extraArgs := flag.String("extra-args", "", "comma-separated extra browser flags, e.g. --fingerprint=1234,--fingerprint-platform=windows")
+	outputDir := flag.String("output-dir", "", "confine file outputs to this directory (default: <cwd>/tmp)")
+	allowAbsolute := flag.Bool("allow-absolute-paths", false, "allow absolute output paths inside --output-dir")
+	overwrite := flag.Bool("overwrite", false, "allow overwriting existing output files")
+	var uploadRoots []string
+	flag.Func("upload-root", "directory allowed for upload_file/drop (repeatable; default: <cwd>/uploads)", func(v string) error {
+		for _, part := range strings.Split(v, ",") {
+			if part = strings.TrimSpace(part); part != "" {
+				uploadRoots = append(uploadRoots, part)
+			}
+		}
+		return nil
+	})
+	includeSecrets := flag.Bool("include-secrets", false, "return plaintext password values from snapshot/get_attribute (unsafe; off by default)")
+	navigateSettle := flag.Bool("navigate-settle", true, "wait for adaptive DOM quiet after Navigate completes (false = return at readyState complete)")
+	flag.Parse()
+
+	var opts []kite.Option
+	if *headless {
+		opts = append(opts, kite.WithHeadless(true))
+	}
+	if *bin != "" {
+		opts = append(opts, kite.WithBinary(*bin))
+	}
+	if *pipe {
+		opts = append(opts, kite.WithPipe(true))
+	}
+	if *noSandbox {
+		opts = append(opts, kite.WithNoSandbox(true))
+	}
+	if *runtimeEvents {
+		opts = append(opts, kite.WithRuntimeEvents(true))
+	}
+	if *humanInput {
+		opts = append(opts, kite.WithHumanInput(true))
+	}
+	if *userDataDir != "" {
+		opts = append(opts, kite.WithUserDataDir(*userDataDir))
+	}
+	if *keepProfile {
+		opts = append(opts, kite.WithKeepProfile(true))
+	}
+	if *timezone != "" {
+		opts = append(opts, kite.WithTimezone(*timezone))
+	}
+	if *locale != "" {
+		opts = append(opts, kite.WithLocale(*locale))
+	}
+	if *proxy != "" {
+		opts = append(opts, kite.WithProxy(*proxy))
+	}
+	if *userAgent != "" {
+		opts = append(opts, kite.WithUserAgent(*userAgent))
+	}
+	if *extraArgs != "" {
+		opts = append(opts, kite.WithExtraArgs(strings.Split(*extraArgs, ",")))
+	}
+
+	mcpOpts := kitemcp.Options{
+		CDPEndpoint:        *cdp,
+		BrowserOptions:     opts,
+		OutputDir:          *outputDir,
+		AllowAbsolutePaths: *allowAbsolute,
+		Overwrite:          *overwrite,
+		UploadRoots:        uploadRoots,
+		IncludeSecrets:     *includeSecrets,
+		NavigateSettle:     navigateSettle,
+	}
+	server := kitemcp.New(mcpOpts)
+	if err := server.Serve(context.Background(), os.Stdin, os.Stdout); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}

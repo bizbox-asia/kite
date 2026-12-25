@@ -1,0 +1,107 @@
+[
+    {
+        "chars":  27951,
+        "url":  "https://github.com/adryfish/fingerprint-chromium",
+        "readMs":  1456,
+        "navMs":  4459,
+        "totalMs":  5915
+    },
+    {
+        "chars":  90041,
+        "url":  "https://github.com/CloakHQ/CloakBrowser",
+        "readMs":  2944,
+        "navMs":  5037,
+        "totalMs":  7981
+    },
+    {
+        "chars":  54991,
+        "url":  "https://github.com/daijro/camoucat",
+        "readMs":  2863,
+        "navMs":  4122,
+        "totalMs":  6985
+    },
+    {
+        "chars":  37927,
+        "url":  "https://github.com/h4ckf0r0day/obscura",
+        "readMs":  1543,
+        "navMs":  4963,
+        "totalMs":  6506
+    },
+    {
+        "chars":  46830,
+        "url":  "https://github.com/furyteamtop/fury-antidetect-browser",
+        "readMs":  1468,
+        "navMs":  4758,
+        "totalMs":  6226
+    },
+    {
+        "chars":  60382,
+        "url":  "https://github.com/jo-inc/camofox-browser",
+        "readMs":  1642,
+        "navMs":  5062,
+        "totalMs":  6704
+    },
+    {
+        "chars":  23894,
+        "url":  "https://github.com/Kaliiiiiiiiii-Vinyzu/patchright",
+        "readMs":  2046,
+        "navMs":  5067,
+        "totalMs":  7113
+    },
+    {
+        "chars":  36435,
+        "url":  "https://github.com/rebrowser/rebrowser-patches",
+        "readMs":  1576,
+        "navMs":  4617,
+        "totalMs":  6193
+    },
+    {
+        "chars":  54968,
+        "url":  "https://github.com/daijro/camoufox",
+        "readMs":  3497,
+        "navMs":  3671,
+        "totalMs":  7168
+    },
+    {
+        "chars":  45273,
+        "url":  "https://github.com/daijro/browserforge",
+        "readMs":  1468,
+        "navMs":  4656,
+        "totalMs":  6124
+    },
+    {
+        "chars":  37312,
+        "url":  "https://github.com/browser-use/browser-use",
+        "readMs":  2052,
+        "navMs":  3666,
+        "totalMs":  5718
+    },
+    {
+        "chars":  85476,
+        "url":  "https://github.com/microsoft/playwright-mcp",
+        "readMs":  2079,
+        "navMs":  5109,
+        "totalMs":  7188
+    },
+    {
+        "chars":  13250,
+        "url":  "https://github.com/abrahamjuliot/creepjs",
+        "readMs":  1473,
+        "navMs":  4024,
+        "totalMs":  5497
+    },
+    {
+        "chars":  23563,
+        "url":  "https://github.com/fingerprintjs/fingerprintjs",
+        "readMs":  1551,
+        "navMs":  4438,
+        "totalMs":  5989
+    },
+    {
+        "chars":  83418,
+        "url":  "https://github.com/ultrafunkamsterdam/undetected-chromedriver",
+        "readMs":  2070,
+        "navMs":  5248,
+        "totalMs":  7318
+    }
+]

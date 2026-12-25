@@ -1,0 +1,6 @@
+?   	github.com/bizbox/kite/cmd/gendocs	[no test files]
+?   	github.com/bizbox/kite/cmd/kite-mcp	[no test files]
+ok  	github.com/bizbox/kite/internal/cdp	2.304s
+ok  	github.com/bizbox/kite/internal/launcher	1.946s
+ok  	github.com/bizbox/kite/pkg/kite	217.257s
+ok  	github.com/bizbox/kite/pkg/mcp	131.764s

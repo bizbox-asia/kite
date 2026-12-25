@@ -1,0 +1,25 @@
+{
+  "profile_dir": "<workspace>\\tmp\\kite-rss-probe-profile",
+  "launch_ms": 588.717,
+  "blank_rss": {
+    "count": 11,
+    "working_set_bytes": 538791936,
+    "private_bytes": 362426368
+  },
+  "after_navigate_snapshot_read_rss": {
+    "count": 12,
+    "working_set_bytes": 605175808,
+    "private_bytes": 396988416
+  },
+  "go_heap_after_ops": {
+    "heap_alloc_bytes": 1591536,
+    "heap_sys_bytes": 11894784,
+    "total_alloc_bytes": 2071192,
+    "num_gc": 1
+  },
+  "snapshot_nodes": 4,
+  "read_chars": 90,
+  "navigate_ms": 191.476,
+  "snapshot_ms": 5.141,
+  "read_ms": 2.387
+}

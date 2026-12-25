@@ -1,0 +1,364 @@
+package kite
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// ReadOptions tunes Read.
+type ReadOptions struct {
+	// Selector restricts the read to a subtree (default: whole body).
+	Selector string
+	// Offset is the zero-based rune offset into the extracted markdown.
+	Offset int
+	// MaxChars caps the returned chunk body in runes (0 = no limit).
+	MaxChars int
+	// SaveTo writes the full markdown to this path (core writes mode 0600).
+	SaveTo string
+	// MaxInline is used by the MCP read tool for auto-save (0 = disabled).
+	MaxInline int
+	// ClosedDetails controls closed <details> content: "expand" (default),
+	// "mark" or "omit".
+	ClosedDetails string
+	// IncludeHidden includes elements hidden by display/visibility/
+	// content-visibility.
+	IncludeHidden bool
+}
+
+// Read extracts the visible page (or subtree) as compact markdown.
+func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
+	opt := ReadOptions{}
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	if opt.Offset < 0 {
+		return "", fmt.Errorf("read: offset must be >= 0, got %d", opt.Offset)
+	}
+	if opt.MaxChars < 0 {
+		return "", fmt.Errorf("read: max_chars must be >= 0, got %d", opt.MaxChars)
+	}
+	if opt.MaxInline < 0 {
+		return "", fmt.Errorf("read: max_inline must be >= 0, got %d", opt.MaxInline)
+	}
+	closed, err := normalizeClosedDetails(opt.ClosedDetails)
+	if err != nil {
+		return "", err
+	}
+	v, err := p.Eval(ctx, readScript, map[string]any{
+		"selector":      opt.Selector,
+		"closedDetails": closed,
+		"includeHidden": opt.IncludeHidden,
+	})
+	if err != nil {
+		return "", err
+	}
+	var md *string
+	if err := v.Unmarshal(&md); err != nil {
+		return "", err
+	}
+	if md == nil {
+		return "", fmt.Errorf("read: selector %q not found", opt.Selector)
+	}
+	full := *md
+	if opt.SaveTo != "" {
+		if dir := filepath.Dir(opt.SaveTo); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return "", err
+			}
+		}
+		if err := os.WriteFile(opt.SaveTo, []byte(full), 0o600); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Saved read to %s (%d bytes)", opt.SaveTo, len(full)), nil
+	}
+	return paginateRead(full, opt.Offset, opt.MaxChars), nil
+}
+
+const readScript = `(opts) => {
+  const root = opts.selector ? document.querySelector(opts.selector) : document.body;
+  if (!root) return null;
+  const includeHidden = !!opts.includeHidden;
+  const closedMode = opts.closedDetails || 'expand';
+  const out = [];
+  const txt = (el) => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+  const block = new Set(['p','div','section','article','ul','ol','li','table','tr','td','th','pre','blockquote','form','nav','main','header','footer','aside','figure','figcaption','dl','dt','dd','details','summary']);
+  const skip = new Set(['script','style','noscript','template','svg','canvas','head']);
+  const fence = '~~~';
+  const isHidden = (el) => {
+    const cs = getComputedStyle(el);
+    return cs.display === 'none' ||
+      cs.visibility === 'hidden' || cs.visibility === 'collapse' ||
+      cs.contentVisibility === 'hidden';
+  };
+  const walk = (node) => {
+    if (node.nodeType === 3) {
+      const t = node.textContent.replace(/\s+/g, ' ');
+      if (t.trim()) out.push(t);
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const el = node;
+    const tag = el.tagName.toLowerCase();
+    if (skip.has(tag)) return;
+    if (!includeHidden && isHidden(el)) return;
+    if (/^h[1-6]$/.test(tag)) {
+      out.push('\n\n' + '#'.repeat(Number(tag[1])) + ' ' + txt(el) + '\n');
+      return;
+    }
+    if (tag === 'a') {
+      const href = el.getAttribute('href');
+      out.push('[' + txt(el) + '](' + (href !== null ? href : (el.href || '')) + ')');
+      return;
+    }
+    if (tag === 'img') {
+      if (el.alt) out.push('![' + el.alt + '](' + (el.src || '') + ')');
+      return;
+    }
+    if (tag === 'pre') {
+      out.push('\n' + fence + '\n' + (el.innerText || '') + '\n' + fence + '\n');
+      return;
+    }
+    const closed = tag === 'details' && !el.hasAttribute('open');
+    if (closed && closedMode === 'mark') {
+      const sum = el.querySelector(':scope > summary');
+      const st = sum ? (sum.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      out.push('\n[collapsed details: ' + st + ']\n');
+    }
+    if (tag === 'li') out.push('\n- ');
+    else if (block.has(tag)) out.push('\n');
+    if (closed && closedMode === 'omit') {
+      for (const c of el.childNodes) {
+        if (c.nodeType === 1 && c.tagName.toLowerCase() === 'summary') walk(c);
+      }
+    } else {
+      for (const c of el.childNodes) walk(c);
+    }
+    if (block.has(tag)) out.push('\n');
+  };
+  walk(root);
+  return out.join('')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim();
+}`
+
+func readFooter(start, end, total int, hasMore bool) string {
+	if !hasMore {
+		return fmt.Sprintf(".[read %d..%d of %d chars; end]", start, end, total)
+	}
+	return fmt.Sprintf(".[read %d..%d of %d chars; call read with offset=%d]", start, end, total, end)
+}
+
+// paginateRead slices full by rune offset and rune count, adjusting the end
+// so links and fenced code blocks are not split, and appends a footer when
+// pagination is in effect.
+func paginateRead(full string, offset, maxChars int) string {
+	runes := []rune(full)
+	total := len(runes)
+	start := offset
+	if start < 0 {
+		start = 0
+	}
+	if start > total {
+		start = total
+	}
+	end := total
+	if maxChars > 0 {
+		end = start + maxChars
+		if end > total {
+			end = total
+		}
+		if end < total {
+			end = adjustReadEnd(runes, start, end)
+		}
+	}
+	body := string(runes[start:end])
+	paginated := maxChars > 0 || offset > 0
+	if !paginated {
+		return body
+	}
+	hasMore := end < total
+	footer := readFooter(start, end, total, hasMore)
+	if body == "" {
+		return footer
+	}
+	return body + "\n" + footer
+}
+
+// adjustReadEnd moves end past a markdown link or fenced code block that would
+// otherwise be cut in half.
+func adjustReadEnd(runes []rune, start, end int) int {
+	end = adjustForLinks(runes, end)
+	end = adjustForFence(runes, end)
+	return end
+}
+
+func adjustForLinks(runes []rune, end int) int {
+	for i := 0; i < len(runes) && i < end; i++ {
+		if runes[i] != '[' {
+			continue
+		}
+		// Find ]( then the closing ).
+		j := i + 1
+		for j < len(runes) && !(runes[j] == ']' && j+1 < len(runes) && runes[j+1] == '(') {
+			if runes[j] == '\n' && j-i > 500 {
+				break
+			}
+			j++
+		}
+		if j >= len(runes) || !(runes[j] == ']' && j+1 < len(runes) && runes[j+1] == '(') {
+			continue
+		}
+		k := j + 2
+		depth := 1
+		for k < len(runes) && depth > 0 {
+			switch runes[k] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+			k++
+		}
+		if depth != 0 {
+			continue
+		}
+		linkEnd := k
+		if i < end && end < linkEnd {
+			end = linkEnd
+		}
+		i = linkEnd - 1
+	}
+	return end
+}
+
+func adjustForFence(runes []rune, end int) int {
+	total := len(runes)
+	lineStart := 0
+	inFence := false
+	openEnd := 0
+	for i := 0; i <= total; i++ {
+		if i != total && runes[i] != '\n' {
+			continue
+		}
+		line := strings.TrimSpace(string(runes[lineStart:i]))
+		if strings.HasPrefix(line, "~~~") {
+			if !inFence {
+				inFence = true
+				openEnd = i
+			} else {
+				if end > openEnd && end <= i {
+					end = i
+				}
+				inFence = false
+				openEnd = 0
+			}
+		}
+		lineStart = i + 1
+	}
+	if inFence && end > openEnd {
+		end = total
+	}
+	return end
+}
+
+// GrepOptions tunes Grep.
+type GrepOptions struct {
+	// Over is "content" (default: visible page text) or "snapshot" (the
+	// cached snapshot nodes from the last Snapshot call).
+	Over string
+	// Regex treats pattern as a case-insensitive regular expression.
+	Regex bool
+	// Limit caps the returned lines (default 50).
+	Limit int
+}
+
+// Grep returns the lines matching pattern in the page text or the cached
+// snapshot. Snapshot mode is answered entirely from the local cache.
+func (p *Page) Grep(ctx context.Context, pattern string, opts ...GrepOptions) ([]string, error) {
+	opt := GrepOptions{}
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	if opt.Limit <= 0 {
+		opt.Limit = 50
+	}
+	switch opt.Over {
+	case "", "content":
+	case "snapshot":
+		nodes, err := p.Find(pattern)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]string, 0, len(nodes))
+		for _, n := range nodes {
+			if len(out) >= opt.Limit {
+				break
+			}
+			out = append(out, n.render())
+		}
+		return out, nil
+	default:
+		return nil, fmt.Errorf("grep: unknown over %q", opt.Over)
+	}
+	v, err := p.Eval(ctx, `(pattern, isRegex, limit) => {
+		const text = document.body ? document.body.innerText : '';
+		let re = null;
+		if (isRegex) {
+			try { re = new RegExp(pattern, 'i'); } catch (e) { return { error: String(e) }; }
+		}
+		const needle = pattern.toLowerCase();
+		const out = [];
+		for (const line of text.split('\n')) {
+			if (out.length >= limit) break;
+			const hit = re ? re.test(line) : line.toLowerCase().includes(needle);
+			if (hit && line.trim()) out.push(line.trim());
+		}
+		return { matches: out };
+	}`, pattern, opt.Regex, opt.Limit)
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Matches []string `json:"matches"`
+		Error   string   `json:"error"`
+	}
+	if err := v.Unmarshal(&res); err != nil {
+		return nil, err
+	}
+	if res.Error != "" {
+		return nil, fmt.Errorf("grep: %s", res.Error)
+	}
+	return res.Matches, nil
+}
+
+// GetHTML returns the outer HTML of a ref, or of the whole document when ref
+// is empty.
+func (p *Page) GetHTML(ctx context.Context, ref string) (string, error) {
+	if ref == "" {
+		v, err := p.Eval(ctx, "document.documentElement.outerHTML")
+		if err != nil {
+			return "", err
+		}
+		return v.String(), nil
+	}
+	v, err := p.Eval(ctx, `ref => {
+		const el = window.__kite_refs && window.__kite_refs[ref];
+		return el ? el.outerHTML : null;
+	}`, ref)
+	if err != nil {
+		return "", err
+	}
+	var html *string
+	if err := v.Unmarshal(&html); err != nil {
+		return "", err
+	}
+	if html == nil {
+		return "", ErrUnknownRef
+	}
+	return *html, nil
+}

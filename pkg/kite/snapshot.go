@@ -1,0 +1,557 @@
+package kite
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// ErrNoSnapshot means no snapshot cache exists yet.
+var ErrNoSnapshot = errors.New("no snapshot cache: call Snapshot first")
+
+// Node is one element captured by a snapshot.
+type Node struct {
+	Ref       string            `json:"ref"`
+	Role      string            `json:"role"`
+	Name      string            `json:"name"`
+	Tag       string            `json:"tag"`
+	Depth     int               `json:"depth"`
+	Value     string            `json:"value,omitempty"`
+	Checked   bool              `json:"checked,omitempty"`
+	Disabled  bool              `json:"disabled,omitempty"`
+	Sensitive bool              `json:"sensitive,omitempty"`
+	Attrs     map[string]string `json:"attrs,omitempty"`
+}
+
+// cachedNode stores pre-lowercased searchable fields for zero-alloc Find.
+type cachedNode struct {
+	node       Node
+	nameLower  string
+	roleLower  string
+	valueLower string
+}
+
+func (n Node) writeTo(b *strings.Builder) {
+	b.WriteString("- ")
+	b.WriteString(n.Role)
+	if n.Name != "" {
+		b.WriteByte(' ')
+		b.WriteString(strconv.Quote(n.Name))
+	}
+	if n.Ref != "" {
+		b.WriteString(" [ref=")
+		b.WriteString(n.Ref)
+		b.WriteByte(']')
+	}
+	if n.Value != "" {
+		b.WriteString(" value=")
+		b.WriteString(strconv.Quote(n.Value))
+	}
+	if n.Checked {
+		b.WriteString(" checked")
+	}
+	if n.Disabled {
+		b.WriteString(" disabled")
+	}
+}
+
+func (n Node) render() string {
+	var b strings.Builder
+	b.Grow(len(n.Role) + len(n.Name) + len(n.Ref) + len(n.Value) + 24)
+	n.writeTo(&b)
+	return b.String()
+}
+
+// Snapshot is a compact accessibility view of a page plus the refs that input
+// actions can address.
+type Snapshot struct {
+	URL           string
+	Title         string
+	Tree          string
+	RefCount      int
+	Nodes         []Node
+	SkippedHidden int
+	Truncated     bool
+}
+
+// String renders the snapshot in the same shape agents already expect.
+func (s Snapshot) String() string {
+	var b strings.Builder
+	b.WriteString("- Page URL: ")
+	b.WriteString(s.URL)
+	b.WriteString("\n- Page Title: ")
+	b.WriteString(s.Title)
+	b.WriteString("\n- Refs: ")
+	fmt.Fprintf(&b, "%d", s.RefCount)
+	b.WriteString("\n- Page Snapshot\n```yaml\n")
+	b.WriteString(s.Tree)
+	b.WriteString("\n```\n")
+	return b.String()
+}
+
+// SnapshotOptions tunes what Snapshot captures.
+type SnapshotOptions struct {
+	// Mode selects the node set: "full" (default) keeps landmarks, headings,
+	// images and iframes; "interactive" keeps only nodes actions can address.
+	Mode string
+	// Depth caps the rendered tree depth (default 14).
+	Depth int
+	// Ref scopes the snapshot to one element from the previous snapshot.
+	Ref string
+	// Selector scopes the snapshot to the first element matching it.
+	Selector string
+	// Frame scopes the snapshot to one frame from Frames ("main", "f1", ...).
+	Frame string
+	// ClosedDetails controls content of closed <details>: "expand" (default),
+	// "mark" or "omit".
+	ClosedDetails string
+	// IncludeHidden includes elements with display:none, visibility:hidden or
+	// content-visibility:hidden.
+	IncludeHidden bool
+	// IncludeSensitiveValues opts into returning password input values.
+	IncludeSensitiveValues bool
+}
+
+// Snapshot walks the DOM, records refs in the page, caches the nodes in Go and
+// returns the compact tree. Later queries (GetAttribute, Find) are answered
+// from the cache without a protocol roundtrip.
+func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot, error) {
+	opt := SnapshotOptions{}
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
+	if opt.Mode == "" {
+		opt.Mode = "full"
+	}
+	if opt.Depth <= 0 {
+		opt.Depth = 14
+	}
+	if opt.Ref != "" && opt.Selector != "" {
+		return Snapshot{}, errors.New("snapshot: ref and selector are mutually exclusive")
+	}
+	if opt.Frame != "" && (opt.Ref != "" || opt.Selector != "") {
+		return Snapshot{}, errors.New("snapshot: frame and ref/selector are mutually exclusive")
+	}
+	if opt.Frame != "" && opt.Frame != "main" {
+		if _, err := p.Frames(ctx); err != nil {
+			return Snapshot{}, err
+		}
+	}
+	var closedErr error
+	opt.ClosedDetails, closedErr = normalizeClosedDetails(opt.ClosedDetails)
+	if closedErr != nil {
+		return Snapshot{}, closedErr
+	}
+	v, err := p.Eval(ctx, snapshotScript, map[string]any{
+		"mode":                   opt.Mode,
+		"depth":                  opt.Depth,
+		"ref":                    opt.Ref,
+		"selector":               opt.Selector,
+		"frame":                  opt.Frame,
+		"closedDetails":          opt.ClosedDetails,
+		"includeHidden":          opt.IncludeHidden,
+		"includeSensitiveValues": opt.IncludeSensitiveValues,
+	})
+	if err != nil {
+		return Snapshot{}, err
+	}
+	var raw struct {
+		URL           string `json:"url"`
+		Title         string `json:"title"`
+		Nodes         []Node `json:"nodes"`
+		Refs          int    `json:"refs"`
+		Missing       bool   `json:"missing"`
+		Error         string `json:"error"`
+		SkippedHidden int    `json:"skippedHidden"`
+		Truncated     bool   `json:"truncated"`
+	}
+	if err := v.Unmarshal(&raw); err != nil {
+		return Snapshot{}, err
+	}
+	if raw.Error != "" {
+		return Snapshot{}, fmt.Errorf("snapshot: %s", raw.Error)
+	}
+	if raw.Missing {
+		return Snapshot{}, fmt.Errorf("snapshot: target not found (frame=%q ref=%q selector=%q)", opt.Frame, opt.Ref, opt.Selector)
+	}
+
+	cache := make(map[string]int, len(raw.Nodes))
+	cachedNodes := make([]cachedNode, len(raw.Nodes))
+	var b strings.Builder
+	b.Grow(len(raw.Nodes) * 48)
+	for i, n := range raw.Nodes {
+		cache[n.Ref] = i
+		cachedNodes[i] = cachedNode{
+			node:       n,
+			nameLower:  strings.ToLower(n.Name),
+			roleLower:  strings.ToLower(n.Role),
+			valueLower: strings.ToLower(n.Value),
+		}
+		for d := 0; d < n.Depth; d++ {
+			b.WriteString("  ")
+		}
+		n.writeTo(&b)
+		b.WriteByte('\n')
+	}
+	p.setCache(cache, cachedNodes, opt.IncludeSensitiveValues)
+	return Snapshot{
+		URL:           raw.URL,
+		Title:         raw.Title,
+		Tree:          strings.TrimRight(b.String(), "\n"),
+		RefCount:      raw.Refs,
+		Nodes:         raw.Nodes,
+		SkippedHidden: raw.SkippedHidden,
+		Truncated:     raw.Truncated,
+	}, nil
+}
+
+// Find searches the cached snapshot nodes by name, role or value (case
+// insensitive substring). It never touches the browser.
+func (p *Page) Find(pattern string) ([]Node, error) {
+	p.mu.RLock()
+	nodes := p.cacheNodes
+	hasCache := p.cache != nil
+	p.mu.RUnlock()
+	if !hasCache {
+		return nil, ErrNoSnapshot
+	}
+	pat := strings.ToLower(pattern)
+	patLen := len(pat)
+	out := make([]Node, 0, 8)
+	for i := range nodes {
+		cn := &nodes[i]
+		if (len(cn.nameLower) >= patLen && strings.Contains(cn.nameLower, pat)) ||
+			(len(cn.roleLower) >= patLen && strings.Contains(cn.roleLower, pat)) ||
+			(len(cn.valueLower) >= patLen && strings.Contains(cn.valueLower, pat)) {
+			out = append(out, cn.node)
+		}
+	}
+	return out, nil
+}
+
+// GetAttribute answers from the snapshot cache when possible, falling back to
+// a live CDP read for refs the cache does not know.
+func (p *Page) GetAttribute(ctx context.Context, ref, name string) (string, error) {
+	if v, ok := p.cachedAttribute(ref, name); ok {
+		return v, nil
+	}
+	return p.liveGetAttribute(ctx, ref, name)
+}
+
+func (p *Page) cachedAttribute(ref, name string) (string, bool) {
+	p.mu.RLock()
+	idx, ok := p.cache[ref]
+	if !ok {
+		p.mu.RUnlock()
+		return "", false
+	}
+	n := p.cacheNodes[idx].node
+	includeSensitive := p.includeSensitive
+	p.mu.RUnlock()
+	if name == "value" {
+		if n.Sensitive && !includeSensitive {
+			return "[redacted]", true
+		}
+		return n.Value, true
+	}
+	switch name {
+	case "checked":
+		return strconv.FormatBool(n.Checked), true
+	case "disabled":
+		return strconv.FormatBool(n.Disabled), true
+	}
+	if v, ok := n.Attrs[name]; ok {
+		return v, true
+	}
+	return "null", true
+}
+
+func (p *Page) liveGetAttribute(ctx context.Context, ref, name string) (string, error) {
+	p.mu.RLock()
+	includeSensitive := p.includeSensitive
+	p.mu.RUnlock()
+	v, err := p.Eval(ctx, `(ref, name, includeSensitive) => {
+		const el = window.__kite_refs && window.__kite_refs[ref];
+		if (!el) return { found: false };
+		if (name === 'value' && el.tagName.toLowerCase() === 'input' &&
+			(el.type || '').toLowerCase() === 'password' && !includeSensitive) {
+			return { found: true, value: '[redacted]' };
+		}
+		if (name === 'checked' || name === 'value' || name === 'disabled') {
+			return { found: true, value: String(el[name]) };
+		}
+		const attr = el.getAttribute(name);
+		return { found: true, value: attr === null ? 'null' : attr };
+	}`, ref, name, includeSensitive)
+	if err != nil {
+		return "", err
+	}
+	var res struct {
+		Found bool   `json:"found"`
+		Value string `json:"value"`
+	}
+	if err := v.Unmarshal(&res); err != nil {
+		return "", err
+	}
+	if !res.Found {
+		return "", ErrUnknownRef
+	}
+	return res.Value, nil
+}
+
+// SetIncludeSensitiveValues controls whether password input values are
+// returned by live GetAttribute calls. SnapshotOptions.IncludeSensitiveValues
+// controls this for a single snapshot and updates the same flag.
+func (p *Page) SetIncludeSensitiveValues(v bool) {
+	p.mu.Lock()
+	p.includeSensitive = v
+	p.mu.Unlock()
+}
+
+func (p *Page) setCache(cache map[string]int, nodes []cachedNode, includeSensitive bool) {
+	p.mu.Lock()
+	p.cache = cache
+	p.cacheNodes = nodes
+	p.includeSensitive = includeSensitive
+	p.mu.Unlock()
+}
+
+func (p *Page) setCachedValue(ref, value string) {
+	p.mu.Lock()
+	if idx, ok := p.cache[ref]; ok {
+		if p.cacheNodes[idx].node.Sensitive && !p.includeSensitive {
+			p.cacheNodes[idx].node.Value = ""
+			p.cacheNodes[idx].valueLower = ""
+			p.mu.Unlock()
+			return
+		}
+		p.cacheNodes[idx].node.Value = value
+		p.cacheNodes[idx].valueLower = strings.ToLower(value)
+	}
+	p.mu.Unlock()
+}
+
+func (p *Page) invalidateCache() {
+	p.mu.Lock()
+	p.cache = nil
+	p.cacheNodes = nil
+	p.mu.Unlock()
+}
+
+func refNum(ref string) int {
+	n, _ := strconv.Atoi(strings.TrimPrefix(ref, "e"))
+	return n
+}
+
+// snapshotScript builds a bounded tree and stores element handles in
+// window.__kite_refs. Refs are only valid until the next snapshot/navigation.
+const snapshotScript = `(opts) => {
+  const MAX = 400;
+  const maxDepth = opts.depth;
+  const refs = {};
+  const nodes = [];
+  let n = 0;
+  let skippedHidden = 0;
+  let truncated = false;
+  const includeHidden = !!opts.includeHidden;
+  const includeSensitive = !!opts.includeSensitiveValues;
+  const closedMode = opts.closedDetails || 'expand';
+
+  const isHidden = (el) => {
+    const cs = getComputedStyle(el);
+    return cs.display === 'none' ||
+      cs.visibility === 'hidden' || cs.visibility === 'collapse' ||
+      cs.contentVisibility === 'hidden';
+  };
+
+  const roleOf = (el, tag) => {
+    const explicit = el.getAttribute && el.getAttribute('role');
+    if (explicit) return explicit;
+    if (tag === 'a') return el.hasAttribute('href') ? 'link' : '';
+    if (tag === 'button') return 'button';
+    if (tag === 'input') {
+      const t = (el.type || 'text').toLowerCase();
+      if (t === 'hidden') return '';
+      if (t === 'checkbox') return 'checkbox';
+      if (t === 'radio') return 'radio';
+      if (t === 'submit' || t === 'button' || t === 'reset') return 'button';
+      if (t === 'search') return 'searchbox';
+      return 'textbox';
+    }
+    if (tag === 'select') return 'combobox';
+    if (tag === 'textarea') return 'textbox';
+    if (tag.length === 2 && tag[0] === 'h' && tag[1] >= '1' && tag[1] <= '6') return 'heading';
+    if (tag === 'img') return 'img';
+    if (tag === 'iframe') return 'iframe';
+    if (tag === 'form') return 'form';
+    if (tag === 'nav') return 'navigation';
+    if (tag === 'main') return 'main';
+    if (tag === 'header') return 'banner';
+    if (tag === 'footer') return 'contentinfo';
+    return '';
+  };
+
+  let sets = window.__kite_snap_sets;
+  if (!sets) {
+    const interactive = new Set([
+      'link', 'button', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox',
+      'menuitem', 'tab', 'option', 'switch', 'slider'
+    ]);
+    const full = new Set([...interactive,
+      'heading', 'img', 'iframe', 'form', 'navigation', 'main', 'banner',
+      'contentinfo', 'dialog']);
+    const landmark = new Set(['form', 'navigation', 'main', 'banner', 'contentinfo']);
+    sets = { interactive, full, landmark };
+    window.__kite_snap_sets = sets;
+  }
+  const wanted = opts.mode === 'interactive' ? sets.interactive : sets.full;
+  const landmark = sets.landmark;
+
+  const nameOf = (el, role) => {
+    const aria = el.getAttribute('aria-label');
+    if (aria) return aria;
+    if (role === 'img') return el.getAttribute('alt') || '';
+    if (role === 'iframe') return el.getAttribute('title') || el.getAttribute('src') || '';
+    if (role === 'textbox' || role === 'searchbox' || role === 'combobox') {
+      return el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || '';
+    }
+    if (landmark.has(role)) return el.getAttribute('title') || '';
+    return (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  };
+
+  const walk = (el, depth) => {
+    if (depth > maxDepth) return;
+    if (n >= MAX) { truncated = true; return; }
+    if (!includeHidden && isHidden(el)) { skippedHidden++; return; }
+    const tag = el.tagName.toLowerCase();
+    const role = roleOf(el, tag);
+    let next = depth;
+    const isPassword = tag === 'input' && (el.type || '').toLowerCase() === 'password';
+    const isClosedDetails = tag === 'details' && !el.hasAttribute('open');
+    if (wanted.has(role)) {
+      n++;
+      const ref = 'e' + n;
+      refs[ref] = el;
+      const node = { ref, role, name: nameOf(el, role), tag, depth };
+      if (isPassword) node.sensitive = true;
+      if (el.value !== undefined && el.value !== '' && (role === 'textbox' || role === 'searchbox' || role === 'combobox')) {
+        if (isPassword) {
+          if (includeSensitive) node.value = String(el.value).slice(0, 60);
+        } else {
+          node.value = String(el.value).slice(0, 60);
+        }
+      }
+      if (el.checked) node.checked = true;
+      if (el.disabled) node.disabled = true;
+      const elAttrs = el.attributes;
+      if (elAttrs.length > 0) {
+        const attrs = {};
+        for (let i = 0; i < elAttrs.length; i++) {
+          const a = elAttrs[i];
+          if (isPassword && a.name.toLowerCase() === 'value') {
+            attrs[a.name] = includeSensitive ? String(a.value).slice(0, 200) : '[redacted]';
+          } else {
+            attrs[a.name] = String(a.value).slice(0, 200);
+          }
+        }
+        node.attrs = attrs;
+      }
+      nodes.push(node);
+      next = depth + 1;
+    }
+    if (isClosedDetails) {
+      if (closedMode === 'omit') {
+        for (const c of el.children) {
+          if (c.tagName && c.tagName.toLowerCase() === 'summary') walk(c, next);
+        }
+        return;
+      }
+      if (closedMode === 'mark') {
+        const sum = el.querySelector(':scope > summary');
+        const st = sum ? (sum.textContent || '').replace(/\s+/g, ' ').trim() : '';
+        nodes.push({ ref: '', role: 'note', name: '[collapsed details: ' + st + ']', tag: 'details', depth: depth });
+      }
+    }
+    for (const c of el.children) walk(c, next);
+    if (el.shadowRoot) {
+      for (const c of el.shadowRoot.children) walk(c, next);
+    }
+    if (role === 'iframe') {
+      try {
+        const doc = el.contentDocument;
+        if (doc && doc.body) walk(doc.body, next);
+      } catch (e) {}
+    }
+  };
+
+  let target;
+  if (opts.frame && opts.frame !== 'main') {
+    const fe = window.__kite_frames && window.__kite_frames[opts.frame];
+    if (!fe) return { missing: true };
+    let doc = null;
+    try { doc = fe.contentDocument; } catch (e) { doc = null; }
+    if (!doc) return { error: 'frame ' + opts.frame + ' is cross-origin' };
+    if (!doc.body) return { error: 'frame ' + opts.frame + ' has no document body' };
+    target = doc.body;
+  } else {
+    target = opts.selector
+      ? document.querySelector(opts.selector)
+      : opts.ref
+        ? (window.__kite_refs && window.__kite_refs[opts.ref])
+        : document.body;
+  }
+  if (!target) return { missing: true };
+
+  walk(target, 0);
+  window.__kite_refs = refs;
+  return { url: location.href, title: document.title, nodes, refs: n, skippedHidden, truncated };
+}`
+
+const (
+	ClosedDetailsExpand = "expand"
+	ClosedDetailsMark   = "mark"
+	ClosedDetailsOmit   = "omit"
+)
+
+func normalizeClosedDetails(v string) (string, error) {
+	switch v {
+	case "", ClosedDetailsExpand:
+		return ClosedDetailsExpand, nil
+	case ClosedDetailsMark:
+		return ClosedDetailsMark, nil
+	case ClosedDetailsOmit:
+		return ClosedDetailsOmit, nil
+	default:
+		return "", fmt.Errorf("invalid closed_details %q: must be expand, mark or omit", v)
+	}
+}
+
+// ComputedStyle returns the computed CSS properties of ref. When properties
+// is non-empty only those are returned.
+func (p *Page) ComputedStyle(ctx context.Context, ref string, properties ...string) (map[string]string, error) {
+	v, err := p.Eval(ctx, `(ref, props) => {
+		const el = window.__kite_refs && window.__kite_refs[ref];
+		if (!el) return null;
+		const cs = getComputedStyle(el);
+		const out = {};
+		if (props && props.length) {
+			for (const k of props) out[k] = cs.getPropertyValue(k);
+		} else {
+			for (const k of cs) out[k] = cs.getPropertyValue(k);
+		}
+		return out;
+	}`, ref, properties)
+	if err != nil {
+		return nil, err
+	}
+	var out map[string]string
+	if err := v.Unmarshal(&out); err != nil {
+		return nil, err
+	}
+	if out == nil {
+		return nil, ErrUnknownRef
+	}
+	return out, nil
+}

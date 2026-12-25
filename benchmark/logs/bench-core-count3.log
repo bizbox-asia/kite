@@ -1,0 +1,48 @@
+goos: windows
+goarch: amd64
+pkg: github.com/bizbox/kite
+cpu: Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz
+BenchmarkEventLogUpsertNew-48    	 3682426	       163.1 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEventLogUpsertNew-48    	 3745317	       165.8 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEventLogUpsertNew-48    	 3384048	       162.0 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRouteMatch-48           	12529966	        50.03 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRouteMatch-48           	12975160	        46.26 ns/op	       0 B/op	       0 allocs/op
+BenchmarkRouteMatch-48           	11689890	        45.77 ns/op	       0 B/op	       0 allocs/op
+BenchmarkEval-48                 	    1160	    544198 ns/op	    1138 B/op	      13 allocs/op
+BenchmarkEval-48                 	    1180	    496683 ns/op	    1167 B/op	      13 allocs/op
+BenchmarkEval-48                 	    1212	    499949 ns/op	    1135 B/op	      13 allocs/op
+BenchmarkSnapshot-48             	      45	  14089480 ns/op	  590960 B/op	    2865 allocs/op
+BenchmarkSnapshot-48             	      45	  13511838 ns/op	  584192 B/op	    2854 allocs/op
+BenchmarkSnapshot-48             	      40	  15756182 ns/op	  589436 B/op	    2868 allocs/op
+BenchmarkAXTree-48               	       3	 186974033 ns/op	 5434752 B/op	   27259 allocs/op
+BenchmarkAXTree-48               	       3	 199700567 ns/op	 5428472 B/op	   27249 allocs/op
+BenchmarkAXTree-48               	       3	 211191033 ns/op	 5427224 B/op	   27243 allocs/op
+BenchmarkClick-48                	      20	  29672595 ns/op	   12798 B/op	      66 allocs/op
+BenchmarkClick-48                	       9	  56574544 ns/op	   14475 B/op	      67 allocs/op
+BenchmarkClick-48                	      44	  32600761 ns/op	   13043 B/op	      66 allocs/op
+BenchmarkFill-48                 	     198	   2592331 ns/op	    6355 B/op	      53 allocs/op
+BenchmarkFill-48                 	     226	   2258315 ns/op	    6312 B/op	      53 allocs/op
+BenchmarkFill-48                 	     232	   2661724 ns/op	    6438 B/op	      53 allocs/op
+BenchmarkGetAttributeCache-48    	 8845251	        64.58 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGetAttributeCache-48    	10274745	        62.79 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGetAttributeCache-48    	 9473374	        64.88 ns/op	       0 B/op	       0 allocs/op
+BenchmarkGetAttributeLive-48     	     855	    609231 ns/op	    2715 B/op	      23 allocs/op
+BenchmarkGetAttributeLive-48     	     776	    646256 ns/op	    2745 B/op	      23 allocs/op
+BenchmarkGetAttributeLive-48     	     956	    606492 ns/op	    2740 B/op	      23 allocs/op
+BenchmarkFind-48                 	   67208	      9077 ns/op	     896 B/op	       1 allocs/op
+BenchmarkFind-48                 	   80080	      9005 ns/op	     896 B/op	       1 allocs/op
+BenchmarkFind-48                 	   72974	      7946 ns/op	     896 B/op	       1 allocs/op
+BenchmarkEval20-48               	      56	  10094518 ns/op	   22728 B/op	     260 allocs/op
+BenchmarkEval20-48               	      52	  11050613 ns/op	   22686 B/op	     260 allocs/op
+BenchmarkEval20-48               	      44	  11904345 ns/op	   22765 B/op	     260 allocs/op
+BenchmarkEvalBatch20-48          	     874	    745828 ns/op	   17409 B/op	      51 allocs/op
+BenchmarkEvalBatch20-48          	     852	    741561 ns/op	   17404 B/op	      51 allocs/op
+BenchmarkEvalBatch20-48          	     796	    671935 ns/op	   17405 B/op	      51 allocs/op
+BenchmarkEvalPipe-48             	     997	    517058 ns/op	     705 B/op	      11 allocs/op
+BenchmarkEvalPipe-48             	     885	    595152 ns/op	     700 B/op	      11 allocs/op
+BenchmarkEvalPipe-48             	    1102	    600966 ns/op	     693 B/op	      11 allocs/op
+BenchmarkNavigate-48             	       3	 168613133 ns/op	  227416 B/op	     922 allocs/op
+BenchmarkNavigate-48             	       3	 192378067 ns/op	  226674 B/op	     917 allocs/op
+BenchmarkNavigate-48             	       4	 190889750 ns/op	  220316 B/op	     900 allocs/op
+PASS
+ok  	github.com/bizbox/kite	218.239s

@@ -1,0 +1,293 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/bizbox-asia/kite/pkg/kite"
+)
+
+// callExtraMedia handles screenshot, PDF, trace, screencast, heap snapshot and
+// Lighthouse tools.
+func (s *Server) callExtraMedia(ctx context.Context, name string, args map[string]any) (ToolResult, bool, *rpcError) {
+	switch name {
+	case "screenshot":
+		name, err := argString(args, "name")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		fullPage, _ := args["full_page"].(bool)
+		ref, _ := args["ref"].(string)
+		format, _ := args["format"].(string)
+		if format == "" {
+			format = "png"
+		}
+		quality := 0
+		if q, ok := numberArg(args, "quality"); ok {
+			quality = int(q)
+		}
+		data, err := p.CaptureScreenshot(ctx, kite.ScreenshotOptions{FullPage: fullPage, Ref: ref, Format: format, Quality: quality})
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		rel := "screenshots/" + filepath.Base(name) + "." + format
+		path, err := s.pathPolicy().WriteFile(rel, data)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Saved to " + path), true, nil
+
+	case "pdf":
+		dir, _ := args["file_path"].(string)
+		if dir == "" {
+			dir = "pdfs"
+		}
+		var name string
+		if raw, ok := args["file_name"]; ok && raw != nil {
+			str, isString := raw.(string)
+			if !isString {
+				return toolError(errors.New("file_name must be a string")), true, nil
+			}
+			var err error
+			name, err = validatePDFFileName(str)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+		} else {
+			name = fmt.Sprintf("page-%d.pdf", time.Now().UnixNano())
+		}
+		rel := strings.ReplaceAll(dir, "\\", "/") + "/" + name
+		policy := s.pathPolicy()
+		if _, err := policy.OutputPath(rel); err != nil {
+			return toolError(err), true, nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		data, err := p.PDF(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		path, err := policy.WriteFile(rel, data)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Saved to " + path), true, nil
+
+	case "trace_start":
+		b, err := s.ensureBrowser(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		var categories []string
+		if raw, ok := args["categories"]; ok && raw != nil {
+			categories, err = decodeArg[[]string](args, "categories")
+			if err != nil {
+				return toolError(err), true, nil
+			}
+		}
+		if err := b.StartTrace(ctx, categories...); err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Trace started"), true, nil
+
+	case "trace_stop":
+		b, err := s.ensureBrowser(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		trace, err := b.StopTrace(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		pathArg, _ := args["path"].(string)
+		if pathArg == "" {
+			pathArg = fmt.Sprintf("traces/trace-%d.json", time.Now().UnixNano())
+		}
+		path, err := s.pathPolicy().WriteFile(pathArg, trace)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText(fmt.Sprintf("Saved trace (%d bytes) to %s", len(trace), path)), true, nil
+
+	case "trace_analyze":
+		path, err := argString(args, "path")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		data, _, err := s.pathPolicy().ReadFile(path)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		insight, err := kite.AnalyzeTrace(data)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return jsonText(insight), true, nil
+
+	case "trace_export":
+		path, err := argString(args, "path")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		data, _, err := s.pathPolicy().ReadFile(path)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		meta := kite.TraceMeta{}
+		meta.URL, _ = args["url"].(string)
+		meta.Title, _ = args["title"].(string)
+		meta.Note, _ = args["note"].(string)
+		pkg, err := kite.PackageTrace(data, meta)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		out, _ := args["out"].(string)
+		if out == "" {
+			out = "traces/" + filepath.Base(path) + ".exported.json"
+		}
+		written, err := s.pathPolicy().WriteFile(out, pkg)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText(fmt.Sprintf("Exported trace (%d bytes) to %s", len(pkg), written)), true, nil
+
+	case "screencast_start":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		var opts kite.ScreencastOptions
+		opts.Format, _ = args["format"].(string)
+		if q, ok := numberArg(args, "quality"); ok {
+			opts.Quality = int(q)
+		}
+		if w, ok := numberArg(args, "max_width"); ok {
+			opts.MaxWidth = int(w)
+		}
+		if hgt, ok := numberArg(args, "max_height"); ok {
+			opts.MaxHeight = int(hgt)
+		}
+		if n, ok := numberArg(args, "every_nth_frame"); ok {
+			opts.EveryNthFrame = int(n)
+		}
+		if err := p.StartScreencast(ctx, opts); err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Screencast started"), true, nil
+
+	case "screencast_stop":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		dirArg, _ := args["dir"].(string)
+		if dirArg == "" {
+			dirArg = "screencast"
+		}
+		dir, err := s.pathPolicy().EnsureDir(dirArg)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		paths, err := p.StopScreencast(ctx, dir)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		msg := fmt.Sprintf("Saved %d frames to %s", len(paths), dir)
+		if wantVideo, _ := args["video"].(bool); wantVideo {
+			fps := 10
+			if f, ok := numberArg(args, "fps"); ok && f > 0 {
+				fps = int(f)
+			}
+			out := filepath.Join(dir, "video.mp4")
+			if err := kite.FramesToMP4(ctx, paths, out, fps); err != nil {
+				return toolError(err), true, nil
+			}
+			msg += "; video " + out
+		}
+		return toolText(msg), true, nil
+
+	case "heap_snapshot":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		data, err := p.HeapSnapshot(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		pathArg, _ := args["path"].(string)
+		if pathArg == "" {
+			pathArg = fmt.Sprintf("heap/heap-%d.json", time.Now().UnixNano())
+		}
+		path, err := s.pathPolicy().WriteFile(pathArg, data)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText(fmt.Sprintf("Saved heap snapshot (%d bytes) to %s", len(data), path)), true, nil
+
+	case "lighthouse_audit":
+		url, _ := args["url"].(string)
+		if url == "" {
+			p, err := s.currentPage(ctx)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			v, err := p.Eval(ctx, "location.href")
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			url = v.String()
+		}
+		if err := kite.ValidateLighthouseURL(url); err != nil {
+			return toolError(err), true, nil
+		}
+		var opts kite.LighthouseOptions
+		if raw, ok := args["categories"]; ok && raw != nil {
+			var err error
+			opts.Categories, err = decodeArg[[]string](args, "categories")
+			if err != nil {
+				return toolError(err), true, nil
+			}
+		}
+		if err := kite.ValidateLighthouseCategories(opts.Categories); err != nil {
+			return toolError(err), true, nil
+		}
+		pathArg, _ := args["path"].(string)
+		if pathArg == "" {
+			pathArg = fmt.Sprintf("lighthouse/lh-%d.json", time.Now().UnixNano())
+		}
+		policy := s.pathPolicy()
+		absPath, err := policy.OutputPath(pathArg)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		if !policy.AllowOverwrite {
+			if _, statErr := os.Stat(absPath); statErr == nil {
+				return toolError(fmt.Errorf("open output %q: file exists", pathArg)), true, nil
+			}
+		}
+		if dir := filepath.Dir(absPath); dir != "" && dir != "." {
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				return toolError(err), true, nil
+			}
+		}
+		report, err := kite.LighthouseAudit(ctx, url, absPath, opts)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText(fmt.Sprintf("Saved Lighthouse report (%d bytes) to %s", len(report), absPath)), true, nil
+
+	}
+	return ToolResult{}, false, nil
+}

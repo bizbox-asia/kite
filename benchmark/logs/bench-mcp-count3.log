@@ -1,0 +1,33 @@
+goos: windows
+goarch: amd64
+pkg: github.com/bizbox/kite/mcp
+cpu: Intel(R) Xeon(R) CPU E5-2697 v2 @ 2.70GHz
+BenchmarkMCPPing-48                  	   20822	     28114 ns/op	    1240 B/op	      32 allocs/op
+BenchmarkMCPPing-48                  	   20678	     29649 ns/op	    1241 B/op	      32 allocs/op
+BenchmarkMCPPing-48                  	   21283	     30680 ns/op	    1245 B/op	      32 allocs/op
+BenchmarkMCPToolsList-48             	     338	   1855109 ns/op	  271791 B/op	    5282 allocs/op
+BenchmarkMCPToolsList-48             	     301	   2020576 ns/op	  274500 B/op	    5283 allocs/op
+BenchmarkMCPToolsList-48             	     351	   1628399 ns/op	  275208 B/op	    5282 allocs/op
+BenchmarkMCPNavigateNoSettle-48      	      10	  65868850 ns/op	   81314 B/op	     458 allocs/op
+BenchmarkMCPNavigateNoSettle-48      	      14	  44215700 ns/op	   83278 B/op	     482 allocs/op
+BenchmarkMCPNavigateNoSettle-48      	      14	  44496200 ns/op	   81457 B/op	     465 allocs/op
+BenchmarkMCPEval-48                  	    1024	    586605 ns/op	    4746 B/op	      78 allocs/op
+BenchmarkMCPEval-48                  	     886	    716229 ns/op	    4775 B/op	      78 allocs/op
+BenchmarkMCPEval-48                  	    1078	    664097 ns/op	    4807 B/op	      78 allocs/op
+BenchmarkMCPFindCached-48            	    8126	     78030 ns/op	    4849 B/op	      73 allocs/op
+BenchmarkMCPFindCached-48            	    8996	     69664 ns/op	    4841 B/op	      73 allocs/op
+BenchmarkMCPFindCached-48            	    7651	     79881 ns/op	    4849 B/op	      73 allocs/op
+BenchmarkMCPGetAttributeCached-48    	    9402	     63802 ns/op	    3465 B/op	      65 allocs/op
+BenchmarkMCPGetAttributeCached-48    	    8139	     80394 ns/op	    3474 B/op	      65 allocs/op
+BenchmarkMCPGetAttributeCached-48    	    7903	     70531 ns/op	    3484 B/op	      65 allocs/op
+BenchmarkMCPRead-48                  	     178	   2933157 ns/op	  104405 B/op	     145 allocs/op
+BenchmarkMCPRead-48                  	     182	   3286023 ns/op	  104377 B/op	     145 allocs/op
+BenchmarkMCPRead-48                  	     205	   2952058 ns/op	  104142 B/op	     145 allocs/op
+BenchmarkMCPActFill-48               	       5	 125909840 ns/op	   96000 B/op	     383 allocs/op
+BenchmarkMCPActFill-48               	       5	 110097840 ns/op	   69478 B/op	     335 allocs/op
+BenchmarkMCPActFill-48               	       4	 126174075 ns/op	   70166 B/op	     332 allocs/op
+BenchmarkCallToolFindDirect-48       	   99674	      7159 ns/op	    1312 B/op	      11 allocs/op
+BenchmarkCallToolFindDirect-48       	   83570	      6236 ns/op	    1311 B/op	      11 allocs/op
+BenchmarkCallToolFindDirect-48       	  108876	      6969 ns/op	    1311 B/op	      11 allocs/op
+PASS
+ok  	github.com/bizbox/kite/mcp	137.655s

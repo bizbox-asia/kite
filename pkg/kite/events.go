@@ -1,0 +1,673 @@
+package kite
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+)
+
+const eventCap = 200
+
+// ConsoleEntry is one captured console message.
+type ConsoleEntry struct {
+	Type string `json:"type"`
+	Text string `json:"text"`
+	// SessionID is the CDP session that produced the message.
+	SessionID string `json:"sessionId,omitempty"`
+	// TargetID is the page target id when the session belongs to a page.
+	TargetID string `json:"targetId,omitempty"`
+	// Optional source metadata from Runtime.consoleAPICalled.
+	Timestamp float64 `json:"timestamp,omitempty"`
+	URL       string  `json:"url,omitempty"`
+	Line      int     `json:"line,omitempty"`
+	Column    int     `json:"column,omitempty"`
+	Stack     string  `json:"stack,omitempty"`
+}
+
+// RedirectHop describes one redirect that preceded the final request.
+type RedirectHop struct {
+	URL        string `json:"url"`
+	Method     string `json:"method,omitempty"`
+	Status     int    `json:"status,omitempty"`
+	StatusText string `json:"statusText,omitempty"`
+}
+
+// ResourceTiming is the CDP ResourceTiming payload with a derived WaitMs.
+type ResourceTiming struct {
+	RequestTime       float64 `json:"requestTime"`
+	ProxyStart        float64 `json:"proxyStart"`
+	ProxyEnd          float64 `json:"proxyEnd"`
+	DNSStart          float64 `json:"dnsStart"`
+	DNSEnd            float64 `json:"dnsEnd"`
+	ConnectStart      float64 `json:"connectStart"`
+	ConnectEnd        float64 `json:"connectEnd"`
+	SSLStart          float64 `json:"sslStart"`
+	SSLEnd            float64 `json:"sslEnd"`
+	SendStart         float64 `json:"sendStart"`
+	SendEnd           float64 `json:"sendEnd"`
+	ReceiveHeadersEnd float64 `json:"receiveHeadersEnd"`
+	WaitMs            float64 `json:"waitMs"`
+}
+
+// NetworkEntry is one captured network request.
+type NetworkEntry struct {
+	ID           string `json:"id"`
+	Method       string `json:"method,omitempty"`
+	URL          string `json:"url,omitempty"`
+	Status       int    `json:"status,omitempty"`
+	ResourceType string `json:"resourceType,omitempty"`
+	Failed       string `json:"failed,omitempty"`
+	// SessionID is the CDP session that produced the event.
+	SessionID string `json:"sessionId,omitempty"`
+	// TargetID is the page target id when the session belongs to a page.
+	TargetID string `json:"targetId,omitempty"`
+	// RequestHeaders and ResponseHeaders are captured with every request.
+	RequestHeaders  map[string]string `json:"requestHeaders,omitempty"`
+	ResponseHeaders map[string]string `json:"responseHeaders,omitempty"`
+	// MimeType is the response mime type.
+	MimeType string `json:"mimeType,omitempty"`
+	// Body is filled on demand by NetworkRequestBody.
+	Body       string `json:"body,omitempty"`
+	BodyBase64 bool   `json:"bodyBase64,omitempty"`
+
+	StartedAt         float64         `json:"startedAt,omitempty"`
+	WallTime          float64         `json:"wallTime,omitempty"`
+	FinishedAt        float64         `json:"finishedAt,omitempty"`
+	DurationMs        float64         `json:"durationMs,omitempty"`
+	StatusText        string          `json:"statusText,omitempty"`
+	Protocol          string          `json:"protocol,omitempty"`
+	RemoteIP          string          `json:"remoteIP,omitempty"`
+	RemotePort        int             `json:"remotePort,omitempty"`
+	PostData          string          `json:"postData,omitempty"`
+	PostDataMime      string          `json:"postDataMime,omitempty"`
+	EncodedDataLength float64         `json:"encodedDataLength,omitempty"`
+	FromCache         bool            `json:"fromCache,omitempty"`
+	BlockedReason     string          `json:"blockedReason,omitempty"`
+	Canceled          bool            `json:"canceled,omitempty"`
+	Redirects         []RedirectHop   `json:"redirects,omitempty"`
+	Timings           *ResourceTiming `json:"timings,omitempty"`
+	FrameID           string          `json:"frameId,omitempty"`
+	LoaderID          string          `json:"loaderId,omitempty"`
+}
+
+// EventLog keeps the most recent console messages, page errors and network
+// requests. All live in fixed-capacity ring buffers, so inserting at capacity
+// is O(1) with bounded memory.
+type EventLog struct {
+	mu          sync.Mutex
+	console     []ConsoleEntry
+	consoleHead int
+	errors      []PageError
+	errorHead   int
+	errorSeq    int64
+	network     []NetworkEntry
+	head        int
+	byID        map[string]int
+	active      map[string]bool
+	inflight    int
+}
+
+// NewEventLog returns an empty log.
+func NewEventLog() *EventLog {
+	return &EventLog{
+		console: make([]ConsoleEntry, 0, eventCap),
+		errors:  make([]PageError, 0, eventCap),
+		network: make([]NetworkEntry, 0, eventCap),
+		byID:    make(map[string]int, eventCap),
+	}
+}
+
+// AddConsole appends a console entry, keeping the last eventCap.
+func (l *EventLog) AddConsole(e ConsoleEntry) {
+	l.mu.Lock()
+	if len(l.console) < eventCap {
+		l.console = append(l.console, e)
+		l.mu.Unlock()
+		return
+	}
+	l.console[l.consoleHead] = e
+	l.consoleHead = (l.consoleHead + 1) % eventCap
+	l.mu.Unlock()
+}
+
+// Console returns a copy of the captured console entries in chronological order.
+func (l *EventLog) Console() []ConsoleEntry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]ConsoleEntry, 0, len(l.console))
+	if len(l.console) < eventCap {
+		return append(out, l.console...)
+	}
+	out = append(out, l.console[l.consoleHead:]...)
+	out = append(out, l.console[:l.consoleHead]...)
+	return out
+}
+
+func mergeNetworkEntry(cur *NetworkEntry, e NetworkEntry) {
+	if e.Method != "" {
+		cur.Method = e.Method
+	}
+	if e.URL != "" {
+		cur.URL = e.URL
+	}
+	if e.Status != 0 {
+		cur.Status = e.Status
+	}
+	if e.ResourceType != "" {
+		cur.ResourceType = e.ResourceType
+	}
+	if e.Failed != "" {
+		cur.Failed = e.Failed
+	}
+	if e.SessionID != "" {
+		cur.SessionID = e.SessionID
+	}
+	if e.TargetID != "" {
+		cur.TargetID = e.TargetID
+	}
+	if e.RequestHeaders != nil {
+		cur.RequestHeaders = e.RequestHeaders
+	}
+	if e.ResponseHeaders != nil {
+		cur.ResponseHeaders = e.ResponseHeaders
+	}
+	if e.MimeType != "" {
+		cur.MimeType = e.MimeType
+	}
+	if e.Body != "" {
+		cur.Body = e.Body
+	}
+	if e.BodyBase64 {
+		cur.BodyBase64 = true
+	}
+	if cur.StartedAt == 0 && e.StartedAt != 0 {
+		cur.StartedAt = e.StartedAt
+	}
+	if cur.WallTime == 0 && e.WallTime != 0 {
+		cur.WallTime = e.WallTime
+	}
+	if e.FinishedAt != 0 {
+		cur.FinishedAt = e.FinishedAt
+	}
+	if e.DurationMs != 0 {
+		cur.DurationMs = e.DurationMs
+	}
+	if e.StatusText != "" {
+		cur.StatusText = e.StatusText
+	}
+	if e.Protocol != "" {
+		cur.Protocol = e.Protocol
+	}
+	if e.RemoteIP != "" {
+		cur.RemoteIP = e.RemoteIP
+	}
+	if e.RemotePort != 0 {
+		cur.RemotePort = e.RemotePort
+	}
+	if e.PostData != "" {
+		cur.PostData = e.PostData
+	}
+	if e.PostDataMime != "" {
+		cur.PostDataMime = e.PostDataMime
+	}
+	if e.EncodedDataLength != 0 {
+		cur.EncodedDataLength = e.EncodedDataLength
+	}
+	if e.FromCache {
+		cur.FromCache = true
+	}
+	if e.BlockedReason != "" {
+		cur.BlockedReason = e.BlockedReason
+	}
+	if e.Canceled {
+		cur.Canceled = true
+	}
+	if len(e.Redirects) > 0 {
+		hops := append([]RedirectHop(nil), e.Redirects...)
+		for i := range hops {
+			if hops[i].Method == "" {
+				hops[i].Method = cur.Method
+			}
+		}
+		cur.Redirects = append(cur.Redirects, hops...)
+	}
+	if e.Timings != nil {
+		cur.Timings = e.Timings
+	}
+	if e.FrameID != "" {
+		cur.FrameID = e.FrameID
+	}
+	if e.LoaderID != "" {
+		cur.LoaderID = e.LoaderID
+	}
+	if cur.FinishedAt > 0 && cur.StartedAt > 0 {
+		cur.DurationMs = (cur.FinishedAt - cur.StartedAt) * 1000
+	}
+}
+
+// UpsertRequest inserts or merges a network entry by request id.
+func (l *EventLog) UpsertRequest(e NetworkEntry) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.byID == nil {
+		l.byID = make(map[string]int, eventCap)
+	}
+	if i, ok := l.byID[e.ID]; ok {
+		cur := &l.network[i]
+		mergeNetworkEntry(cur, e)
+		return
+	}
+	if len(l.network) < eventCap {
+		l.byID[e.ID] = len(l.network)
+		l.network = append(l.network, e)
+		return
+	}
+	oldID := l.network[l.head].ID
+	delete(l.byID, oldID)
+	l.network[l.head] = e
+	l.byID[e.ID] = l.head
+	l.head++
+	if l.head == eventCap {
+		l.head = 0
+	}
+}
+
+// Network returns the captured requests in chronological order.
+func (l *EventLog) Network() []NetworkEntry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]NetworkEntry, 0, len(l.network))
+	if len(l.network) < eventCap {
+		return append(out, l.network...)
+	}
+	out = append(out, l.network[l.head:]...)
+	out = append(out, l.network[:l.head]...)
+	return out
+}
+
+// NetworkByID returns one captured request.
+func (l *EventLog) NetworkByID(id string) (NetworkEntry, bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	i, ok := l.byID[id]
+	if !ok {
+		return NetworkEntry{}, false
+	}
+	return l.network[i], true
+}
+
+// TrackRequest counts a request as in flight until FinishRequest.
+func (l *EventLog) TrackRequest(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.active == nil {
+		l.active = map[string]bool{}
+	}
+	if !l.active[id] {
+		l.active[id] = true
+		l.inflight++
+	}
+}
+
+// FinishRequest marks a tracked request as no longer in flight.
+func (l *EventLog) FinishRequest(id string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.active[id] {
+		delete(l.active, id)
+		l.inflight--
+	}
+}
+
+// Inflight returns the number of requests currently in flight.
+func (l *EventLog) Inflight() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.inflight
+}
+
+func parseConsole(raw json.RawMessage) ConsoleEntry {
+	var e struct {
+		Type       string  `json:"type"`
+		Timestamp  float64 `json:"timestamp"`
+		StackTrace *struct {
+			CallFrames []struct {
+				URL          string `json:"url"`
+				LineNumber   int    `json:"lineNumber"`
+				ColumnNumber int    `json:"columnNumber"`
+				FunctionName string `json:"functionName"`
+			} `json:"callFrames"`
+		} `json:"stackTrace"`
+		Args []struct {
+			Value       json.RawMessage `json:"value"`
+			Description string          `json:"description"`
+		} `json:"args"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	parts := make([]string, 0, len(e.Args))
+	for _, a := range e.Args {
+		parts = append(parts, argText(a.Value, a.Description))
+	}
+	entry := ConsoleEntry{Type: e.Type, Text: strings.Join(parts, " "), Timestamp: e.Timestamp}
+	if e.StackTrace != nil && len(e.StackTrace.CallFrames) > 0 {
+		f := e.StackTrace.CallFrames[0]
+		entry.URL = f.URL
+		entry.Line = f.LineNumber + 1
+		entry.Column = f.ColumnNumber + 1
+		var frames []string
+		for _, cf := range e.StackTrace.CallFrames {
+			name := cf.FunctionName
+			if name == "" {
+				name = "<anonymous>"
+			}
+			frames = append(frames, "    at "+name+" ("+cf.URL+")")
+		}
+		entry.Stack = strings.Join(frames, "\n")
+	}
+	return entry
+}
+
+func argText(value json.RawMessage, desc string) string {
+	if len(value) == 0 || string(value) == "null" {
+		return desc
+	}
+	var s string
+	if err := json.Unmarshal(value, &s); err == nil {
+		return s
+	}
+	return strings.TrimSpace(string(value))
+}
+
+func headerValue(headers map[string]string, name string) string {
+	for k, v := range headers {
+		if strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return ""
+}
+
+func parseRequestWillBeSent(raw json.RawMessage) NetworkEntry {
+	var e struct {
+		RequestID string  `json:"requestId"`
+		Type      string  `json:"type"`
+		Timestamp float64 `json:"timestamp"`
+		WallTime  float64 `json:"wallTime"`
+		FrameID   string  `json:"frameId"`
+		LoaderID  string  `json:"loaderId"`
+		Request   struct {
+			Method   string            `json:"method"`
+			URL      string            `json:"url"`
+			Headers  map[string]string `json:"headers"`
+			PostData string            `json:"postData"`
+		} `json:"request"`
+		RedirectResponse *struct {
+			URL        string `json:"url"`
+			Status     int    `json:"status"`
+			StatusText string `json:"statusText"`
+		} `json:"redirectResponse"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	entry := NetworkEntry{
+		ID:             e.RequestID,
+		Method:         e.Request.Method,
+		URL:            e.Request.URL,
+		ResourceType:   e.Type,
+		RequestHeaders: e.Request.Headers,
+		StartedAt:      e.Timestamp,
+		WallTime:       e.WallTime,
+		PostData:       e.Request.PostData,
+		PostDataMime:   headerValue(e.Request.Headers, "Content-Type"),
+		FrameID:        e.FrameID,
+		LoaderID:       e.LoaderID,
+	}
+	if e.RedirectResponse != nil {
+		entry.Redirects = []RedirectHop{{
+			URL:        e.RedirectResponse.URL,
+			Status:     e.RedirectResponse.Status,
+			StatusText: e.RedirectResponse.StatusText,
+		}}
+	}
+	return entry
+}
+
+func parseResponseReceived(raw json.RawMessage) NetworkEntry {
+	var e struct {
+		RequestID string `json:"requestId"`
+		Type      string `json:"type"`
+		Response  struct {
+			Status            int               `json:"status"`
+			StatusText        string            `json:"statusText"`
+			URL               string            `json:"url"`
+			MimeType          string            `json:"mimeType"`
+			Headers           map[string]string `json:"headers"`
+			Protocol          string            `json:"protocol"`
+			RemoteIPAddress   string            `json:"remoteIPAddress"`
+			RemotePort        int               `json:"remotePort"`
+			EncodedDataLength float64           `json:"encodedDataLength"`
+			FromDiskCache     bool              `json:"fromDiskCache"`
+			FromServiceWorker bool              `json:"fromServiceWorker"`
+			Timing            *struct {
+				RequestTime       float64 `json:"requestTime"`
+				ProxyStart        float64 `json:"proxyStart"`
+				ProxyEnd          float64 `json:"proxyEnd"`
+				DNSStart          float64 `json:"dnsStart"`
+				DNSEnd            float64 `json:"dnsEnd"`
+				ConnectStart      float64 `json:"connectStart"`
+				ConnectEnd        float64 `json:"connectEnd"`
+				SSLStart          float64 `json:"sslStart"`
+				SSLEnd            float64 `json:"sslEnd"`
+				SendStart         float64 `json:"sendStart"`
+				SendEnd           float64 `json:"sendEnd"`
+				ReceiveHeadersEnd float64 `json:"receiveHeadersEnd"`
+			} `json:"timing"`
+		} `json:"response"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	r := e.Response
+	entry := NetworkEntry{
+		ID:                e.RequestID,
+		Status:            r.Status,
+		StatusText:        r.StatusText,
+		URL:               r.URL,
+		MimeType:          r.MimeType,
+		ResponseHeaders:   r.Headers,
+		Protocol:          r.Protocol,
+		RemoteIP:          r.RemoteIPAddress,
+		RemotePort:        r.RemotePort,
+		EncodedDataLength: r.EncodedDataLength,
+		FromCache:         r.FromDiskCache || r.FromServiceWorker,
+	}
+	if r.Timing != nil {
+		wait := r.Timing.ReceiveHeadersEnd - r.Timing.SendEnd
+		if wait < 0 {
+			wait = 0
+		}
+		entry.Timings = &ResourceTiming{
+			RequestTime:       r.Timing.RequestTime,
+			ProxyStart:        r.Timing.ProxyStart,
+			ProxyEnd:          r.Timing.ProxyEnd,
+			DNSStart:          r.Timing.DNSStart,
+			DNSEnd:            r.Timing.DNSEnd,
+			ConnectStart:      r.Timing.ConnectStart,
+			ConnectEnd:        r.Timing.ConnectEnd,
+			SSLStart:          r.Timing.SSLStart,
+			SSLEnd:            r.Timing.SSLEnd,
+			SendStart:         r.Timing.SendStart,
+			SendEnd:           r.Timing.SendEnd,
+			ReceiveHeadersEnd: r.Timing.ReceiveHeadersEnd,
+			WaitMs:            wait,
+		}
+	}
+	return entry
+}
+
+func parseLoadingFailed(raw json.RawMessage) NetworkEntry {
+	var e struct {
+		RequestID     string  `json:"requestId"`
+		ErrorText     string  `json:"errorText"`
+		BlockedReason string  `json:"blockedReason"`
+		Canceled      bool    `json:"canceled"`
+		Timestamp     float64 `json:"timestamp"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	return NetworkEntry{
+		ID:            e.RequestID,
+		Failed:        e.ErrorText,
+		BlockedReason: e.BlockedReason,
+		Canceled:      e.Canceled,
+		FinishedAt:    e.Timestamp,
+	}
+}
+
+// PageError is one uncaught JavaScript exception or browser log entry.
+type PageError struct {
+	Kind      string  `json:"kind"`   // "exception" | "log"
+	Source    string  `json:"source"` // "js", "network", "security", "deprecation", "violation", "other"
+	Level     string  `json:"level"`  // "error", "warning", "info", "verbose"
+	Text      string  `json:"text"`
+	URL       string  `json:"url,omitempty"`
+	Line      int     `json:"line,omitempty"`   // 1-based for exceptions; CDP value for log entries
+	Column    int     `json:"column,omitempty"` // 1-based for exceptions; CDP value for log entries
+	Stack     string  `json:"stack,omitempty"`
+	Timestamp float64 `json:"timestamp"` // seconds since epoch
+	Seq       int64   `json:"seq"`
+	SessionID string  `json:"sessionId,omitempty"`
+	TargetID  string  `json:"targetId,omitempty"`
+}
+
+// AddError appends an error entry to the bounded ring and assigns its sequence.
+func (l *EventLog) AddError(e PageError) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.errorSeq++
+	e.Seq = l.errorSeq
+	if l.errors == nil {
+		l.errors = make([]PageError, 0, eventCap)
+	}
+	if len(l.errors) < eventCap {
+		l.errors = append(l.errors, e)
+		return
+	}
+	l.errors[l.errorHead] = e
+	l.errorHead = (l.errorHead + 1) % eventCap
+}
+
+// Errors returns a copy of the captured page errors in chronological order.
+func (l *EventLog) Errors() []PageError {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]PageError, 0, len(l.errors))
+	if len(l.errors) < eventCap {
+		return append(out, l.errors...)
+	}
+	out = append(out, l.errors[l.errorHead:]...)
+	out = append(out, l.errors[:l.errorHead]...)
+	return out
+}
+
+// parseExceptionThrown converts a CDP Runtime.exceptionThrown payload into a
+// PageError. CDP line and column are zero-based; the public PageError values
+// are one-based for exceptions.
+func parseExceptionThrown(raw json.RawMessage) PageError {
+	var e struct {
+		Timestamp        float64 `json:"timestamp"`
+		ExceptionDetails struct {
+			Text         string `json:"text"`
+			LineNumber   int    `json:"lineNumber"`
+			ColumnNumber int    `json:"columnNumber"`
+			URL          string `json:"url"`
+			StackTrace   struct {
+				CallFrames []struct {
+					FunctionName string `json:"functionName"`
+					URL          string `json:"url"`
+					LineNumber   int    `json:"lineNumber"`
+					ColumnNumber int    `json:"columnNumber"`
+				} `json:"callFrames"`
+			} `json:"stackTrace"`
+			Exception *struct {
+				Type        string `json:"type"`
+				Subtype     string `json:"subtype"`
+				ClassName   string `json:"className"`
+				Description string `json:"description"`
+			} `json:"exception"`
+		} `json:"exceptionDetails"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	d := e.ExceptionDetails
+	desc := ""
+	if d.Exception != nil {
+		desc = d.Exception.Description
+	}
+	text := strings.TrimSpace(d.Text)
+	if desc != "" {
+		first := desc
+		if i := strings.IndexByte(first, '\n'); i >= 0 {
+			first = first[:i]
+		}
+		if text != "" && !strings.Contains(first, text) {
+			text = text + " " + first
+		} else {
+			text = first
+		}
+	}
+	if text == "" {
+		text = "Uncaught exception"
+	}
+	url := d.URL
+	if url == "" && len(d.StackTrace.CallFrames) > 0 {
+		url = d.StackTrace.CallFrames[0].URL
+	}
+	stack := desc
+	if stack == "" && len(d.StackTrace.CallFrames) > 0 {
+		frames := make([]string, 0, len(d.StackTrace.CallFrames))
+		for _, f := range d.StackTrace.CallFrames {
+			name := f.FunctionName
+			if name == "" {
+				name = "<anonymous>"
+			}
+			frames = append(frames, fmt.Sprintf("    at %s (%s:%d:%d)", name, f.URL, f.LineNumber+1, f.ColumnNumber+1))
+		}
+		stack = strings.Join(frames, "\n")
+	}
+	return PageError{
+		Kind:      "exception",
+		Source:    "js",
+		Level:     "error",
+		Text:      text,
+		URL:       url,
+		Line:      d.LineNumber + 1,
+		Column:    d.ColumnNumber + 1,
+		Stack:     stack,
+		Timestamp: e.Timestamp,
+	}
+}
+
+// parseLogEntryAdded converts a CDP Log.entryAdded payload into a PageError.
+// Log entries already carry their own coordinates (0 means unspecified).
+func parseLogEntryAdded(raw json.RawMessage) PageError {
+	var e struct {
+		Entry struct {
+			Source         string  `json:"source"`
+			Level          string  `json:"level"`
+			Text           string  `json:"text"`
+			URL            string  `json:"url"`
+			LineNumber     int     `json:"lineNumber"`
+			ColumnNumber   int     `json:"columnNumber"`
+			Timestamp      float64 `json:"timestamp"`
+			NetworkRequest string  `json:"networkRequestId"`
+		} `json:"entry"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	return PageError{
+		Kind:      "log",
+		Source:    e.Entry.Source,
+		Level:     e.Entry.Level,
+		Text:      e.Entry.Text,
+		URL:       e.Entry.URL,
+		Line:      e.Entry.LineNumber,
+		Column:    e.Entry.ColumnNumber,
+		Timestamp: e.Entry.Timestamp,
+	}
+}

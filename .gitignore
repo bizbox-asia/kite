@@ -1,0 +1,50 @@
+# Non-public working files, runtime state and internal docs.
+# benchmark/ is public and intentionally NOT ignored here.
+tmp/
+/docs/internal/
+/uploads/
+testdata/
+kite-profile.json*
+DevToolsActivePort
+*/tmp
+# Build and test artifacts
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+*.prof
+*.pprof
+*.log
+coverage.out
+coverage.html
+
+# Benchmark evidence under benchmark/ is public: keep logs and profiles trackable
+!benchmark/**/*.log
+!benchmark/**/*.prof
+
+# Secrets and keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+
+# Temp / backup / OS / editor files
+*.tmp
+*.bak
+*.orig
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/

@@ -1,0 +1,253 @@
+// Package mcp exposes Kite over the Model Context Protocol (stdio).
+package mcp
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"sync"
+
+	"github.com/bizbox-asia/kite/pkg/kite"
+)
+
+// Options configures the MCP server.
+type Options struct {
+	ServerName    string
+	ServerVersion string
+	// CDPEndpoint attaches to a running browser instead of launching one.
+	CDPEndpoint    string
+	BrowserOptions []kite.Option
+	// OutputDir confines all file outputs (default <cwd>/tmp).
+	OutputDir string
+	// AllowAbsolutePaths allows absolute paths inside OutputDir.
+	AllowAbsolutePaths bool
+	// Overwrite allows overwriting existing output files.
+	Overwrite bool
+	// UploadRoots restricts files accepted by upload_file/drop (default
+	// <cwd>/uploads).
+	UploadRoots []string
+	// IncludeSecrets returns plaintext password values from snapshot and
+	// get_attribute. Off by default.
+	IncludeSecrets bool
+	// Stderr is where audit messages are written (default os.Stderr).
+	Stderr io.Writer
+	// NavigateSettle controls whether navigations wait for the adaptive DOM
+	// settle period after readyState complete. Nil uses the Kite default (true).
+	NavigateSettle *bool
+}
+
+// Server is a minimal MCP stdio server backed by Kite.
+type Server struct {
+	opts  Options
+	tools []Tool
+
+	mu      sync.Mutex
+	browser *kite.Browser
+	page    *kite.Page
+	pages   map[string]*kite.Page
+}
+
+// New creates a server. Nothing is launched until the first tool that needs a
+// page.
+func New(opts Options) *Server {
+	if opts.ServerName == "" {
+		opts.ServerName = "Kite MCP"
+	}
+	if opts.ServerVersion == "" {
+		opts.ServerVersion = "0.1.0"
+	}
+	return &Server{opts: opts, tools: toolDefs(), pages: map[string]*kite.Page{}}
+}
+
+func (s *Server) pathPolicy() PathPolicy {
+	return PathPolicy{
+		Root:           s.opts.OutputDir,
+		AllowAbsolute:  s.opts.AllowAbsolutePaths,
+		AllowOverwrite: s.opts.Overwrite,
+	}
+}
+
+func (s *Server) logStderr(format string, args ...any) {
+	w := s.opts.Stderr
+	if w == nil {
+		w = os.Stderr
+	}
+	_, _ = fmt.Fprintf(w, format+"\n", args...)
+}
+
+// Tool is one MCP tool definition.
+type Tool struct {
+	Name        string           `json:"name"`
+	Title       string           `json:"title"`
+	Description string           `json:"description"`
+	InputSchema map[string]any   `json:"inputSchema"`
+	Annotations *ToolAnnotations `json:"annotations,omitempty"`
+}
+
+// ToolAnnotations carries the MCP behavior hints for one tool. The boolean
+// fields deliberately have no omitempty: clients distinguish an explicit
+// false from an omitted hint.
+type ToolAnnotations struct {
+	ReadOnlyHint    bool `json:"readOnlyHint"`
+	DestructiveHint bool `json:"destructiveHint"`
+	IdempotentHint  bool `json:"idempotentHint"`
+	OpenWorldHint   bool `json:"openWorldHint"`
+}
+
+// Content is one block of a tool result.
+type Content struct {
+	Type string `json:"type"`
+	Text string `json:"text,omitempty"`
+}
+
+// ToolResult is the result of tools/call.
+type ToolResult struct {
+	Content []Content `json:"content"`
+	IsError bool      `json:"isError,omitempty"`
+}
+
+type request struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params,omitempty"`
+}
+
+type response struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id,omitempty"`
+	Result  any             `json:"result,omitempty"`
+	Error   *rpcError       `json:"error,omitempty"`
+}
+
+type rpcError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+	Data    any    `json:"data,omitempty"`
+}
+
+func (e *rpcError) Error() string { return fmt.Sprintf("%d: %s", e.Code, e.Message) }
+
+const (
+	codeParseError     = -32700
+	codeInvalidRequest = -32600
+	codeMethodNotFound = -32601
+	codeInvalidParams  = -32602
+	codeInternalError  = -32603
+)
+
+// Serve reads JSON-RPC messages from r and writes responses to w until r is
+// closed. stdout must carry nothing but protocol messages.
+func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
+	defer func() { _ = s.Close() }()
+
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
+	enc := json.NewEncoder(w)
+	var writeMu sync.Mutex
+	write := func(v any) {
+		writeMu.Lock()
+		defer writeMu.Unlock()
+		_ = enc.Encode(v)
+	}
+
+	for scanner.Scan() {
+		line := bytes.TrimSpace(scanner.Bytes())
+		if len(line) == 0 {
+			continue
+		}
+		var req request
+		if err := json.Unmarshal(line, &req); err != nil {
+			write(response{JSONRPC: "2.0", ID: json.RawMessage("null"), Error: &rpcError{Code: codeParseError, Message: "parse error"}})
+			continue
+		}
+		if req.ID == nil {
+			continue // notification: initialized, cancelled, ...
+		}
+		if resp := s.handle(ctx, req); resp != nil {
+			write(resp)
+		}
+	}
+	return scanner.Err()
+}
+
+func (s *Server) handle(ctx context.Context, req request) *response {
+	resp := &response{JSONRPC: "2.0", ID: req.ID}
+	switch req.Method {
+	case "initialize":
+		resp.Result = map[string]any{
+			"protocolVersion": "2024-11-05",
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo":      map[string]any{"name": s.opts.ServerName, "version": s.opts.ServerVersion},
+		}
+	case "ping":
+		resp.Result = map[string]any{}
+	case "tools/list":
+		resp.Result = map[string]any{"tools": s.tools}
+	case "tools/call":
+		var params struct {
+			Name      string         `json:"name"`
+			Arguments map[string]any `json:"arguments"`
+		}
+		if err := json.Unmarshal(req.Params, &params); err != nil {
+			resp.Error = &rpcError{Code: codeInvalidParams, Message: "invalid tools/call params: " + err.Error()}
+			break
+		}
+		result, rpcErr := s.callTool(ctx, params.Name, params.Arguments)
+		if rpcErr != nil {
+			resp.Error = rpcErr
+			break
+		}
+		resp.Result = result
+	default:
+		resp.Error = &rpcError{Code: codeMethodNotFound, Message: "method not found: " + req.Method}
+	}
+	return resp
+}
+
+func (s *Server) currentPage(ctx context.Context) (*kite.Page, error) {
+	if _, err := s.ensureBrowser(ctx); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.page == nil {
+		p, err := s.browser.Page(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		s.page = p
+		s.pages[p.TargetID] = p
+	}
+	return s.page, nil
+}
+
+// Close shuts the browser down (attach mode leaves it running).
+func (s *Server) Close() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.browser == nil {
+		return nil
+	}
+	err := s.browser.Close()
+	s.browser = nil
+	s.page = nil
+	s.pages = map[string]*kite.Page{}
+	return err
+}
+
+func argString(args map[string]any, key string) (string, error) {
+	raw, ok := args[key]
+	if !ok || raw == nil {
+		return "", fmt.Errorf("missing %s", key)
+	}
+	v, ok := raw.(string)
+	if !ok {
+		return "", fmt.Errorf("%s must be a string, got %T", key, raw)
+	}
+	return v, nil
+}

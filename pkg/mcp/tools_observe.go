@@ -1,0 +1,310 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/bizbox-asia/kite/pkg/kite"
+)
+
+// callExtraObserve handles page observation tools: list_frames, wait, read,
+// grep, get_html, list_console_messages, list_network_requests,
+// get_network_request.
+func (s *Server) callExtraObserve(ctx context.Context, name string, args map[string]any) (ToolResult, bool, *rpcError) {
+	switch name {
+	case "list_frames":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		frames, err := p.Frames(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return jsonText(frames), true, nil
+
+	case "wait":
+		selector, _ := args["selector"].(string)
+		text, _ := args["text"].(string)
+		state, _ := args["state"].(string)
+		js, _ := args["js"].(string)
+		urlArg, _ := args["url"].(string)
+		frame, _ := args["frame"].(string)
+		networkIdle, _ := args["network_idle"].(bool)
+		textHidden, _ := args["text_hidden"].(bool)
+		timeout := 30 * time.Second
+		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
+			timeout = time.Duration(ms) * time.Millisecond
+		}
+		if raw, ok := args["time"]; ok && raw != nil {
+			secs, isNum := numberArg(args, "time")
+			if !isNum {
+				return toolError(errors.New("wait: time must be a number")), true, nil
+			}
+			if selector != "" || text != "" || state != "" || textHidden || js != "" || urlArg != "" || frame != "" || networkIdle {
+				return toolError(errors.New("wait: time cannot be combined with other conditions")), true, nil
+			}
+			d := time.Duration(secs * float64(time.Second))
+			if d < 0 {
+				return toolError(errors.New("wait: time must be >= 0")), true, nil
+			}
+			if err := kite.Sleep(ctx, d); err != nil {
+				return toolError(err), true, nil
+			}
+			return toolText(fmt.Sprintf("Waited %s", d)), true, nil
+		}
+		if selector == "" && text == "" && state == "" && !textHidden && js == "" && urlArg == "" && frame == "" && !networkIdle {
+			return toolError(errors.New("wait requires selector, text, state, js, network_idle, url or text_hidden")), true, nil
+		}
+		if state != "" && selector == "" {
+			return toolError(errors.New("wait: state requires selector")), true, nil
+		}
+		if textHidden && text == "" {
+			return toolError(errors.New("wait: text_hidden requires text")), true, nil
+		}
+		if selector != "" || text != "" || state != "" || textHidden || js != "" || urlArg != "" || frame != "" {
+			p, err := s.currentPage(ctx)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			if err := p.Wait(ctx, kite.WaitOptions{
+				Selector:   selector,
+				State:      state,
+				Text:       text,
+				TextHidden: textHidden,
+				URL:        urlArg,
+				Frame:      frame,
+				JS:         js,
+				Timeout:    timeout,
+			}); err != nil {
+				return toolError(err), true, nil
+			}
+		}
+		if networkIdle {
+			b, err := s.ensureBrowser(ctx)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			if err := b.WaitNetworkIdle(ctx, 300*time.Millisecond, timeout); err != nil {
+				return toolError(err), true, nil
+			}
+		}
+		return toolText("Wait succeeded"), true, nil
+
+	case "read":
+		selector, _ := args["selector"].(string)
+		offset := 0
+		if raw, ok := args["offset"]; ok && raw != nil {
+			n, isNum := numberArg(args, "offset")
+			if !isNum {
+				return toolError(errors.New("read: offset must be a number")), true, nil
+			}
+			if n < 0 {
+				return toolError(fmt.Errorf("read: offset must be >= 0, got %d", int(n))), true, nil
+			}
+			offset = int(n)
+		}
+		maxChars := 0
+		if raw, ok := args["max_chars"]; ok && raw != nil {
+			n, isNum := numberArg(args, "max_chars")
+			if !isNum {
+				return toolError(errors.New("read: max_chars must be a number")), true, nil
+			}
+			if n < 0 {
+				return toolError(fmt.Errorf("read: max_chars must be >= 0, got %d", int(n))), true, nil
+			}
+			maxChars = int(n)
+		}
+		maxInline := 65536
+		if raw, ok := args["max_inline"]; ok && raw != nil {
+			n, isNum := numberArg(args, "max_inline")
+			if !isNum {
+				return toolError(errors.New("read: max_inline must be a number > 0")), true, nil
+			}
+			if n <= 0 {
+				return toolError(errors.New("read: max_inline must be > 0")), true, nil
+			}
+			maxInline = int(n)
+		}
+		closedDetails, _ := args["closed_details"].(string)
+		if raw, ok := args["closed_details"]; ok && raw != nil {
+			str, isString := raw.(string)
+			if !isString {
+				return toolError(errors.New("read: closed_details must be a string")), true, nil
+			}
+			closedDetails = str
+		}
+		includeHidden, _ := args["include_hidden"].(bool)
+		if raw, ok := args["include_hidden"]; ok && raw != nil {
+			v, isBool := raw.(bool)
+			if !isBool {
+				return toolError(errors.New("read: include_hidden must be a boolean")), true, nil
+			}
+			includeHidden = v
+		}
+		saveTo, _ := args["save_to"].(string)
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		full, err := p.Read(ctx, kite.ReadOptions{Selector: selector, ClosedDetails: closedDetails, IncludeHidden: includeHidden})
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		policy := s.pathPolicy()
+		if saveTo != "" {
+			path, err := policy.WriteFile(saveTo, []byte(full))
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			return toolText(fmt.Sprintf("Saved read to %s (%d bytes)", path, len(full))), true, nil
+		}
+		if len(full) > maxInline {
+			autoRel := fmt.Sprintf("reads/read-%d.md", time.Now().UnixNano())
+			path, err := policy.WriteFile(autoRel, []byte(full))
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			previewMax := maxChars
+			if previewMax == 0 {
+				previewMax = 4000
+			}
+			preview, err := p.Read(ctx, kite.ReadOptions{
+				Selector:      selector,
+				Offset:        offset,
+				MaxChars:      previewMax,
+				ClosedDetails: closedDetails,
+				IncludeHidden: includeHidden,
+			})
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			return toolText(fmt.Sprintf("Saved to %s (%d bytes)\n\n%s", path, len(full), preview)), true, nil
+		}
+		md, err := p.Read(ctx, kite.ReadOptions{
+			Selector:      selector,
+			Offset:        offset,
+			MaxChars:      maxChars,
+			ClosedDetails: closedDetails,
+			IncludeHidden: includeHidden,
+		})
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText(md), true, nil
+
+	case "grep":
+		pattern, err := argString(args, "pattern")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		var opts kite.GrepOptions
+		opts.Over, _ = args["over"].(string)
+		opts.Regex, _ = args["regex"].(bool)
+		if lim, ok := numberArg(args, "limit"); ok {
+			opts.Limit = int(lim)
+		}
+		lines, err := p.Grep(ctx, pattern, opts)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return jsonText(lines), true, nil
+
+	case "get_html":
+		ref, _ := args["ref"].(string)
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		html, err := p.GetHTML(ctx, ref)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText(html), true, nil
+
+	case "list_console_messages":
+		b, err := s.ensureBrowser(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		var levels []string
+		if raw, ok := args["levels"]; ok && raw != nil {
+			levels, err = decodeArg[[]string](args, "levels")
+			if err != nil {
+				return toolError(err), true, nil
+			}
+		}
+		type consoleResult struct {
+			RuntimeEventsEnabled bool                `json:"runtime_events_enabled"`
+			Messages             []kite.ConsoleEntry `json:"messages"`
+			Errors               []kite.PageError    `json:"errors"`
+			Warning              string              `json:"warning,omitempty"`
+		}
+		out := consoleResult{
+			RuntimeEventsEnabled: b.RuntimeEventsEnabled(),
+			Messages:             make([]kite.ConsoleEntry, 0),
+			Errors:               make([]kite.PageError, 0),
+		}
+		if !out.RuntimeEventsEnabled {
+			out.Warning = "runtime events disabled; start the server with --runtime-events to capture console messages and page errors"
+			return jsonText(out), true, nil
+		}
+		want := make(map[string]bool, len(levels))
+		for _, l := range levels {
+			want[strings.ToLower(l)] = true
+		}
+		match := func(level string) bool {
+			return len(want) == 0 || want[strings.ToLower(level)]
+		}
+		for _, m := range b.Console() {
+			if match(m.Type) {
+				out.Messages = append(out.Messages, m)
+			}
+		}
+		for _, e := range b.Errors() {
+			if match(e.Level) {
+				out.Errors = append(out.Errors, e)
+			}
+		}
+		return jsonText(out), true, nil
+
+	case "list_network_requests":
+		b, err := s.ensureBrowser(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return jsonText(b.Network()), true, nil
+
+	case "get_network_request":
+		id, err := argString(args, "id")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		b, err := s.ensureBrowser(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		entry, ok := b.NetworkRequest(id)
+		if !ok {
+			return toolError(fmt.Errorf("unknown request id %s", id)), true, nil
+		}
+		if wantBody, _ := args["body"].(bool); wantBody {
+			body, b64, err := b.NetworkRequestBody(ctx, id)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			entry.Body = body
+			entry.BodyBase64 = b64
+		}
+		return jsonText(entry), true, nil
+
+	}
+	return ToolResult{}, false, nil
+}

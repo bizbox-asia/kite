@@ -1,0 +1,20 @@
+File: kite.test.exe
+Build ID: <temp>\go-build1611004648\b001\kite.test.exe2026-12-25 02:32:55.3858362 +0700 +07
+Type: alloc_space
+Time: 2026-12-25 02:33:09 +07
+Showing nodes accounting for 314.28MB, 94.58% of 332.27MB total
+Dropped 179 nodes (cum <= 1.66MB)
+Showing top 12 nodes out of 32
+      flat  flat%   sum%        cum   cum%
+  299.26MB 90.06% 90.06%   299.26MB 90.06%  github.com/bizbox/kite.(*Page).Find
+    9.01MB  2.71% 92.78%     9.01MB  2.71%  internal/bytealg.MakeNoZero
+    3.50MB  1.05% 93.83%   144.61MB 43.52%  github.com/bizbox/kite.(*Page).Grep
+    2.51MB  0.76% 94.58%     2.51MB  0.76%  runtime.mallocgc
+         0     0% 94.58%     3.55MB  1.07%  encoding/json.Unmarshal (inline)
+         0     0% 94.58%     4.05MB  1.22%  encoding/json/v2.Unmarshal
+         0     0% 94.58%     2.02MB  0.61%  encoding/json/v2.makeSliceArshaler.func3
+         0     0% 94.58%     4.05MB  1.22%  encoding/json/v2.makeStructArshaler.func3
+         0     0% 94.58%     4.05MB  1.22%  encoding/json/v2.unmarshalDecode
+         0     0% 94.58%     3.05MB  0.92%  github.com/bizbox/kite.(*Page).Snapshot
+         0     0% 94.58%   170.18MB 51.22%  github.com/bizbox/kite.BenchmarkFind
+         0     0% 94.58%   147.66MB 44.44%  github.com/bizbox/kite.BenchmarkLayerGrepSnapshot

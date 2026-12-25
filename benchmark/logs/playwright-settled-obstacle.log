@@ -1,0 +1,34 @@
+static                   baseline   PASS min=  127.1ms med=  151.3ms  baseline: HTML parse + querySelectorAll
+dom-build                perf       PASS min=  270.4ms med=  306.6ms  vanilla-JS DOM throughput (build 5000 rows)
+react                    frameworks PASS min=  148.7ms med=  159.3ms  client-side React render (full client-side rendering, not just static HTML)
+preact                   frameworks PASS min=  136.6ms med=  170.5ms  client-side Preact render via h()/render() (100-item list)
+vue                      frameworks PASS min=  139.5ms med=  167.0ms  client-side Vue 3 render via createApp/mount (100-item list)
+ssr-hydrate              modern-web PASS min=  131.4ms med=  156.7ms  SSR hydration: server-rendered <ul> of 10 <li> ships in the initial HTML, then Preact hydrate() (../vendor/preact.umd.js) attaches client-side over the existing DOM. The hydrated component runs on the client and computes a checksum (sum of indices 0..9 = 45) the static HTML never contained, and marks the status node 'client', proving the client took over the pre-rendered markup.
+es-modules               modern-web PASS min=  136.4ms med=  151.6ms  ES modules / code-splitting: <script type=module> statically imports ../modules/util.js (PREFIX + sum(range(5))=10) and does a runtime dynamic import() of ../modules/lazy.js, a code-split chunk that itself imports util.js (lazy.fib(10)=55, lazy.total([0..4])=10). Proves obscura runs module scripts, resolves nested static+dynamic module graphs, and settles on the async chunk load.
+observer-intersection    modern-web PASS min=  475.6ms med=  495.7ms  infinite-scroll/lazy-load: IntersectionObserver on a sentinel fires the callback, appends batches of 10 until 50 items are loaded, then disconnects and reports the total card count
+observer-mutation        modern-web PASS min=  125.8ms med=  127.9ms  MutationObserver childList: observing a container, appending 3 children delivers 3 mutation records (3 added nodes total, 3 children), recorded in the MO callback
+storage-roundtrip        modern-web PASS min=  151.9ms med=  155.2ms  Web Storage round-trip: setItem to localStorage and sessionStorage, read both back, and report values plus each store's length (1 each)
+raf-update               modern-web PASS min=  377.3ms med=  387.7ms  requestAnimationFrame-driven DOM update: a 2-frame rAF chain advances a counter and writes the final value into the DOM after the frames run
+modern-js-lang           modern-web PASS min=  121.6ms med=  125.5ms  modern ES language surface in one assert: optional chaining (?.) + nullish coalescing (??), array/object destructuring with defaults, array+object spread, template literals, Map/Set, BigInt arithmetic past Number.MAX_SAFE_INTEGER, Array.flatMap, Array.prototype.at(-1), and Object.fromEntries
+modern-js-platform       modern-web PASS min=  120.9ms med=  124.5ms  modern platform APIs via top-level async/await: Promise.allSettled (mixed fulfil/reject), Promise.any (first winner), structuredClone deep-copy independence, AbortController + AbortSignal.aborted state flip, TextEncoder/TextDecoder UTF-8 round-trip of multi-byte chars (12 bytes), crypto.randomUUID v4 shape, and async crypto.subtle.digest SHA-256 of "abc" (known-answer ba7816bf8f01)
+spa-mini-app             modern-web PASS min=  126.0ms med=  153.9ms  composite SPA: same-origin fetch() of a JSON dataset, a pushState client-side router, a Preact list view then a detail view after navigating to /article/<slug>, with a shared store (list count + selection) persisted across the client-side navigation
+async-render             capability PASS min=  125.1ms med=  129.6ms  fetch() same-origin JSON then render (async settle)
+spa-router               capability PASS min=  137.2ms med=  152.2ms  pushState client-side routing
+timers                   capability PASS min=  388.0ms med=  420.6ms  setTimeout chain + microtask (event-loop settle)
+web-component            web-api    PASS min=  128.5ms med=  138.6ms  custom element + shadow DOM render
+url                      web-api    PASS min=  126.0ms med=  154.0ms  WHATWG URL parser: decompose https://u:p@h.test:8/a?x=1#y into protocol/username/password/hostname/port/host/pathname/search/hash
+textdecoder              web-api    PASS min=  127.0ms med=  153.1ms  TextDecoder legacy charset: new TextDecoder('shift_jis').decode([0x82,0xA0]) yields the Japanese hiragana Òüé via the Encoding Standard index tables
+fileapi                  web-api    PASS min=  139.9ms med=  151.4ms  File API: Blob construction (size 18) plus async FileReader.readAsText load event returning the concatenated blob text
+range                    web-api    PASS min=  131.8ms med=  153.9ms  Range: createRange + selectNodeContents over a 3-child container, toString walks the subtree (offsets 0..3)
+selection                web-api    FAIL min= 3149.2ms med= 3158.1ms  expected "sel:1:onetwothree", got "sel:1:one\n\ntwo\n\nthree"
+custom-element           web-api    PASS min=  133.9ms med=  150.1ms  Custom element: customElements.define upgrades the connected element and connectedCallback sets its content
+dialog                   web-api    PASS min=  141.7ms med=  154.9ms  HTMLDialogElement: showModal sets open=true, close('confirmed') clears open and sets returnValue
+input-step               web-api    PASS min=  130.1ms med=  157.4ms  HTMLInputElement number: valueAsNumber reads 10, stepUp(3) advances by 3*step(5) to 25 and reflects into value
+extract-article          extraction FAIL min=  128.6ms med=  148.7ms  should not contain ["Sign in to your account","subscribe to our newsletter","Related links and advertising","All rights reserved"]
+extract-markdown         extraction FAIL min=  126.8ms med=  143.8ms  Playwright has no built-in markdown extraction
+extract-links            extraction PASS min=  124.7ms med=  146.4ms  --dump links: harvests every anchor href from the rendered page
+extract-html             extraction PASS min=  129.2ms med=  152.1ms  --dump html: serializes the live DOM including a JS-injected element to prove rendered state is captured
+fingerprint              scraping   FAIL min= 3151.2ms med= 3171.4ms  expected "fp:chrome=1:wdclean=1:plat=Win32:lang=en-US:tz=Europe/Berlin", got "fp:chrome=1:wdclean=0:plat=Win32:lang=en-US:tz=Europe/Berlin"
+cookies                  scraping   PASS min=  136.7ms med=  154.2ms  document.cookie round-trip: cookies written from JS are read back from a real cookie jar
+charset-shiftjis         scraping   PASS min=  134.9ms med=  145.4ms  charset meta-sniff: page stored as raw Shift_JIS bytes with <meta charset=shift_jis>; obscura decodes the body to correct Japanese text
+summary: 29/33 stages passed; runs=5 warmup=1
