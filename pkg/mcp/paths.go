@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // PathPolicy confines every file read and write performed by the MCP server to
@@ -280,40 +281,64 @@ func (p PathPolicy) WriteFile(rel string, data []byte) (string, error) {
 	}
 	defer func() { _ = root.Close() }()
 	nativeRel := filepath.FromSlash(relSlash)
-	if dir := filepath.Dir(nativeRel); dir != "." && dir != "" {
+	dir := filepath.Dir(nativeRel)
+	if dir != "." && dir != "" {
 		if err := root.MkdirAll(dir, 0o700); err != nil {
 			return "", fmt.Errorf("create output directory for %q: %w", rel, err)
 		}
 	}
-	flags := os.O_CREATE | os.O_WRONLY
-	if p.AllowOverwrite {
-		flags |= os.O_TRUNC
-	} else {
-		flags |= os.O_EXCL
+	if !p.AllowOverwrite {
+		if _, err := root.Stat(nativeRel); err == nil {
+			return "", fmt.Errorf("open output %q: %w", rel, fs.ErrExist)
+		}
 	}
-	f, err := root.OpenFile(nativeRel, flags, 0o600)
+	base := filepath.Base(nativeRel)
+	tmpName := fmt.Sprintf(".kite-tmp-%d-%s", time.Now().UnixNano(), base)
+	if len(tmpName) > 120 {
+		tmpName = tmpName[:120]
+	}
+	tmpRel := tmpName
+	if dir != "." && dir != "" {
+		tmpRel = filepath.Join(dir, tmpName)
+	}
+	f, err := root.OpenFile(tmpRel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	if err != nil {
 		return "", fmt.Errorf("open output %q: %w", rel, err)
 	}
+	cleanup := func() { _ = root.Remove(tmpRel) }
 	fi, err := f.Stat()
 	if err != nil {
 		_ = f.Close()
+		cleanup()
 		return "", err
 	}
 	if !fi.Mode().IsRegular() {
 		_ = f.Close()
+		cleanup()
 		return "", fmt.Errorf("output %q: not a regular file", rel)
 	}
 	if _, err := f.Write(data); err != nil {
 		_ = f.Close()
+		cleanup()
 		return "", err
 	}
 	if err := f.Chmod(0o600); err != nil && !errors.Is(err, fs.ErrInvalid) {
 		_ = f.Close()
+		cleanup()
+		return "", err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		cleanup()
 		return "", err
 	}
 	if err := f.Close(); err != nil {
+		cleanup()
 		return "", err
+	}
+	if err := root.Rename(tmpRel, nativeRel); err != nil {
+		cleanup()
+		return "", fmt.Errorf("commit output %q: %w", rel, err)
 	}
 	return abs, nil
 }

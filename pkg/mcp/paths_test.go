@@ -232,3 +232,22 @@ func TestPathPolicyAllowAbsoluteWithinRoot(t *testing.T) {
 		t.Fatal("absolute path outside root should be rejected even when AllowAbsolute is true")
 	}
 }
+
+func TestPathPolicyWriteFileAtomicAndNoTempLeftover(t *testing.T) {
+	root := t.TempDir()
+	p := PathPolicy{Root: root, AllowOverwrite: true}
+	if _, err := p.WriteFile("sub/a.txt", []byte("first")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.WriteFile("sub/a.txt", []byte("second")); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(root, "sub", "a.txt"))
+	if err != nil || string(got) != "second" {
+		t.Fatalf("got %q err=%v", string(got), err)
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "sub"))
+	if err != nil || len(entries) != 1 || entries[0].Name() != "a.txt" {
+		t.Fatalf("unexpected entries in sub dir: %+v err=%v", entries, err)
+	}
+}
