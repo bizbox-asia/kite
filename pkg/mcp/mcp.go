@@ -33,6 +33,9 @@ type Options struct {
 	// IncludeSecrets returns plaintext password values from snapshot and
 	// get_attribute. Off by default.
 	IncludeSecrets bool
+	// AllowPrivateNet permits navigation to loopback, private, and link-local
+	// addresses (blocked by default to prevent SSRF).
+	AllowPrivateNet bool
 	// Stderr is where audit messages are written (default os.Stderr).
 	Stderr io.Writer
 	// NavigateSettle controls whether navigations wait for the adaptive DOM

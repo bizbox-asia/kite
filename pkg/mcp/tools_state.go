@@ -442,8 +442,10 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 
 	case "new":
 		url, _ := args["url"].(string)
-		if url != "" && !isHTTP(url) {
-			return toolError(fmt.Errorf("invalid URL %q: only http and https are supported", url))
+		if url != "" {
+			if err := validateNavigationURL(url, s.opts.AllowPrivateNet); err != nil {
+				return toolError(err)
+			}
 		}
 		newWindow, _ := args["new_window"].(bool)
 		p, err := browser.NewPage(ctx, url, newWindow)

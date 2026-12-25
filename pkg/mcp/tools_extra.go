@@ -4,6 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
+	"strings"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
@@ -138,4 +141,29 @@ func decodeArg[T any](args map[string]any, key string) (T, error) {
 
 func isHTTP(raw string) bool {
 	return len(raw) >= 7 && (raw[:7] == "http://" || (len(raw) >= 8 && raw[:8] == "https://"))
+}
+
+func validateNavigationURL(raw string, allowPrivate bool) error {
+	if !isHTTP(raw) {
+		return fmt.Errorf("invalid URL %q: only http and https are supported", raw)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return fmt.Errorf("invalid URL %q", raw)
+	}
+	if allowPrivate {
+		return nil
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") ||
+		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return fmt.Errorf("navigation to private/local host %q is blocked (pass --allow-private-net to allow)", host)
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+			ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+			return fmt.Errorf("navigation to private/loopback IP %q is blocked (pass --allow-private-net to allow)", host)
+		}
+	}
+	return nil
 }

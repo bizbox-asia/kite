@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
@@ -25,8 +24,8 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if err != nil {
 			return toolError(err), nil
 		}
-		if !strings.HasPrefix(url, "http://") && !strings.HasPrefix(url, "https://") {
-			return toolError(fmt.Errorf("invalid URL %q: only http and https are supported", url)), nil
+		if err := validateNavigationURL(url, s.opts.AllowPrivateNet); err != nil {
+			return toolError(err), nil
 		}
 		p, err := s.currentPage(ctx)
 		if err != nil {

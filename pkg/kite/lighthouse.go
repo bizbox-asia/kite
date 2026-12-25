@@ -26,6 +26,18 @@ type LighthouseOptions struct {
 	BinPath string
 	// AllowUserInfo permits credentials in the audited URL.
 	AllowUserInfo bool
+	// NoSandbox passes --no-sandbox to the Chrome launched by Lighthouse.
+	NoSandbox bool
+}
+
+func lighthouseChromeFlags(opt LighthouseOptions) string {
+	if opt.ChromeFlags != "" {
+		return opt.ChromeFlags
+	}
+	if opt.NoSandbox {
+		return "--headless=new --no-sandbox --disable-gpu"
+	}
+	return "--headless=new --disable-gpu"
 }
 
 var validLighthouseCategories = map[string]bool{
@@ -151,10 +163,7 @@ func LighthouseAudit(ctx context.Context, url, outPath string, opts ...Lighthous
 	if err := os.MkdirAll(filepath.Dir(outPath), 0o700); err != nil {
 		return nil, err
 	}
-	chromeFlags := opt.ChromeFlags
-	if chromeFlags == "" {
-		chromeFlags = "--headless=new --no-sandbox --disable-gpu"
-	}
+	chromeFlags := lighthouseChromeFlags(opt)
 	args := []string{
 		url,
 		"--output=json",

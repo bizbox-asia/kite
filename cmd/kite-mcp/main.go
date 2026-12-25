@@ -44,6 +44,7 @@ func main() {
 		return nil
 	})
 	includeSecrets := flag.Bool("include-secrets", false, "return plaintext password values from snapshot/get_attribute (unsafe; off by default)")
+	allowPrivateNet := flag.Bool("allow-private-net", false, "allow navigation to loopback, private, and link-local addresses")
 	navigateSettle := flag.Bool("navigate-settle", true, "wait for adaptive DOM quiet after Navigate completes (false = return at readyState complete)")
 	flag.Parse()
 
@@ -96,6 +97,7 @@ func main() {
 		Overwrite:          *overwrite,
 		UploadRoots:        uploadRoots,
 		IncludeSecrets:     *includeSecrets,
+		AllowPrivateNet:    *allowPrivateNet,
 		NavigateSettle:     navigateSettle,
 	}
 	server := kitemcp.New(mcpOpts)

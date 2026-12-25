@@ -160,3 +160,14 @@ func TestLighthouseAudit(t *testing.T) {
 	}
 	_ = b
 }
+
+func TestLighthouseNoSandboxNotDefault(t *testing.T) {
+	flags := lighthouseChromeFlags(LighthouseOptions{})
+	if strings.Contains(flags, "--no-sandbox") {
+		t.Fatalf("default lighthouse chromeFlags should not include --no-sandbox, got %q", flags)
+	}
+	flagsOptIn := lighthouseChromeFlags(LighthouseOptions{NoSandbox: true})
+	if !strings.Contains(flagsOptIn, "--no-sandbox") {
+		t.Fatalf("NoSandbox=true should include --no-sandbox, got %q", flagsOptIn)
+	}
+}

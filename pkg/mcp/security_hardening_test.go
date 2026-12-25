@@ -1,8 +1,11 @@
 package mcp
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -64,5 +67,56 @@ func TestMCPRedactTelemetrySecrets(t *testing.T) {
 	}
 	if !strings.Contains(conOut, "[redacted]") {
 		t.Fatalf("expected [redacted] in console telemetry:\n%s", conOut)
+	}
+}
+
+func TestMCPURLPolicySSRF(t *testing.T) {
+	srv := New(Options{OutputDir: t.TempDir()})
+	ctx := context.Background()
+
+	blocked := []string{
+		"http://127.0.0.1:8080/",
+		"http://localhost:8080/",
+		"http://10.0.0.1/",
+		"http://192.168.1.1/",
+		"http://169.254.169.254/latest/meta-data/",
+		"http://metadata.google.internal/",
+		"file:///etc/passwd",
+	}
+	for _, u := range blocked {
+		res, rpcErr := srv.callTool(ctx, "navigate", map[string]any{"url": u})
+		if rpcErr != nil || !res.IsError {
+			t.Fatalf("navigate(%q) should be blocked when AllowPrivateNet=false, got res=%+v err=%v", u, res, rpcErr)
+		}
+		resTab, rpcErr := srv.callTool(ctx, "tabs", map[string]any{"action": "new", "url": u})
+		if rpcErr != nil || !resTab.IsError {
+			t.Fatalf("tabs new(%q) should be blocked when AllowPrivateNet=false, got res=%+v err=%v", u, resTab, rpcErr)
+		}
+	}
+
+	if err := validateNavigationURL("https://example.com/path", false); err != nil {
+		t.Fatalf("public https URL should be allowed: %v", err)
+	}
+	if err := validateNavigationURL("http://127.0.0.1:8080/", true); err != nil {
+		t.Fatalf("loopback should be allowed when AllowPrivateNet=true: %v", err)
+	}
+}
+
+func TestPathPolicyReadFileCap(t *testing.T) {
+	dir := t.TempDir()
+	big := filepath.Join(dir, "huge.bin")
+	f, err := os.Create(big)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(33 * 1024 * 1024); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	_ = f.Close()
+
+	p := PathPolicy{Root: dir}
+	if _, _, err := p.ReadFile("huge.bin"); err == nil {
+		t.Fatal("expected ReadFile to reject >32 MiB file")
 	}
 }

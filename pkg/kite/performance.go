@@ -79,8 +79,15 @@ func (b *Browser) collectTrace(raw json.RawMessage) {
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return
 	}
+	const maxTraceChunks = 100_000
 	b.traceMu.Lock()
-	b.traceChunks = append(b.traceChunks, e.Value...)
+	if len(b.traceChunks) < maxTraceChunks {
+		rem := maxTraceChunks - len(b.traceChunks)
+		if len(e.Value) > rem {
+			e.Value = e.Value[:rem]
+		}
+		b.traceChunks = append(b.traceChunks, e.Value...)
+	}
 	b.traceMu.Unlock()
 }
 

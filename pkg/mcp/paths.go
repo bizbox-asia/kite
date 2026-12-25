@@ -336,6 +336,19 @@ func (p PathPolicy) ReadFile(rel string) ([]byte, string, error) {
 		return nil, "", err
 	}
 	defer func() { _ = root.Close() }()
+	const maxReadFileBytes = 32 * 1024 * 1024
+	f, err := root.Open(filepath.FromSlash(relSlash))
+	if err != nil {
+		return nil, "", err
+	}
+	defer func() { _ = f.Close() }()
+	fi, err := f.Stat()
+	if err != nil {
+		return nil, "", err
+	}
+	if fi.Size() > maxReadFileBytes {
+		return nil, "", fmt.Errorf("read file %q: exceeds %d bytes", rel, maxReadFileBytes)
+	}
 	data, err := root.ReadFile(filepath.FromSlash(relSlash))
 	if err != nil {
 		return nil, "", err

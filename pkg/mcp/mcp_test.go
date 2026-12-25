@@ -67,6 +67,7 @@ func newHarnessWith(t *testing.T, opts Options) (*harness, string) {
 			kite.WithRuntimeEvents(true),
 		}
 	}
+	opts.AllowPrivateNet = true
 	srvURL := newFixtureServer(t)
 
 	inR, inW := io.Pipe()
