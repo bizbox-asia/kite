@@ -131,6 +131,7 @@ func toolDefs() []Tool {
 				"frame":          stringProp("Frame ref from list_frames (main, f1, ...)"),
 				"mode":           enumProp("Extraction mode: full (default), main, or article", "full", "main", "article"),
 				"metadata":       boolProp("Prepend YAML frontmatter with title and url"),
+				"with_refs":      boolProp("Embed inline [ref=eN] markers on interactive elements"),
 			}),
 		},
 		{

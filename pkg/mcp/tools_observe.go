@@ -213,6 +213,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		frameArg, _ := args["frame"].(string)
 		modeArg, _ := args["mode"].(string)
 		metadata, _ := args["metadata"].(bool)
+		withRefs, _ := args["with_refs"].(bool)
 		p, err := s.currentPage(ctx)
 		if err != nil {
 			return toolError(err), true, nil
@@ -224,6 +225,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			Frame:         frameArg,
 			Mode:          modeArg,
 			Metadata:      metadata,
+			WithRefs:      withRefs,
 		})
 		if err != nil {
 			return toolError(err), true, nil
@@ -255,6 +257,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 				Frame:         frameArg,
 				Mode:          modeArg,
 				Metadata:      metadata,
+				WithRefs:      withRefs,
 			})
 			if err != nil {
 				return toolError(err), true, nil
@@ -270,6 +273,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			Frame:         frameArg,
 			Mode:          modeArg,
 			Metadata:      metadata,
+			WithRefs:      withRefs,
 		})
 		if err != nil {
 			return toolError(err), true, nil

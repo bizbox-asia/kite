@@ -186,7 +186,15 @@ func (p *Page) verifyFill(ctx context.Context, ref, want string) error {
 	v, err := p.Eval(ctx, `(ref, want) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return { ok: false, reason: 'missing' };
-		if (!('value' in el) || el.value === undefined) return { ok: true };
+		if (!('value' in el) || el.value === undefined) {
+			if (el.isContentEditable) {
+				if ((el.innerText || '').trim() !== want.trim()) {
+					el.innerText = want;
+					el.dispatchEvent(new Event('input', { bubbles: true }));
+				}
+			}
+			return { ok: true };
+		}
 		if (el.value === want) return { ok: true };
 		try {
 			const desc = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
@@ -274,7 +282,16 @@ func (p *Page) focusRef(ctx context.Context, ref string, selectAll bool) (string
 		if (el.closest && el.closest('[inert]') !== null) return 'inert';
 		if (el.checkVisibility && !el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true })) return 'hidden';
 		el.focus();
-		if (selectAll && el.select) el.select();
+		if (selectAll) {
+			if (el.select) {
+				el.select();
+			} else if (el.isContentEditable) {
+				const range = document.createRange();
+				range.selectNodeContents(el);
+				const sel = window.getSelection();
+				if (sel) { sel.removeAllRanges(); sel.addRange(range); }
+			}
+		}
 		return '';
 	}`, ref, selectAll)
 	if err != nil {

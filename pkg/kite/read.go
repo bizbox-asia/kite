@@ -33,6 +33,8 @@ type ReadOptions struct {
 	Mode string
 	// Metadata prepends a YAML frontmatter header with title and url.
 	Metadata bool
+	// WithRefs embeds inline [ref=eN] markers on interactive elements.
+	WithRefs bool
 }
 
 // Read extracts the visible page (or subtree) as compact markdown.
@@ -66,6 +68,7 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 		"frame":         opt.Frame,
 		"mode":          opt.Mode,
 		"metadata":      opt.Metadata,
+		"withRefs":      opt.WithRefs,
 	})
 	if err != nil {
 		return "", err
@@ -111,6 +114,25 @@ const readScript = `(opts) => {
   if (!root) return null;
   const includeHidden = !!opts.includeHidden;
   const closedMode = opts.closedDetails || 'expand';
+  const withRefs = !!opts.withRefs;
+  let refN = 0;
+  const refs = withRefs ? (window.__kite_refs || {}) : null;
+  if (withRefs) {
+    for (const k of Object.keys(refs)) {
+      const num = parseInt(k.replace(/^e/, ''), 10);
+      if (num > refN) refN = num;
+    }
+  }
+  const refFor = (el) => {
+    if (!withRefs) return '';
+    for (const [k, v] of Object.entries(refs)) {
+      if (v === el) return ' [ref=' + k + ']';
+    }
+    refN++;
+    const k = 'e' + refN;
+    refs[k] = el;
+    return ' [ref=' + k + ']';
+  };
   const out = [];
   const codeBlocks = [];
   const txt = (el) => (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
@@ -196,8 +218,28 @@ const readScript = `(opts) => {
       return;
     }
     if (tag === 'a') {
-      const href = el.getAttribute('href');
-      out.push('[' + txt(el) + '](' + (href !== null ? href : (el.href || '')) + ')');
+      let href = el.getAttribute('href');
+      if (href === null) href = el.href || '';
+      if (/^\s*javascript:/i.test(href)) href = '#';
+      let label = txt(el);
+      if (!label) {
+        const img = el.querySelector('img[alt]');
+        if (img && img.alt) label = img.alt.trim();
+      }
+      if (!label) label = (el.getAttribute('aria-label') || el.getAttribute('title') || href || 'link').trim();
+      const title = (el.getAttribute('title') || '').replace(/"/g, '\\"').trim();
+      const dest = title ? href + ' "' + title + '"' : href;
+      out.push('[' + label + '](' + dest + ')' + refFor(el));
+      return;
+    }
+    if (tag === 'button' || (el.getAttribute && el.getAttribute('role') === 'button')) {
+      const lbl = (txt(el) || el.getAttribute('aria-label') || 'button').trim();
+      out.push('[' + lbl + ']' + refFor(el));
+      return;
+    }
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') {
+      const r = refFor(el);
+      if (r) out.push(r.trim());
       return;
     }
     if (tag === 'strong' || tag === 'b') {
@@ -261,6 +303,7 @@ const readScript = `(opts) => {
     const hdr = '---\ntitle: ' + (doc.title || '') + '\nurl: ' + (doc.location ? doc.location.href : '') + '\n---\n\n';
     res = hdr + res;
   }
+  if (withRefs) window.__kite_refs = refs;
   return res;
 }`
 

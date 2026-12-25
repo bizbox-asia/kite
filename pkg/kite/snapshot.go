@@ -488,9 +488,17 @@ func refNum(ref string) int {
 const snapshotScript = `(opts) => {
   const MAX = opts.maxNodes || 400;
   const maxDepth = opts.depth;
-  const refs = {};
+  const isScoped = Boolean(opts.selector || opts.ref || (opts.frame && opts.frame !== 'main'));
+  const refs = isScoped && window.__kite_refs ? Object.assign({}, window.__kite_refs) : {};
   const nodes = [];
   let n = 0;
+  if (isScoped) {
+    for (const k of Object.keys(refs)) {
+      const num = parseInt(k.replace(/^e/, ''), 10);
+      if (num > n) n = num;
+    }
+  }
+  const baseCount = n;
   let skippedHidden = 0;
   let truncated = false;
   const includeHidden = !!opts.includeHidden;
@@ -522,6 +530,7 @@ const snapshotScript = `(opts) => {
     }
     if (tag === 'select') return 'combobox';
     if (tag === 'textarea') return 'textbox';
+    if (el.isContentEditable || (el.getAttribute && el.getAttribute('contenteditable') === 'true')) return 'textbox';
     if (tag.length === 2 && tag[0] === 'h' && tag[1] >= '1' && tag[1] <= '6') return 'heading';
     if (tag === 'img') return 'img';
     if (tag === 'iframe') return 'iframe';
@@ -591,7 +600,7 @@ const snapshotScript = `(opts) => {
 
   const walk = (el, depth) => {
     if (depth > maxDepth) return;
-    if (n >= MAX) { truncated = true; return; }
+    if ((n - baseCount) >= MAX) { truncated = true; return; }
     if (!includeHidden && isHidden(el)) { skippedHidden++; return; }
     const tag = el.tagName.toLowerCase();
     const role = roleOf(el, tag);
@@ -610,6 +619,8 @@ const snapshotScript = `(opts) => {
         } else {
           node.value = String(el.value).slice(0, 60);
         }
+      } else if (el.isContentEditable && el.innerText) {
+        node.value = String(el.innerText).trim().slice(0, 60);
       }
       if (el.type === 'checkbox' || el.type === 'radio' || role === 'checkbox' || role === 'radio' || role === 'switch') {
         node.hasChecked = true;
@@ -694,7 +705,7 @@ const snapshotScript = `(opts) => {
 
   walk(target, 0);
   window.__kite_refs = refs;
-  return { url: location.href, title: document.title, nodes, refs: n, skippedHidden, truncated };
+  return { url: location.href, title: document.title, nodes, refs: nodes.length, skippedHidden, truncated };
 }`
 
 const (
