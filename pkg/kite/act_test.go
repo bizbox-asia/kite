@@ -2,6 +2,9 @@ package kite
 
 import (
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -242,5 +245,106 @@ func TestActValidation(t *testing.T) {
 	}
 	if _, err := p.Act(ctx, "fill", ActOptions{Ref: "e9999"}); err == nil {
 		t.Fatal("fill with unknown ref should fail")
+	}
+}
+
+func TestActCheckUncheckToggleAndSnapshotCheckedFalse(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, `<!doctype html><label><input id="cb" type="checkbox" aria-label="Agree"> Agree</label>`)
+	}))
+	defer srv.Close()
+
+	b, _ := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	p, err := b.Page(ctx, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(snap.Tree, "checked=false") {
+		t.Fatalf("expected explicit checked=false in snapshot tree: %s", snap.Tree)
+	}
+	ref := refAfter(t, snap.Tree, `checkbox "Agree"`)
+
+	// check (and idempotent second check)
+	if _, err := p.Act(ctx, "check", ActOptions{Ref: ref}); err != nil {
+		t.Fatalf("act check failed: %v", err)
+	}
+	if _, err := p.Act(ctx, "check", ActOptions{Ref: ref}); err != nil {
+		t.Fatalf("second act check failed: %v", err)
+	}
+	if v, _ := p.Eval(ctx, "document.getElementById('cb').checked"); v.String() != "true" {
+		t.Fatalf("expected checked=true, got %q", v.String())
+	}
+
+	// uncheck
+	if _, err := p.Act(ctx, "uncheck", ActOptions{Ref: ref}); err != nil {
+		t.Fatalf("act uncheck failed: %v", err)
+	}
+	if v, _ := p.Eval(ctx, "document.getElementById('cb').checked"); v.String() != "false" {
+		t.Fatalf("expected checked=false, got %q", v.String())
+	}
+
+	// toggle
+	if _, err := p.Act(ctx, "toggle", ActOptions{Ref: ref}); err != nil {
+		t.Fatalf("act toggle failed: %v", err)
+	}
+	if v, _ := p.Eval(ctx, "document.getElementById('cb').checked"); v.String() != "true" {
+		t.Fatalf("expected checked=true after toggle, got %q", v.String())
+	}
+}
+
+func TestExpectCountZeroAndAutoRetry(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, `<!doctype html><div id="gone">hi</div><script>setTimeout(() => { document.getElementById('gone').remove(); }, 120);</script>`)
+	}))
+	defer srv.Close()
+
+	b, _ := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	p, err := b.Page(ctx, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Expect(ctx, ExpectOptions{Selector: "#gone", Count: 0, HasCount: true, Timeout: 2 * time.Second}); err != nil {
+		t.Fatalf("Expect count=0 with auto-retry failed: %v", err)
+	}
+}
+
+func TestPointerWheelAndContainerScroll(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, `<!doctype html>
+			<div id="box" style="width:120px;height:120px;overflow:auto">
+				<div style="height:600px">tall</div>
+			</div>
+			<button id="b">B</button>`)
+	}))
+	defer srv.Close()
+
+	b, _ := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	p, err := b.Page(ctx, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Wheel(ctx, 50, 50, 0, 120); err != nil {
+		t.Fatalf("Wheel failed: %v", err)
+	}
+	snap, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := refAfter(t, snap.Tree, `button "B"`)
+	if err := p.ClickWith(ctx, ref, ClickOptions{OffsetX: 2, OffsetY: 2}, 2*time.Second); err != nil {
+		t.Fatalf("ClickWith offset failed: %v", err)
 	}
 }

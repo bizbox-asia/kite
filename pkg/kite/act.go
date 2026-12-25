@@ -36,9 +36,9 @@ type ActResult struct {
 func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResult, error) {
 	res := ActResult{Action: action}
 	switch action {
-	case "click", "fill", "press", "select":
+	case "click", "fill", "press", "select", "check", "uncheck", "toggle":
 	default:
-		return res, fmt.Errorf("act %q: unknown action (want click, fill, press or select)", action)
+		return res, fmt.Errorf("act %q: unknown action (want click, fill, press, select, check, uncheck or toggle)", action)
 	}
 	timeout := opts.Timeout
 	if timeout <= 0 {
@@ -89,6 +89,39 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 		}
 		raw, _ := json.Marshal(selected)
 		res.Result = "Selected " + string(raw)
+	case "check", "uncheck", "toggle":
+		if opts.Ref == "" {
+			return res, fmt.Errorf("act %s: ref is required", action)
+		}
+		v, err := p.Eval(ctx, `(ref) => {
+			const el = window.__kite_refs && window.__kite_refs[ref];
+			if (!el) return { found: false };
+			const checked = Boolean(el.checked || el.getAttribute('aria-checked') === 'true');
+			return { found: true, checked };
+		}`, opts.Ref)
+		if err != nil {
+			return res, fmt.Errorf("act %s: %w", action, err)
+		}
+		var state struct {
+			Found   bool `json:"found"`
+			Checked bool `json:"checked"`
+		}
+		if err := v.Unmarshal(&state); err != nil {
+			return res, fmt.Errorf("act %s: %w", action, err)
+		}
+		if !state.Found {
+			return res, fmt.Errorf("act %s: %w", action, ErrUnknownRef)
+		}
+		needClick := action == "toggle" || (action == "check" && !state.Checked) || (action == "uncheck" && state.Checked)
+		if needClick {
+			if err := p.ClickWith(ctx, opts.Ref, ClickOptions{Force: opts.Force}, timeout); err != nil {
+				return res, fmt.Errorf("act %s: %w", action, err)
+			}
+		}
+		res.Result = strings.ToUpper(action[:1]) + action[1:] + "ed " + opts.Ref
+		if action == "toggle" {
+			res.Result = "Toggled " + opts.Ref
+		}
 	}
 
 	p.waitActReady(ctx, timeout)

@@ -161,6 +161,12 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			}
 			opts.Force = force
 		}
+		if ox, ok := numberArg(args, "offset_x"); ok {
+			opts.OffsetX = ox
+		}
+		if oy, ok := numberArg(args, "offset_y"); ok {
+			opts.OffsetY = oy
+		}
 		if err := p.ClickWith(ctx, ref, opts, timeout...); err != nil {
 			return toolError(err), nil
 		}
@@ -255,13 +261,26 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if err != nil {
 			return toolError(err), nil
 		}
-		opts := kite.ExpectOptions{}
+		opts := kite.ExpectOptions{Timeout: 2 * time.Second}
 		opts.Selector, _ = args["selector"].(string)
 		opts.Text, _ = args["text"].(string)
 		opts.Ref, _ = args["ref"].(string)
 		opts.Value, _ = args["value"].(string)
 		if c, ok := numberArg(args, "count"); ok {
 			opts.Count = int(c)
+			opts.HasCount = true
+		}
+		if v, ok := args["visible"].(bool); ok {
+			opts.Visible = &v
+		}
+		if v, ok := args["enabled"].(bool); ok {
+			opts.Enabled = &v
+		}
+		if v, ok := args["checked"].(bool); ok {
+			opts.Checked = &v
+		}
+		if ms, ok := numberArg(args, "timeout_ms"); ok && ms >= 0 {
+			opts.Timeout = time.Duration(ms) * time.Millisecond
 		}
 		if err := p.Expect(ctx, opts); err != nil {
 			return toolError(err), nil

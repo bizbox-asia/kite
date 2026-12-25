@@ -218,13 +218,24 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		if ref, _ := args["ref"].(string); ref != "" {
+		ref, _ := args["ref"].(string)
+		x, hasX := numberArg(args, "x")
+		y, hasY := numberArg(args, "y")
+		wheel, _ := args["wheel"].(bool)
+		switch {
+		case wheel:
+			if err := p.Wheel(ctx, 0, 0, x, y); err != nil {
+				return toolError(err), true, nil
+			}
+		case ref != "" && (hasX || hasY):
+			if err := p.ScrollContainer(ctx, ref, x, y); err != nil {
+				return toolError(err), true, nil
+			}
+		case ref != "":
 			if err := p.ScrollIntoView(ctx, ref); err != nil {
 				return toolError(err), true, nil
 			}
-		} else {
-			x, _ := numberArg(args, "x")
-			y, _ := numberArg(args, "y")
+		default:
 			if err := p.ScrollBy(ctx, x, y); err != nil {
 				return toolError(err), true, nil
 			}

@@ -44,6 +44,8 @@ func toolDefs() []Tool {
 				"timeout_ms":  numberProp("Max time to wait for the ref to be actionable (default 5000)"),
 				"button":      enumProp("Mouse button", "left", "right", "middle"),
 				"click_count": numberProp("Number of clicks (2 = double click)"),
+				"offset_x":    numberProp("Horizontal offset in pixels from element center"),
+				"offset_y":    numberProp("Vertical offset in pixels from element center"),
 				"modifiers":   modifierArrayProp("Modifier keys held: Alt, Control, Meta, Shift"),
 				"force":       boolProp("Skip the occlusion hit-test"),
 			}, "ref"),
@@ -84,13 +86,17 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "expect",
-			Description: "Assert page state: selector exists (optionally with an exact count), text is present, or a ref's value equals a string.",
+			Description: "Assert page state: selector exists (optionally with an exact count including 0), text is present, or a ref's value/state matches.",
 			InputSchema: objectSchema(map[string]any{
-				"selector": stringProp("CSS selector that must match"),
-				"count":    numberProp("Exact number of selector matches"),
-				"text":     stringProp("Substring that must appear in body innerText"),
-				"ref":      stringProp("Ref that must exist"),
-				"value":    stringProp("Expected value of ref (requires ref)"),
+				"selector":   stringProp("CSS selector that must match"),
+				"count":      numberProp("Exact number of selector matches (supports 0)"),
+				"text":       stringProp("Substring that must appear in body innerText"),
+				"ref":        stringProp("Ref that must exist"),
+				"value":      stringProp("Expected value of ref (requires ref)"),
+				"visible":    boolProp("Assert ref/selector visibility"),
+				"enabled":    boolProp("Assert ref/selector enabled state"),
+				"checked":    boolProp("Assert ref/selector checked state"),
+				"timeout_ms": numberProp("Poll/retry timeout in ms (default 2000)"),
 			}),
 		},
 		{
@@ -422,11 +428,12 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "scroll",
-			Description: "Scroll a ref into view, or scroll the page by x/y pixels.",
+			Description: "Scroll a ref into view, scroll a container ref by x/y, dispatch a mouse wheel event, or scroll the page by x/y pixels.",
 			InputSchema: objectSchema(map[string]any{
-				"ref": stringProp("Ref to scroll into view"),
-				"x":   numberProp("Horizontal pixels"),
-				"y":   numberProp("Vertical pixels"),
+				"ref":   stringProp("Ref to scroll into view (or container ref when x/y are also given)"),
+				"x":     numberProp("Horizontal pixels"),
+				"y":     numberProp("Vertical pixels"),
+				"wheel": boolProp("Dispatch a native mouseWheel event instead of scrollBy"),
 			}),
 		},
 		{
@@ -520,7 +527,7 @@ func toolDefs() []Tool {
 			Name:        "act",
 			Description: "Perform one action, wait for settle, optionally verify an expectation, capture a snapshot/diff and new console/network errors in one call.",
 			InputSchema: objectSchema(map[string]any{
-				"action": enumProp("Action to perform", "click", "fill", "press", "select"),
+				"action": enumProp("Action to perform", "click", "fill", "press", "select", "check", "uncheck", "toggle"),
 				"ref":    stringProp("Ref from snapshot"),
 				"value":  stringProp("Text to fill, key to press, or option to select"),
 				"expect": map[string]any{

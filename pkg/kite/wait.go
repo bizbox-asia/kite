@@ -393,15 +393,23 @@ func (p *Page) WaitForNetwork(ctx context.Context, opts NetworkMatchOptions, tim
 // ExpectOptions is one assertion checked against the page. Every field that
 // is set must hold.
 type ExpectOptions struct {
-	// Selector must match at least one element.
+	// Selector must match at least one element (unless HasCount is true with Count == 0).
 	Selector string
 	// Count, with Selector, is the exact number of matching elements.
 	Count int
+	// HasCount distinguishes an explicit Count=0 from an omitted Count.
+	HasCount bool
 	// Text must appear in document.body.innerText.
 	Text string
 	// Ref must exist; Value, when non-empty, must equal its value property.
 	Ref   string
 	Value string
+	// Visible, Enabled, and Checked assert element state on Ref or Selector.
+	Visible *bool
+	Enabled *bool
+	Checked *bool
+	// Timeout enables polling auto-retry until assertions pass or timeout expires.
+	Timeout time.Duration
 }
 
 // Expect checks assertions and returns a descriptive error when one fails.
@@ -409,26 +417,76 @@ func (p *Page) Expect(ctx context.Context, opts ExpectOptions) error {
 	if opts.Selector == "" && opts.Text == "" && opts.Ref == "" {
 		return errors.New("expect: nothing to check")
 	}
+	if opts.Timeout <= 0 {
+		return p.expectOnce(ctx, opts)
+	}
+	deadline := time.Now().Add(opts.Timeout)
+	var lastErr error
+	for {
+		lastErr = p.expectOnce(ctx, opts)
+		if lastErr == nil {
+			return nil
+		}
+		if time.Now().After(deadline) {
+			return lastErr
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
+}
+
+func (p *Page) expectOnce(ctx context.Context, opts ExpectOptions) error {
 	v, err := p.Eval(ctx, `(o) => {
 		const problems = [];
+		const checkState = (el, label) => {
+			if (!el) return;
+			if (o.Visible !== null && o.Visible !== undefined) {
+				const vis = Boolean(el.checkVisibility ? el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true }) : el.offsetParent !== null);
+				if (vis !== o.Visible) problems.push(label + ' visible=' + vis + ' != ' + o.Visible);
+			}
+			if (o.Enabled !== null && o.Enabled !== undefined) {
+				const en = !el.disabled && el.getAttribute('aria-disabled') !== 'true';
+				if (en !== o.Enabled) problems.push(label + ' enabled=' + en + ' != ' + o.Enabled);
+			}
+			if (o.Checked !== null && o.Checked !== undefined) {
+				const ch = Boolean(el.checked || el.getAttribute('aria-checked') === 'true');
+				if (ch !== o.Checked) problems.push(label + ' checked=' + ch + ' != ' + o.Checked);
+			}
+		};
 		if (o.Selector) {
 			const list = document.querySelectorAll(o.Selector);
-			if (list.length === 0) problems.push('selector not found: ' + o.Selector);
-			if (o.Count > 0 && list.length !== o.Count) problems.push('count ' + list.length + ' != ' + o.Count + ' for ' + o.Selector);
+			if (o.HasCount) {
+				if (list.length !== o.Count) problems.push('count ' + list.length + ' != ' + o.Count + ' for ' + o.Selector);
+			} else if (o.Count > 0) {
+				if (list.length !== o.Count) problems.push('count ' + list.length + ' != ' + o.Count + ' for ' + o.Selector);
+			} else if (list.length === 0) {
+				problems.push('selector not found: ' + o.Selector);
+			}
+			if (list.length > 0) checkState(list[0], o.Selector);
 		}
 		if (o.Text && !(document.body && document.body.innerText.includes(o.Text))) problems.push('text not found: ' + o.Text);
 		if (o.Ref) {
 			const el = window.__kite_refs && window.__kite_refs[o.Ref];
 			if (!el) problems.push('ref not found: ' + o.Ref);
-			else if (o.Value && String(el.value) !== o.Value) problems.push('value ' + JSON.stringify(String(el.value)) + ' != ' + JSON.stringify(o.Value));
+			else {
+				if (o.Value && String(el.value) !== o.Value) problems.push('value ' + JSON.stringify(String(el.value)) + ' != ' + JSON.stringify(o.Value));
+				checkState(el, o.Ref);
+			}
 		}
 		return problems;
 	}`, map[string]any{
 		"Selector": opts.Selector,
 		"Count":    opts.Count,
+		"HasCount": opts.HasCount,
 		"Text":     opts.Text,
 		"Ref":      opts.Ref,
 		"Value":    opts.Value,
+		"Visible":  opts.Visible,
+		"Enabled":  opts.Enabled,
+		"Checked":  opts.Checked,
 	})
 	if err != nil {
 		return err

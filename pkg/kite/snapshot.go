@@ -18,9 +18,10 @@ type Node struct {
 	Name      string            `json:"name"`
 	Tag       string            `json:"tag"`
 	Depth     int               `json:"depth"`
-	Value     string            `json:"value,omitempty"`
-	Checked   bool              `json:"checked,omitempty"`
-	Disabled  bool              `json:"disabled,omitempty"`
+	Value      string            `json:"value,omitempty"`
+	Checked    bool              `json:"checked,omitempty"`
+	HasChecked bool              `json:"hasChecked,omitempty"`
+	Disabled   bool              `json:"disabled,omitempty"`
 	Sensitive bool              `json:"sensitive,omitempty"`
 	Attrs     map[string]string `json:"attrs,omitempty"`
 }
@@ -51,6 +52,8 @@ func (n Node) writeTo(b *strings.Builder) {
 	}
 	if n.Checked {
 		b.WriteString(" checked")
+	} else if n.HasChecked {
+		b.WriteString(" checked=false")
 	}
 	if n.Disabled {
 		b.WriteString(" disabled")
@@ -443,7 +446,13 @@ const snapshotScript = `(opts) => {
           node.value = String(el.value).slice(0, 60);
         }
       }
-      if (el.checked) node.checked = true;
+      if (el.type === 'checkbox' || el.type === 'radio' || role === 'checkbox' || role === 'radio' || role === 'switch') {
+        node.hasChecked = true;
+        node.checked = Boolean(el.checked || el.getAttribute('aria-checked') === 'true');
+      } else if (el.checked) {
+        node.hasChecked = true;
+        node.checked = true;
+      }
       if (el.disabled) node.disabled = true;
       const elAttrs = el.attributes;
       if (elAttrs.length > 0) {

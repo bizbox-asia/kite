@@ -28,6 +28,9 @@ type ClickOptions struct {
 	Modifiers []string
 	// Force skips the occlusion hit-test (not other actionability checks).
 	Force bool
+	// OffsetX and OffsetY shift the click target from the element center.
+	OffsetX float64
+	OffsetY float64
 }
 
 // Click dispatches a native left click at the center of ref.
@@ -41,6 +44,8 @@ func (p *Page) ClickWith(ctx context.Context, ref string, opts ClickOptions, tim
 	if err != nil {
 		return err
 	}
+	x += opts.OffsetX
+	y += opts.OffsetY
 	button := opts.Button
 	if button == "" {
 		button = "left"
@@ -370,6 +375,45 @@ func (p *Page) ScrollIntoView(ctx context.Context, ref string) error {
 func (p *Page) ScrollBy(ctx context.Context, dx, dy float64) error {
 	_, err := p.Eval(ctx, `(x, y) => window.scrollBy(x, y)`, dx, dy)
 	return err
+}
+
+// Wheel dispatches a mouseWheel event at (x, y) with (deltaX, deltaY).
+func (p *Page) Wheel(ctx context.Context, x, y, deltaX, deltaY float64) error {
+	err := p.b.conn.Call(ctx, p.SessionID, "Input.dispatchMouseEvent", map[string]any{
+		"type":   "mouseWheel",
+		"x":      x,
+		"y":      y,
+		"deltaX": deltaX,
+		"deltaY": deltaY,
+	}, nil)
+	if err == nil {
+		p.invalidateCache()
+	}
+	return err
+}
+
+// ScrollContainer scrolls a specific scrollable container ref (or window if
+// ref is empty) by (deltaX, deltaY).
+func (p *Page) ScrollContainer(ctx context.Context, ref string, deltaX, deltaY float64) error {
+	v, err := p.Eval(ctx, `(ref, dx, dy) => {
+		if (!ref) { window.scrollBy(dx, dy); return true; }
+		const el = window.__kite_refs && window.__kite_refs[ref];
+		if (!el) return false;
+		el.scrollBy(dx, dy);
+		return true;
+	}`, ref, deltaX, deltaY)
+	if err != nil {
+		return err
+	}
+	var ok bool
+	if err := v.Unmarshal(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return ErrUnknownRef
+	}
+	p.invalidateCache()
+	return nil
 }
 
 // MouseAction is one raw mouse event at viewport coordinates.
