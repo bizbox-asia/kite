@@ -15,6 +15,8 @@ func toolDefs() []Tool {
 			InputSchema: objectSchema(map[string]any{
 				"mode":           enumProp("Node set: full (default) or interactive only", "full", "interactive"),
 				"depth":          numberProp("Max tree depth (default 14)"),
+				"max_nodes":      numberProp("Max refs/nodes to capture (default 400, max 2000)"),
+				"compact":        boolProp("Emit a denser line format without YAML list/bracket framing"),
 				"ref":            stringProp("Scope the snapshot to this ref from the previous snapshot"),
 				"selector":       stringProp("Scope the snapshot to the first match of this CSS selector"),
 				"frame":          stringProp("Scope the snapshot to one frame from list_frames (main, f1, ...)"),

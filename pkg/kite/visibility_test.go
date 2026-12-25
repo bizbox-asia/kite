@@ -217,3 +217,81 @@ func TestReadNestedDetailsAndTemplate(t *testing.T) {
 		t.Fatalf("omit nested read = %q", omit)
 	}
 }
+
+func TestSnapshotAccessibleNamesAndARIAStates(t *testing.T) {
+	b, base := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	p, err := b.Page(ctx, base+"/form")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Eval(ctx, `() => {
+		document.body.innerHTML = '' +
+			'<label for="u">Username</label><input id="u" required aria-invalid="true">' +
+			'<label><input id="cb" type="checkbox"> Remember me</label>' +
+			'<span id="lbl">Billing ZIP</span><input aria-labelledby="lbl">' +
+			'<button aria-expanded="false" aria-pressed="true">Menu</button>' +
+			'<input type="number" aria-label="Qty">';
+		return true;
+	}`); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`textbox "Username"`,
+		`required`,
+		`invalid`,
+		`checkbox "Remember me"`,
+		`checked=false`,
+		`textbox "Billing ZIP"`,
+		`button "Menu"`,
+		`expanded=false`,
+		`pressed=true`,
+		`spinbutton "Qty"`,
+	} {
+		if !strings.Contains(snap.Tree, want) {
+			t.Errorf("snapshot missing %q:\n%s", want, snap.Tree)
+		}
+	}
+}
+
+func TestSnapshotMaxNodesAndCompactMode(t *testing.T) {
+	b, base := newTestBrowser(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	p, err := b.Page(ctx, base+"/static500")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Eval(ctx, `() => {
+		document.body.innerHTML = Array.from({length: 10}, (_, i) => '<button>Btn' + i + '</button>').join('');
+		return true;
+	}`); err != nil {
+		t.Fatal(err)
+	}
+	capped, err := p.Snapshot(ctx, SnapshotOptions{MaxNodes: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !capped.Truncated || capped.RefCount != 3 {
+		t.Fatalf("expected Truncated=true and RefCount=3, got Truncated=%v RefCount=%d", capped.Truncated, capped.RefCount)
+	}
+	if !strings.Contains(capped.String(), "Truncated: true") {
+		t.Fatalf("expected Truncated: true in Snapshot.String(): %s", capped.String())
+	}
+	full, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact, err := p.Snapshot(ctx, SnapshotOptions{Compact: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(compact.Tree) >= len(full.Tree) {
+		t.Fatalf("expected compact tree (%d bytes) < default tree (%d bytes)", len(compact.Tree), len(full.Tree))
+	}
+}

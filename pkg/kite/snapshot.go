@@ -22,8 +22,13 @@ type Node struct {
 	Checked    bool              `json:"checked,omitempty"`
 	HasChecked bool              `json:"hasChecked,omitempty"`
 	Disabled   bool              `json:"disabled,omitempty"`
-	Sensitive bool              `json:"sensitive,omitempty"`
-	Attrs     map[string]string `json:"attrs,omitempty"`
+	Sensitive  bool              `json:"sensitive,omitempty"`
+	Expanded   *bool             `json:"expanded,omitempty"`
+	Selected   *bool             `json:"selected,omitempty"`
+	Pressed    *bool             `json:"pressed,omitempty"`
+	Required   bool              `json:"required,omitempty"`
+	Invalid    bool              `json:"invalid,omitempty"`
+	Attrs      map[string]string `json:"attrs,omitempty"`
 }
 
 // cachedNode stores pre-lowercased searchable fields for zero-alloc Find.
@@ -58,6 +63,41 @@ func (n Node) writeTo(b *strings.Builder) {
 	if n.Disabled {
 		b.WriteString(" disabled")
 	}
+	if n.Expanded != nil {
+		fmt.Fprintf(b, " expanded=%v", *n.Expanded)
+	}
+	if n.Selected != nil {
+		fmt.Fprintf(b, " selected=%v", *n.Selected)
+	}
+	if n.Pressed != nil {
+		fmt.Fprintf(b, " pressed=%v", *n.Pressed)
+	}
+	if n.Required {
+		b.WriteString(" required")
+	}
+	if n.Invalid {
+		b.WriteString(" invalid")
+	}
+}
+
+func (n Node) writeCompactTo(b *strings.Builder) {
+	b.WriteString(n.Ref)
+	b.WriteByte(' ')
+	b.WriteString(n.Role)
+	if n.Name != "" {
+		b.WriteByte(' ')
+		b.WriteString(strconv.Quote(n.Name))
+	}
+	if n.Value != "" {
+		b.WriteString(" =")
+		b.WriteString(strconv.Quote(n.Value))
+	}
+	if n.Checked {
+		b.WriteString(" checked")
+	}
+	if n.Disabled {
+		b.WriteString(" disabled")
+	}
 }
 
 func (n Node) render() string {
@@ -88,6 +128,9 @@ func (s Snapshot) String() string {
 	b.WriteString(s.Title)
 	b.WriteString("\n- Refs: ")
 	fmt.Fprintf(&b, "%d", s.RefCount)
+	if s.Truncated {
+		b.WriteString("\n- Truncated: true")
+	}
 	b.WriteString("\n- Page Snapshot\n```yaml\n")
 	b.WriteString(s.Tree)
 	b.WriteString("\n```\n")
@@ -115,6 +158,10 @@ type SnapshotOptions struct {
 	IncludeHidden bool
 	// IncludeSensitiveValues opts into returning password input values.
 	IncludeSensitiveValues bool
+	// MaxNodes caps the number of refs/nodes captured (default 400, max 2000).
+	MaxNodes int
+	// Compact emits a denser line format without YAML list/bracket framing.
+	Compact bool
 }
 
 // Snapshot walks the DOM, records refs in the page, caches the nodes in Go and
@@ -130,6 +177,11 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 	}
 	if opt.Depth <= 0 {
 		opt.Depth = 14
+	}
+	if opt.MaxNodes <= 0 {
+		opt.MaxNodes = 400
+	} else if opt.MaxNodes > 2000 {
+		opt.MaxNodes = 2000
 	}
 	if opt.Ref != "" && opt.Selector != "" {
 		return Snapshot{}, errors.New("snapshot: ref and selector are mutually exclusive")
@@ -150,6 +202,7 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 	v, err := p.Eval(ctx, snapshotScript, map[string]any{
 		"mode":                   opt.Mode,
 		"depth":                  opt.Depth,
+		"maxNodes":               opt.MaxNodes,
 		"ref":                    opt.Ref,
 		"selector":               opt.Selector,
 		"frame":                  opt.Frame,
@@ -192,10 +245,14 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 			roleLower:  strings.ToLower(n.Role),
 			valueLower: strings.ToLower(n.Value),
 		}
-		for d := 0; d < n.Depth; d++ {
-			b.WriteString("  ")
+		if opt.Compact {
+			n.writeCompactTo(&b)
+		} else {
+			for d := 0; d < n.Depth; d++ {
+				b.WriteString("  ")
+			}
+			n.writeTo(&b)
 		}
-		n.writeTo(&b)
 		b.WriteByte('\n')
 	}
 	p.setCache(cache, cachedNodes, opt.IncludeSensitiveValues)
@@ -351,7 +408,7 @@ func refNum(ref string) int {
 // snapshotScript builds a bounded tree and stores element handles in
 // window.__kite_refs. Refs are only valid until the next snapshot/navigation.
 const snapshotScript = `(opts) => {
-  const MAX = 400;
+  const MAX = opts.maxNodes || 400;
   const maxDepth = opts.depth;
   const refs = {};
   const nodes = [];
@@ -381,6 +438,8 @@ const snapshotScript = `(opts) => {
       if (t === 'radio') return 'radio';
       if (t === 'submit' || t === 'button' || t === 'reset') return 'button';
       if (t === 'search') return 'searchbox';
+      if (t === 'number') return 'spinbutton';
+      if (t === 'range') return 'slider';
       return 'textbox';
     }
     if (tag === 'select') return 'combobox';
@@ -399,7 +458,7 @@ const snapshotScript = `(opts) => {
   let sets = window.__kite_snap_sets;
   if (!sets) {
     const interactive = new Set([
-      'link', 'button', 'textbox', 'searchbox', 'checkbox', 'radio', 'combobox',
+      'link', 'button', 'textbox', 'searchbox', 'spinbutton', 'checkbox', 'radio', 'combobox',
       'menuitem', 'tab', 'option', 'switch', 'slider'
     ]);
     const full = new Set([...interactive,
@@ -412,12 +471,40 @@ const snapshotScript = `(opts) => {
   const wanted = opts.mode === 'interactive' ? sets.interactive : sets.full;
   const landmark = sets.landmark;
 
-  const nameOf = (el, role) => {
+  const labelText = (el) => {
+    const lb = el.getAttribute && el.getAttribute('aria-labelledby');
+    if (lb) {
+      const parts = lb.trim().split(/\s+/).map(id => {
+        const t = el.ownerDocument.getElementById(id);
+        return t ? (t.textContent || '').replace(/\s+/g, ' ').trim() : '';
+      }).filter(Boolean);
+      if (parts.length > 0) return parts.join(' ').slice(0, 80);
+    }
     const aria = el.getAttribute('aria-label');
     if (aria) return aria;
-    if (role === 'img') return el.getAttribute('alt') || '';
+    if (el.id) {
+      const lbl = el.ownerDocument.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+      if (lbl) {
+        const t = (lbl.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t) return t.slice(0, 80);
+      }
+    }
+    const wrap = el.closest && el.closest('label');
+    if (wrap) {
+      const clone = wrap.cloneNode(true);
+      clone.querySelectorAll('input,select,textarea').forEach(c => c.remove());
+      const t = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+      if (t) return t.slice(0, 80);
+    }
+    return '';
+  };
+
+  const nameOf = (el, role) => {
+    const lbl = labelText(el);
+    if (lbl) return lbl;
+    if (role === 'img') return el.getAttribute('alt') || el.getAttribute('title') || '';
     if (role === 'iframe') return el.getAttribute('title') || el.getAttribute('src') || '';
-    if (role === 'textbox' || role === 'searchbox' || role === 'combobox') {
+    if (role === 'textbox' || role === 'searchbox' || role === 'spinbutton' || role === 'slider' || role === 'combobox') {
       return el.getAttribute('placeholder') || el.getAttribute('title') || el.getAttribute('name') || '';
     }
     if (landmark.has(role)) return el.getAttribute('title') || '';
@@ -454,6 +541,20 @@ const snapshotScript = `(opts) => {
         node.checked = true;
       }
       if (el.disabled) node.disabled = true;
+      const ariaBool = (attr) => {
+        const v = el.getAttribute && el.getAttribute(attr);
+        if (v === 'true') return true;
+        if (v === 'false') return false;
+        return null;
+      };
+      const exp = ariaBool('aria-expanded');
+      if (exp !== null) node.expanded = exp;
+      const sel = ariaBool('aria-selected');
+      if (sel !== null) node.selected = sel;
+      const prs = ariaBool('aria-pressed');
+      if (prs !== null) node.pressed = prs;
+      if (el.required || el.getAttribute('aria-required') === 'true') node.required = true;
+      if (el.getAttribute('aria-invalid') === 'true') node.invalid = true;
       const elAttrs = el.attributes;
       if (elAttrs.length > 0) {
         const attrs = {};

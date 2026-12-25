@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -279,7 +280,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return jsonText(res), true, nil
+		b, mErr := json.Marshal(res)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("extract/extract-%d.json", time.Now().UnixNano()), string(b)), true, nil
 
 	case "grep":
 		pattern, err := argString(args, "pattern")
@@ -300,7 +305,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return jsonText(lines), true, nil
+		b, mErr := json.Marshal(lines)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("grep/grep-%d.json", time.Now().UnixNano()), string(b)), true, nil
 
 	case "get_html":
 		ref, _ := args["ref"].(string)
@@ -312,7 +321,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return toolText(html), true, nil
+		return s.deliverTextOutput(args, fmt.Sprintf("html/page-%d.html", time.Now().UnixNano()), html), true, nil
 
 	case "list_console_messages":
 		b, err := s.ensureBrowser(ctx)
@@ -368,7 +377,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 				out.Errors = append(out.Errors, e)
 			}
 		}
-		return jsonText(out), true, nil
+		jb, mErr := json.Marshal(out)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("console/console-%d.json", time.Now().UnixNano()), string(jb)), true, nil
 
 	case "list_network_requests":
 		b, err := s.ensureBrowser(ctx)
@@ -381,7 +394,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 				entries[i] = redactNetworkEntry(entries[i])
 			}
 		}
-		return jsonText(entries), true, nil
+		jb, mErr := json.Marshal(entries)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("network/requests-%d.json", time.Now().UnixNano()), string(jb)), true, nil
 
 	case "get_network_request":
 		id, err := argString(args, "id")
@@ -407,7 +424,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if !s.opts.IncludeSecrets {
 			entry = redactNetworkEntry(entry)
 		}
-		return jsonText(entry), true, nil
+		jb, mErr := json.Marshal(entry)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("network/request-%d.json", time.Now().UnixNano()), string(jb)), true, nil
 
 	}
 	return ToolResult{}, false, nil

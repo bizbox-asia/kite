@@ -55,6 +55,12 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if depth, ok := numberArg(args, "depth"); ok {
 			opts.Depth = int(depth)
 		}
+		if maxNodes, ok := numberArg(args, "max_nodes"); ok {
+			opts.MaxNodes = int(maxNodes)
+		}
+		if compact, ok := args["compact"].(bool); ok {
+			opts.Compact = compact
+		}
 		if ref, _ := args["ref"].(string); ref != "" {
 			opts.Ref = ref
 		}
