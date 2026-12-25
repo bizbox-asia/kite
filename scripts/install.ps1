@@ -1,14 +1,16 @@
 <#
 .SYNOPSIS
-  Install kite-mcp on Windows.
+  Install kite-mcp on Windows dynamically from GitHub Releases (or Go source fallback).
 .DESCRIPTION
-  Downloads the latest prebuilt kite-mcp binary from GitHub Releases or falls
-  back to building from local/cloned Go source, adds the install directory to
-  the user PATH, and runs `kite-mcp doctor`.
+  Queries the GitHub Releases/Tags API for the requested (or latest) release,
+  downloads the matching Windows binary/archive, or falls back to cloning that
+  GitHub ref and building with Go. Adds the install dir to User PATH and runs
+  `kite-mcp doctor`.
 .EXAMPLE
   irm https://raw.githubusercontent.com/bizbox-asia/kite/main/scripts/install.ps1 | iex
 #>
 param(
+  [string]$Version = $(if ($env:KITE_VERSION) { $env:KITE_VERSION } else { 'latest' }),
   [string]$InstallDir = $(if ($env:KITE_INSTALL_DIR) { $env:KITE_INSTALL_DIR } else { Join-Path $env:USERPROFILE '.local\bin' }),
   [switch]$NoDoctor,
   [switch]$NoPath,
@@ -25,55 +27,86 @@ $arch = switch ($env:PROCESSOR_ARCHITECTURE) {
 
 New-Item -ItemType Directory -Force -Path $InstallDir | Out-Null
 $target = Join-Path $InstallDir 'kite-mcp.exe'
-$installed = $false
+$tmpDir = Join-Path $env:TEMP ("kite-install-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $tmpDir | Out-Null
 
-if (-not $FromSource) {
-  $assetUrl = "https://github.com/$Repo/releases/latest/download/kite-mcp-windows-$arch.exe"
-  $tmpBin = Join-Path $env:TEMP ("kite-mcp-" + [guid]::NewGuid().ToString('N') + '.exe')
-  Write-Host "Downloading kite-mcp (windows/$arch) from GitHub Releases..."
+$headers = @{ 'Accept' = 'application/vnd.github+json'; 'User-Agent' = 'kite-installer' }
+$tagName = $null
+$assetUrl = $null
+
+try {
+  $apiUrl = if ($Version -eq 'latest') {
+    "https://api.github.com/repos/$Repo/releases/latest"
+  } else {
+    "https://api.github.com/repos/$Repo/releases/tags/$Version"
+  }
   try {
-    Invoke-WebRequest -Uri $assetUrl -OutFile $tmpBin -UseBasicParsing -ErrorAction Stop
-    if ((Test-Path $tmpBin) -and ((Get-Item $tmpBin).Length -gt 0)) {
-      Move-Item -Path $tmpBin -Destination $target -Force
-      $installed = $true
+    $rel = Invoke-RestMethod -Uri $apiUrl -Headers $headers -ErrorAction Stop
+    $tagName = $rel.tag_name
+    if ($rel.assets) {
+      $match = $rel.assets | Where-Object { $_.name -match "kite-mcp.*windows.*$arch" } | Select-Object -First 1
+      if ($match) { $assetUrl = $match.browser_download_url }
     }
   } catch {
-    if (Test-Path $tmpBin) { Remove-Item -Path $tmpBin -Force -ErrorAction SilentlyContinue }
-    Write-Host "Release binary not found; falling back to Go build..."
+    if ($Version -eq 'latest') {
+      try {
+        $tags = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/tags?per_page=1" -Headers $headers -ErrorAction Stop
+        if ($tags -and $tags.Count -gt 0) { $tagName = $tags[0].name }
+      } catch {}
+    }
   }
-}
 
-if (-not $installed) {
-  if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
-    throw "Go 1.27.5+ is required when no prebuilt release binary is available."
+  $installed = $false
+  if (-not $FromSource -and $assetUrl) {
+    $assetFile = Join-Path $tmpDir ([IO.Path]::GetFileName($assetUrl))
+    Write-Host "Downloading $assetUrl ($tagName)..."
+    try {
+      Invoke-WebRequest -Uri $assetUrl -OutFile $assetFile -UseBasicParsing -ErrorAction Stop
+      if ((Test-Path $assetFile) -and ((Get-Item $assetFile).Length -gt 0)) {
+        if ($assetFile -like '*.zip') {
+          Expand-Archive -Path $assetFile -DestinationPath $tmpDir -Force
+          $extracted = Get-ChildItem -Path $tmpDir -Recurse -Filter 'kite-mcp.exe' | Select-Object -First 1
+          if ($extracted) {
+            Move-Item -Path $extracted.FullName -Destination $target -Force
+            $installed = $true
+          }
+        } else {
+          Move-Item -Path $assetFile -Destination $target -Force
+          $installed = $true
+        }
+      }
+    } catch {
+      Write-Host "Download failed; falling back to GitHub Go source build..."
+    }
   }
-  $prevCgo = $env:CGO_ENABLED
-  $env:CGO_ENABLED = '0'
-  try {
-    if ((Test-Path 'go.mod') -and (Test-Path 'cmd\kite-mcp')) {
-      Write-Host "Building kite-mcp from local source..."
+
+  if (-not $installed) {
+    if (-not (Get-Command go -ErrorAction SilentlyContinue)) {
+      throw "No matching release asset found on GitHub and Go 1.27.5+ is not installed."
+    }
+    $ref = if ($Version -ne 'latest') { $Version } elseif ($tagName) { $tagName } else { 'main' }
+    $srcDir = Join-Path $tmpDir 'src'
+    Write-Host "No prebuilt asset for windows/$arch; cloning $Repo ($ref) from GitHub..."
+    & git clone --depth 1 --branch $ref "https://github.com/$Repo.git" $srcDir
+    if ($LASTEXITCODE -ne 0) { throw "git clone failed with exit code $LASTEXITCODE" }
+
+    $prevCgo = $env:CGO_ENABLED
+    $env:CGO_ENABLED = '0'
+    Push-Location $srcDir
+    try {
       & go build -trimpath -o $target ./cmd/kite-mcp
       if ($LASTEXITCODE -ne 0) { throw "go build failed with exit code $LASTEXITCODE" }
-    } else {
-      $tmpSrc = Join-Path $env:TEMP ("kite-src-" + [guid]::NewGuid().ToString('N'))
-      Write-Host "Cloning https://github.com/$Repo.git and building kite-mcp..."
-      & git clone --depth 1 "https://github.com/$Repo.git" $tmpSrc
-      if ($LASTEXITCODE -ne 0) { throw "git clone failed with exit code $LASTEXITCODE" }
-      try {
-        Push-Location $tmpSrc
-        & go build -trimpath -o $target ./cmd/kite-mcp
-        if ($LASTEXITCODE -ne 0) { throw "go build failed with exit code $LASTEXITCODE" }
-      } finally {
-        Pop-Location
-        Remove-Item -Path $tmpSrc -Recurse -Force -ErrorAction SilentlyContinue
-      }
+    } finally {
+      Pop-Location
+      $env:CGO_ENABLED = $prevCgo
     }
-  } finally {
-    $env:CGO_ENABLED = $prevCgo
   }
+} finally {
+  if (Test-Path $tmpDir) { Remove-Item -Path $tmpDir -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
-Write-Host "Installed: $target"
+$label = if ($tagName) { $tagName } else { $Version }
+Write-Host "Installed: $target ($label)"
 
 if (-not $NoPath) {
   $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
