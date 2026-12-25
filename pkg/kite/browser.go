@@ -43,6 +43,7 @@ type Browser struct {
 	timezone       string
 	locale         string
 	acceptLanguage string
+	extraHeaders   map[string]string
 	uploadRoots    []string
 	navigateSettle bool
 
@@ -110,6 +111,7 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	b.timezone = cfg.timezone
 	b.locale = cfg.locale
 	b.acceptLanguage = cfg.acceptLanguage
+	b.extraHeaders = cfg.extraHeaders
 	b.uploadRoots = append([]string(nil), cfg.uploadRoots...)
 	b.navigateSettle = cfg.navigateSettle
 	if profile != nil && cfg.userDataDir != "" {
@@ -408,8 +410,17 @@ func (b *Browser) attach(ctx context.Context, targetID string) (*Page, error) {
 			return nil, err
 		}
 	}
-	if b.userAgent != "" || b.acceptLanguage != "" {
-		if err := p.setUserAgentOverride(ctx, b.userAgent, b.acceptLanguage); err != nil {
+	acceptLang := b.acceptLanguage
+	if acceptLang == "" && b.locale != "" {
+		acceptLang = acceptLanguageForLocale(b.locale)
+	}
+	if b.userAgent != "" || acceptLang != "" {
+		if err := p.setUserAgentOverride(ctx, b.userAgent, acceptLang); err != nil {
+			return nil, err
+		}
+	}
+	if len(b.extraHeaders) > 0 {
+		if err := p.SetExtraHeaders(ctx, b.extraHeaders); err != nil {
 			return nil, err
 		}
 	}

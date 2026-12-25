@@ -20,6 +20,7 @@ type config struct {
 	timezone         string
 	locale           string
 	acceptLanguage   string
+	extraHeaders     map[string]string
 	uploadRoots      []string
 	navigateSettle   bool
 	identityOverride bool
@@ -95,6 +96,20 @@ func WithIdentityOverride(v bool) Option {
 // WithAcceptLanguage sets the Accept-Language value sent to pages.
 func WithAcceptLanguage(v string) Option {
 	return func(c *config) { c.acceptLanguage = v }
+}
+
+// WithExtraHeaders sets extra HTTP headers sent on every request from attached pages.
+func WithExtraHeaders(headers map[string]string) Option {
+	return func(c *config) {
+		if len(headers) == 0 {
+			return
+		}
+		cp := make(map[string]string, len(headers))
+		for k, v := range headers {
+			cp[k] = v
+		}
+		c.extraHeaders = cp
+	}
 }
 
 // WithUploadRoots restricts files accepted by upload_file/drop and

@@ -110,6 +110,12 @@ func (p *Page) setUserAgentOverride(ctx context.Context, userAgent, acceptLangua
 				params["platform"] = plat
 			}
 		}
+	} else {
+		v, err := p.Eval(ctx, "navigator.userAgent")
+		if err != nil {
+			return err
+		}
+		params["userAgent"] = v.String()
 	}
 	if acceptLanguage != "" {
 		params["acceptLanguage"] = acceptLanguage
@@ -153,4 +159,108 @@ func (p *Page) SetGeolocation(ctx context.Context, latitude, longitude, accuracy
 		"longitude": longitude,
 		"accuracy":  accuracy,
 	}, nil)
+}
+
+func acceptLanguageForLocale(locale string) string {
+	loc := strings.TrimSpace(locale)
+	if loc == "" {
+		return ""
+	}
+	if base, _, ok := strings.Cut(loc, "-"); ok && base != "" {
+		return loc + "," + base + ";q=0.9"
+	}
+	return loc
+}
+
+// SetExtraHeaders sets extra HTTP headers on all requests from this page.
+// Passing an empty map clears extra headers.
+func (p *Page) SetExtraHeaders(ctx context.Context, headers map[string]string) error {
+	if headers == nil {
+		headers = map[string]string{}
+	}
+	return p.b.conn.Call(ctx, p.SessionID, "Network.setExtraHTTPHeaders", map[string]any{
+		"headers": headers,
+	}, nil)
+}
+
+// StealthReport summarizes runtime anti-detect coherence checks for a page.
+type StealthReport struct {
+	Webdriver       bool     `json:"webdriver"`
+	RuntimeLeak     bool     `json:"runtime_leak"`
+	UAPlatformMatch bool     `json:"ua_platform_match"`
+	UserAgent       string   `json:"user_agent"`
+	Platform        string   `json:"platform"`
+	Languages       []string `json:"languages"`
+	OK              bool     `json:"ok"`
+	Warnings        []string `json:"warnings,omitempty"`
+}
+
+// CheckStealth inspects navigator.webdriver, Runtime.enable serialization
+// leaks, and UA/platform coherence on the current page.
+func (p *Page) CheckStealth(ctx context.Context) (StealthReport, error) {
+	v, err := p.Eval(ctx, `() => {
+		let runtimeLeak = false;
+		const prev = Error.prepareStackTrace;
+		Error.prepareStackTrace = () => { runtimeLeak = true; return ''; };
+		console.debug(new Error('kite_stealth_probe'));
+		Error.prepareStackTrace = prev;
+		return {
+			webdriver: !!navigator.webdriver,
+			runtimeLeak,
+			userAgent: navigator.userAgent || '',
+			platform: navigator.platform || '',
+			languages: Array.from(navigator.languages || [])
+		};
+	}`)
+	if err != nil {
+		return StealthReport{}, err
+	}
+	var raw struct {
+		Webdriver   bool     `json:"webdriver"`
+		RuntimeLeak bool     `json:"runtimeLeak"`
+		UserAgent   string   `json:"userAgent"`
+		Platform    string   `json:"platform"`
+		Languages   []string `json:"languages"`
+	}
+	if err := v.Unmarshal(&raw); err != nil {
+		return StealthReport{}, err
+	}
+	wantPlat := platformForUA(raw.UserAgent)
+	match := wantPlat == "" || raw.Platform == wantPlat
+	rep := StealthReport{
+		Webdriver:       raw.Webdriver,
+		RuntimeLeak:     raw.RuntimeLeak,
+		UAPlatformMatch: match,
+		UserAgent:       raw.UserAgent,
+		Platform:        raw.Platform,
+		Languages:       raw.Languages,
+	}
+	if rep.Webdriver {
+		rep.Warnings = append(rep.Warnings, "navigator.webdriver is true")
+	}
+	if rep.RuntimeLeak {
+		rep.Warnings = append(rep.Warnings, "CDP Runtime domain serialization leak detected")
+	}
+	if !rep.UAPlatformMatch {
+		rep.Warnings = append(rep.Warnings, "navigator.platform does not match User-Agent")
+	}
+	rep.OK = len(rep.Warnings) == 0
+	return rep, nil
+}
+
+// ResetIdentity clears timezone, locale, geolocation, viewport, and extra
+// header overrides on the page.
+func (p *Page) ResetIdentity(ctx context.Context) error {
+	for _, fn := range []func() error{
+		func() error { return p.SetTimezone(ctx, "") },
+		func() error { return p.SetLocale(ctx, "") },
+		func() error { return p.b.conn.Call(ctx, p.SessionID, "Emulation.clearGeolocationOverride", nil, nil) },
+		func() error { return p.Resize(ctx, 0, 0) },
+		func() error { return p.SetExtraHeaders(ctx, nil) },
+	} {
+		if err := fn(); err != nil {
+			return err
+		}
+	}
+	return nil
 }
