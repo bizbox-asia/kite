@@ -156,6 +156,7 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 
 	debugPort := 0
 	if !opts.Pipe {
+		removeStaleDevToolsPort(dir)
 		port, err := freePort()
 		if err != nil {
 			return nil, err
@@ -198,6 +199,9 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 			_ = pipe.Close()
 			_ = inR.Close()
 			_ = outW.Close()
+		}
+		if ownDir && !opts.KeepProfile {
+			_ = os.RemoveAll(dir)
 		}
 		return nil, fmt.Errorf("start %s: %w", bin, err)
 	}
@@ -341,6 +345,13 @@ func isExpectedExit(err error) bool {
 		return true
 	}
 	return false
+}
+
+func removeStaleDevToolsPort(dir string) {
+	if dir == "" {
+		return
+	}
+	_ = os.Remove(filepath.Join(dir, "DevToolsActivePort"))
 }
 
 func isFile(path string) bool {

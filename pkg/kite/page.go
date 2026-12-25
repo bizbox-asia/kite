@@ -2,16 +2,22 @@ package kite
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 )
+
+// ErrPageClosed is returned when operating on a closed or destroyed page.
+var ErrPageClosed = errors.New("page closed")
 
 // Page is one attached tab.
 type Page struct {
 	b         *Browser
 	TargetID  string
 	SessionID string
+	closed    atomic.Bool
 
 	mu           sync.RWMutex
 	cache        map[string]int
@@ -48,10 +54,18 @@ func (p *Page) WindowID(ctx context.Context) (int, error) {
 	return res.WindowID, nil
 }
 
+// Closed reports whether the page has been closed or destroyed.
+func (p *Page) Closed() bool {
+	return p.closed.Load()
+}
+
 // Navigate loads url and waits until the document is ready. By default it also
 // waits for the adaptive DOM settle period; use WithNavigateSettle(false) or
 // SetNavigateSettle(false) to return at readyState "complete".
 func (p *Page) Navigate(ctx context.Context, url string) error {
+	if p.closed.Load() {
+		return ErrPageClosed
+	}
 	var res struct {
 		ErrorText string `json:"errorText"`
 		LoaderID  string `json:"loaderId"`
@@ -251,17 +265,17 @@ func (p *Page) mutationCount(ctx context.Context) (int64, error) {
 
 // Close closes the tab.
 func (p *Page) Close(ctx context.Context) error {
+	if p.closed.Load() {
+		return nil
+	}
 	if !p.b.Managed() && !p.b.IsOwned(p.TargetID) {
 		return fmt.Errorf("refusing to close page %s: tab was not created by this session (owned=false)", p.TargetID)
 	}
+	p.closed.Store(true)
 	if err := p.b.conn.Call(ctx, "", "Target.closeTarget", map[string]any{"targetId": p.TargetID}, nil); err != nil {
 		return err
 	}
-	p.b.mu.Lock()
-	delete(p.b.pages, p.TargetID)
-	delete(p.b.sessionTargets, p.SessionID)
-	delete(p.b.ownedTargets, p.TargetID)
-	p.b.mu.Unlock()
+	p.b.pruneTarget(p.TargetID, p.SessionID)
 	return nil
 }
 

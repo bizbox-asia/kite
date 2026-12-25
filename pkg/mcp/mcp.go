@@ -289,13 +289,14 @@ func (s *Server) currentPage(ctx context.Context) (*kite.Page, error) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.page == nil {
+	if s.page == nil || s.page.Closed() {
 		p, err := s.browser.Page(ctx, "")
 		if err != nil {
 			return nil, err
 		}
 		s.page = p
 		s.pages[p.TargetID] = p
+		s.syncActiveSessionLocked()
 	}
 	return s.page, nil
 }

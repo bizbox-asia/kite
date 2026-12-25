@@ -23,6 +23,7 @@ type Browser struct {
 	pages          map[string]*Page
 	sessionTargets map[string]string
 	ownedTargets   map[string]bool
+	attachInflight map[string]*attachCall
 
 	log          *EventLog
 	routes       []routeRule
@@ -352,13 +353,63 @@ func (b *Browser) Close() error {
 	return b.closeErr
 }
 
-func (b *Browser) attach(ctx context.Context, targetID string) (*Page, error) {
+type attachCall struct {
+	done chan struct{}
+	page *Page
+	err  error
+}
+
+func (b *Browser) pruneTarget(targetID, sessionID string) {
 	b.mu.Lock()
 	if p, ok := b.pages[targetID]; ok {
+		p.closed.Store(true)
+		if sessionID == "" {
+			sessionID = p.SessionID
+		}
+		delete(b.pages, targetID)
+	}
+	if sessionID != "" {
+		delete(b.sessionTargets, sessionID)
+	}
+	delete(b.ownedTargets, targetID)
+	b.mu.Unlock()
+	if sessionID != "" {
+		b.log.ClearSessionInflight(sessionID)
+	}
+}
+
+func (b *Browser) attach(ctx context.Context, targetID string) (*Page, error) {
+	b.mu.Lock()
+	if p, ok := b.pages[targetID]; ok && !p.closed.Load() {
 		b.mu.Unlock()
 		return p, nil
 	}
+	if b.attachInflight == nil {
+		b.attachInflight = map[string]*attachCall{}
+	}
+	if inflight, ok := b.attachInflight[targetID]; ok {
+		b.mu.Unlock()
+		select {
+		case <-inflight.done:
+			return inflight.page, inflight.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	call := &attachCall{done: make(chan struct{})}
+	b.attachInflight[targetID] = call
 	b.mu.Unlock()
+
+	p, err := b.attachOnce(ctx, targetID)
+	call.page, call.err = p, err
+	close(call.done)
+	b.mu.Lock()
+	delete(b.attachInflight, targetID)
+	b.mu.Unlock()
+	return p, err
+}
+
+func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error) {
 
 	var attached struct {
 		SessionID string `json:"sessionId"`
@@ -563,9 +614,21 @@ func (b *Browser) eventLoop() {
 		case "Target.detachedFromTarget":
 			var d struct {
 				SessionID string `json:"sessionId"`
+				TargetID  string `json:"targetId"`
 			}
-			if json.Unmarshal(e.Params, &d) == nil && d.SessionID != "" {
-				b.log.ClearSessionInflight(d.SessionID)
+			if json.Unmarshal(e.Params, &d) == nil {
+				tid := d.TargetID
+				if tid == "" && d.SessionID != "" {
+					tid = b.targetForSession(d.SessionID)
+				}
+				b.pruneTarget(tid, d.SessionID)
+			}
+		case "Target.targetDestroyed":
+			var d struct {
+				TargetID string `json:"targetId"`
+			}
+			if json.Unmarshal(e.Params, &d) == nil && d.TargetID != "" {
+				b.pruneTarget(d.TargetID, "")
 			}
 		case "Browser.downloadWillBegin":
 			b.recordDownloadBegin(e.SessionID, e.Params)

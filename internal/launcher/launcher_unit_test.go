@@ -135,3 +135,15 @@ func TestBrowserCloseIdempotentAndSafe(t *testing.T) {
 		t.Fatalf("expected alive profile dir %s to remain intact, stat err=%v", aliveDir, err)
 	}
 }
+
+func TestCleanStaleDevToolsActivePort(t *testing.T) {
+	dir := t.TempDir()
+	stale := filepath.Join(dir, "DevToolsActivePort")
+	if err := os.WriteFile(stale, []byte("9999\n/devtools/browser/stale\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	removeStaleDevToolsPort(dir)
+	if _, err := os.Stat(stale); !os.IsNotExist(err) {
+		t.Fatalf("expected stale DevToolsActivePort to be removed, err=%v", err)
+	}
+}

@@ -18,6 +18,9 @@ type evalParams struct {
 // Eval runs a JavaScript expression. A function expression is invoked with
 // args, e.g. Eval(ctx, "k => k + 1", 1).
 func (p *Page) Eval(ctx context.Context, script string, args ...any) (Value, error) {
+	if p.closed.Load() {
+		return Value{}, ErrPageClosed
+	}
 	expr, err := buildExpr(script, args)
 	if err != nil {
 		return Value{}, err
