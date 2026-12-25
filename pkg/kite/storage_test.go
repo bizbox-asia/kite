@@ -170,3 +170,38 @@ func TestStorageMultiOrigin(t *testing.T) {
 		t.Fatalf("seeded origin B localStorage = %q", v.String())
 	}
 }
+
+func TestCookieFilterUnit(t *testing.T) {
+	c1 := Cookie{Name: "sid", Value: "1", Domain: ".example.com", Path: "/"}
+	c2 := Cookie{Name: "pref", Value: "dark", Domain: "app.example.com", Path: "/"}
+	c3 := Cookie{Name: "other", Value: "x", Domain: "other.org", Path: "/"}
+
+	if !matchCookieFilter(c1, CookieFilter{Domain: "example.com"}) {
+		t.Fatal("expected .example.com to match example.com")
+	}
+	if !matchCookieFilter(c2, CookieFilter{Domain: "example.com"}) {
+		t.Fatal("expected app.example.com to match example.com")
+	}
+	if matchCookieFilter(c3, CookieFilter{Domain: "example.com"}) {
+		t.Fatal("other.org should not match example.com")
+	}
+	if !matchCookieFilter(c1, CookieFilter{Name: "sid"}) || matchCookieFilter(c2, CookieFilter{Name: "sid"}) {
+		t.Fatal("name filter mismatch")
+	}
+	if !matchCookieFilter(c2, CookieFilter{URL: "https://app.example.com/home"}) {
+		t.Fatal("URL filter should match app.example.com")
+	}
+	if matchCookieFilter(c3, CookieFilter{URL: "https://app.example.com/home"}) {
+		t.Fatal("URL filter should not match other.org")
+	}
+
+	if err := validateSetCookies([]Cookie{{Name: "", Value: "1", Domain: "example.com"}}); err == nil {
+		t.Fatal("expected empty cookie name to fail validation")
+	}
+	if err := validateSetCookies([]Cookie{{Name: "a", Value: "1"}}); err == nil {
+		t.Fatal("expected cookie without url or domain to fail validation")
+	}
+	if err := validateSetCookies([]Cookie{{Name: "a", Value: "1", URL: "https://example.com/"}}); err != nil {
+		t.Fatalf("valid cookie failed: %v", err)
+	}
+}

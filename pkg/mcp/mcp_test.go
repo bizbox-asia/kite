@@ -654,3 +654,46 @@ func TestMCPFrames(t *testing.T) {
 		t.Fatalf("unknown frame result = %v", bad)
 	}
 }
+
+func TestValidateCDPEndpoint(t *testing.T) {
+	valid := []string{
+		"",
+		"ws://127.0.0.1:9222/devtools/browser/abc",
+		"wss://remote.example.com/devtools/browser/abc",
+		"http://127.0.0.1:9222",
+	}
+	for _, u := range valid {
+		if err := validateCDPEndpoint(u); err != nil {
+			t.Errorf("validateCDPEndpoint(%q) = %v, want nil", u, err)
+		}
+	}
+	invalid := []string{
+		"file:///etc/passwd",
+		"ftp://127.0.0.1:9222",
+		"ws:///nohost",
+		"://bad",
+		"ws://127.0.0.1:9222/bad\npath",
+	}
+	for _, u := range invalid {
+		if err := validateCDPEndpoint(u); err == nil {
+			t.Errorf("validateCDPEndpoint(%q) = nil, want error", u)
+		}
+	}
+}
+
+func TestToolCallTimeoutSelection(t *testing.T) {
+	s := New(Options{})
+	if got := s.toolTimeout("click", nil); got != 30*time.Second {
+		t.Fatalf("default click timeout = %v, want 30s", got)
+	}
+	if got := s.toolTimeout("navigate", nil); got != 3*time.Minute {
+		t.Fatalf("default navigate timeout = %v, want 3m", got)
+	}
+	if got := s.toolTimeout("wait", map[string]any{"timeout_ms": float64(240000)}); got < 240*time.Second {
+		t.Fatalf("wait timeout with timeout_ms = %v, want >= 240s", got)
+	}
+	s2 := New(Options{CallTimeout: 5 * time.Second})
+	if got := s2.toolTimeout("click", nil); got != 5*time.Second {
+		t.Fatalf("custom click timeout = %v, want 5s", got)
+	}
+}

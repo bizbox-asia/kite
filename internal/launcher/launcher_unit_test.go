@@ -62,3 +62,76 @@ func TestFreePortAndIsFileAndClose(t *testing.T) {
 		t.Fatalf("Close on empty Browser should not fail: %v", err)
 	}
 }
+
+func TestLaunchArgsNoRemoteAllowOrigins(t *testing.T) {
+	args := launchArgs(Options{Headless: true}, t.TempDir(), 9222)
+	for _, a := range args {
+		if strings.HasPrefix(a, "--remote-allow-origins") {
+			t.Fatalf("launchArgs must not emit %q", a)
+		}
+	}
+}
+
+func TestValidateExtraArgs(t *testing.T) {
+	bad := []string{
+		"--remote-allow-origins=*",
+		"--remote-debugging-port=9222",
+		"--remote-debugging-address=0.0.0.0",
+		"--remote-debugging-pipe",
+		"--user-data-dir=/tmp/evil",
+		"--disable-web-security",
+		"--allow-running-insecure-content",
+		"--load-extension=/tmp/ext",
+		"--disable-extensions-except=/tmp/ext",
+	}
+	for _, flag := range bad {
+		if err := ValidateExtraArgs([]string{flag}, false); err == nil {
+			t.Errorf("ValidateExtraArgs(%q, false) = nil, want error", flag)
+		}
+		if err := ValidateExtraArgs([]string{flag}, true); err != nil {
+			t.Errorf("ValidateExtraArgs(%q, true) = %v, want nil", flag, err)
+		}
+	}
+	if err := ValidateExtraArgs([]string{"--fingerprint=1234", "--window-size=1280,720"}, false); err != nil {
+		t.Fatalf("safe extra args failed: %v", err)
+	}
+}
+
+func TestBrowserCloseIdempotentAndSafe(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "prof")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	close(done)
+	b := &Browser{
+		UserDataDir: dir,
+		ownDir:      true,
+		done:        done,
+	}
+	if err := b.Close(); err != nil {
+		t.Fatalf("first Close failed: %v", err)
+	}
+	if _, err := os.Stat(dir); !os.IsNotExist(err) {
+		t.Fatalf("expected profile dir %s to be removed after exited Close", dir)
+	}
+	if err := b.Close(); err != nil {
+		t.Fatalf("second Close failed: %v", err)
+	}
+
+	// If process is still alive (done not closed), profile dir must not be removed.
+	aliveDir := filepath.Join(t.TempDir(), "alive-prof")
+	if err := os.MkdirAll(aliveDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	aliveDone := make(chan struct{})
+	bAlive := &Browser{
+		UserDataDir: aliveDir,
+		ownDir:      true,
+		done:        aliveDone,
+	}
+	_ = bAlive.Close()
+	if _, err := os.Stat(aliveDir); err != nil {
+		t.Fatalf("expected alive profile dir %s to remain intact, stat err=%v", aliveDir, err)
+	}
+}

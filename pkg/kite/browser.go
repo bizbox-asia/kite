@@ -71,15 +71,16 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 		return nil, err
 	}
 	proc, err := launcher.Launch(ctx, launcher.Options{
-		BinPath:     cfg.binPath,
-		UserDataDir: cfg.userDataDir,
-		Headless:    cfg.headless,
-		NoSandbox:   cfg.noSandbox,
-		Proxy:       cfg.proxy,
-		ExtraArgs:   cfg.extraArgs,
-		KeepProfile: cfg.keepProfile,
-		Pipe:        cfg.pipe,
-		Locale:      cfg.locale,
+		BinPath:         cfg.binPath,
+		UserDataDir:     cfg.userDataDir,
+		Headless:        cfg.headless,
+		NoSandbox:       cfg.noSandbox,
+		Proxy:           cfg.proxy,
+		ExtraArgs:       cfg.extraArgs,
+		AllowUnsafeArgs: cfg.allowUnsafeArgs,
+		KeepProfile:     cfg.keepProfile,
+		Pipe:            cfg.pipe,
+		Locale:          cfg.locale,
 	})
 	if err != nil {
 		return nil, err

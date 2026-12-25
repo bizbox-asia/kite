@@ -12,6 +12,7 @@ type config struct {
 	keepProfile      bool
 	pipe             bool
 	extraArgs        []string
+	allowUnsafeArgs  bool
 	userAgent        string
 	viewportW        int
 	viewportH        int
@@ -49,6 +50,11 @@ func WithPipe(v bool) Option { return func(c *config) { c.pipe = v } }
 
 // WithExtraArgs adds raw browser command-line flags.
 func WithExtraArgs(args []string) Option { return func(c *config) { c.extraArgs = args } }
+
+// WithAllowUnsafeArgs permits Chromium flags in WithExtraArgs that bypass Kite's
+// default security/confinement controls (such as --disable-web-security or
+// --user-data-dir). Off by default.
+func WithAllowUnsafeArgs(v bool) Option { return func(c *config) { c.allowUnsafeArgs = v } }
 
 // WithRuntimeEvents enables the CDP Runtime domain, which is what delivers
 // console messages and uncaught exceptions. It is off by default because

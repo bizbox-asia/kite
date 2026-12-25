@@ -41,6 +41,9 @@ func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
 	var b *kite.Browser
 	var err error
 	if s.opts.CDPEndpoint != "" {
+		if err := validateCDPEndpoint(s.opts.CDPEndpoint); err != nil {
+			return nil, err
+		}
 		b, err = kite.Connect(ctx, s.opts.CDPEndpoint)
 		if err == nil {
 			if len(s.opts.UploadRoots) > 0 {

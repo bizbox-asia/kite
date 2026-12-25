@@ -161,8 +161,12 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "get_cookies",
-			Description: "List cookies visible to the current page.",
-			InputSchema: objectSchema(map[string]any{}),
+			Description: "List cookies visible to the current page, optionally filtered by domain, url, or name.",
+			InputSchema: objectSchema(map[string]any{
+				"domain": stringProp("Filter cookies matching this domain"),
+				"url":    stringProp("Filter cookies matching this URL"),
+				"name":   stringProp("Filter cookies with this exact name"),
+			}),
 		},
 		{
 			Name:        "set_cookies",
@@ -455,8 +459,12 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "clear_cookies",
-			Description: "Clear all browser cookies.",
-			InputSchema: objectSchema(map[string]any{}),
+			Description: "Clear all browser cookies, or only those matching optional domain, url, or name filters.",
+			InputSchema: objectSchema(map[string]any{
+				"domain": stringProp("Only clear cookies matching this domain"),
+				"url":    stringProp("Only clear cookies matching this URL"),
+				"name":   stringProp("Only clear cookies with this exact name"),
+			}),
 		},
 		{
 			Name:        "fill_form",

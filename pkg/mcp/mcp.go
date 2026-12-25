@@ -8,8 +8,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
@@ -41,6 +44,11 @@ type Options struct {
 	// NavigateSettle controls whether navigations wait for the adaptive DOM
 	// settle period after readyState complete. Nil uses the Kite default (true).
 	NavigateSettle *bool
+	// CallTimeout is the default per-call timeout for tools/call (default 30s;
+	// negative disables the default timeout). Long-running tools such as
+	// navigate, wait, lighthouse_audit, screencast_stop, and trace_stop use at
+	// least 3m.
+	CallTimeout time.Duration
 }
 
 // Server is a minimal MCP stdio server backed by Kite.
@@ -244,7 +252,15 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 			resp.Error = &rpcError{Code: codeInvalidParams, Message: "invalid tools/call params: " + err.Error()}
 			break
 		}
-		result, rpcErr := s.callTool(ctx, params.Name, params.Arguments)
+		callCtx := ctx
+		var cancel context.CancelFunc
+		if d := s.toolTimeout(params.Name, params.Arguments); d > 0 {
+			callCtx, cancel = context.WithTimeout(ctx, d)
+		}
+		result, rpcErr := s.callTool(callCtx, params.Name, params.Arguments)
+		if cancel != nil {
+			cancel()
+		}
 		if rpcErr != nil {
 			resp.Error = rpcErr
 			break
@@ -285,6 +301,61 @@ func (s *Server) Close() error {
 	s.page = nil
 	s.pages = map[string]*kite.Page{}
 	return err
+}
+
+func (s *Server) toolTimeout(name string, args map[string]any) time.Duration {
+	if s.opts.CallTimeout < 0 {
+		return 0
+	}
+	base := s.opts.CallTimeout
+	if base == 0 {
+		base = 30 * time.Second
+	}
+	switch name {
+	case "navigate", "go_back", "go_forward", "reload", "wait", "lighthouse_audit", "screencast_stop", "trace_stop", "act":
+		if base < 3*time.Minute {
+			base = 3 * time.Minute
+		}
+	}
+	if args != nil {
+		if raw, ok := args["timeout_ms"].(float64); ok && raw > 0 {
+			requested := time.Duration(raw)*time.Millisecond + 5*time.Second
+			if requested > base {
+				base = requested
+			}
+		}
+	}
+	return base
+}
+
+func validateCDPEndpoint(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	if strings.ContainsAny(raw, "\r\n\x00") {
+		return fmt.Errorf("invalid cdp endpoint: contains control characters")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return fmt.Errorf("invalid cdp endpoint: %w", err)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "ws", "wss", "http", "https":
+	default:
+		return fmt.Errorf("invalid cdp endpoint scheme %q (want ws, wss, http, or https)", u.Scheme)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("invalid cdp endpoint %q: missing host", raw)
+	}
+	return nil
+}
+
+func stringArg(args map[string]any, key string) string {
+	if args == nil {
+		return ""
+	}
+	v, _ := args[key].(string)
+	return v
 }
 
 func argString(args map[string]any, key string) (string, error) {

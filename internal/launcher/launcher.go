@@ -23,14 +23,15 @@ import (
 
 // Options controls how the browser is started.
 type Options struct {
-	BinPath     string
-	UserDataDir string
-	Headless    bool
-	NoSandbox   bool
-	Proxy       string
-	Locale      string
-	ExtraArgs   []string
-	KeepProfile bool
+	BinPath         string
+	UserDataDir     string
+	Headless        bool
+	NoSandbox       bool
+	Proxy           string
+	Locale          string
+	ExtraArgs       []string
+	AllowUnsafeArgs bool
+	KeepProfile     bool
 
 	// Pipe uses --remote-debugging-pipe instead of a WebSocket port
 	// (fds 3/4 on Unix, inherited handles on Windows).
@@ -50,6 +51,8 @@ type Browser struct {
 	ownDir      bool
 	done        chan struct{}
 	waitErr     error
+	closeOnce   sync.Once
+	closeErr    error
 }
 
 // LookPath finds a Chromium-family browser. KITE_BROWSER overrides the search.
@@ -94,8 +97,43 @@ func LookPath() (string, bool) {
 	return "", false
 }
 
+// ValidateExtraArgs rejects Chromium flags that bypass Kite's security or
+// confinement controls unless allowUnsafe is true.
+func ValidateExtraArgs(args []string, allowUnsafe bool) error {
+	if allowUnsafe {
+		return nil
+	}
+	denyPrefixes := []string{
+		"--remote-allow-origins",
+		"--remote-debugging-port",
+		"--remote-debugging-address",
+		"--remote-debugging-pipe",
+		"--user-data-dir",
+		"--disable-web-security",
+		"--allow-running-insecure-content",
+		"--load-extension",
+		"--disable-extensions-except",
+	}
+	for _, raw := range args {
+		a := strings.TrimSpace(raw)
+		if a == "" {
+			continue
+		}
+		lower := strings.ToLower(a)
+		for _, p := range denyPrefixes {
+			if lower == p || strings.HasPrefix(lower, p+"=") {
+				return fmt.Errorf("unsafe browser flag %q rejected (pass --allow-unsafe-args to override)", raw)
+			}
+		}
+	}
+	return nil
+}
+
 // Launch starts a browser and waits until its DevTools endpoint is ready.
 func Launch(ctx context.Context, opts Options) (*Browser, error) {
+	if err := ValidateExtraArgs(opts.ExtraArgs, opts.AllowUnsafeArgs); err != nil {
+		return nil, err
+	}
 	bin := opts.BinPath
 	if bin == "" {
 		var ok bool
@@ -261,25 +299,48 @@ func (b *Browser) waitReady(ctx context.Context, stderr *cappedBuffer) error {
 
 // Close stops the browser and removes the temporary profile (unless kept).
 func (b *Browser) Close() error {
-	if b.Pipe != nil {
-		_ = b.Pipe.Close()
-		b.Pipe = nil
-	}
-	if b.cmd != nil && b.cmd.Process != nil {
-		select {
-		case <-b.done:
-		default:
+	b.closeOnce.Do(func() {
+		if b.Pipe != nil {
+			_ = b.Pipe.Close()
+			b.Pipe = nil
+		}
+		exited := b.done == nil
+		if b.done != nil {
+			select {
+			case <-b.done:
+				exited = true
+			case <-time.After(500 * time.Millisecond):
+			}
+		}
+		if !exited && b.cmd != nil && b.cmd.Process != nil {
 			_ = b.cmd.Process.Kill()
+			select {
+			case <-b.done:
+				exited = true
+			case <-time.After(5 * time.Second):
+			}
 		}
-		select {
-		case <-b.done:
-		case <-time.After(5 * time.Second):
+		var errs []error
+		if exited && b.waitErr != nil && !isExpectedExit(b.waitErr) {
+			errs = append(errs, b.waitErr)
 		}
+		// Never delete the profile directory while the browser process may still be running.
+		if exited && b.ownDir && !b.keepProfile && b.UserDataDir != "" {
+			if err := os.RemoveAll(b.UserDataDir); err != nil && !os.IsNotExist(err) {
+				errs = append(errs, err)
+			}
+		}
+		b.closeErr = errors.Join(errs...)
+	})
+	return b.closeErr
+}
+
+func isExpectedExit(err error) bool {
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) {
+		return true
 	}
-	if b.ownDir && !b.keepProfile && b.UserDataDir != "" {
-		_ = os.RemoveAll(b.UserDataDir)
-	}
-	return nil
+	return false
 }
 
 func isFile(path string) bool {
@@ -300,7 +361,6 @@ func launchArgs(opts Options, dir string, debugPort int) []string {
 		"--disable-features=CalculateNativeWinOcclusion,HttpsUpgrades",
 		"--disable-dev-shm-usage",
 		"--mute-audio",
-		"--remote-allow-origins=*",
 	}
 	if debugPort != 0 {
 		args = append(args, fmt.Sprintf("--remote-debugging-port=%d", debugPort))

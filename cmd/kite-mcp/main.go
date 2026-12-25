@@ -31,6 +31,7 @@ func main() {
 	proxy := flag.String("proxy", "", "browser proxy URL, e.g. http://host:port or socks5://host:port (WebRTC leak policy is added automatically)")
 	userAgent := flag.String("user-agent", "", "override the user agent (also sets coherent Client Hints metadata and navigator.platform)")
 	extraArgs := flag.String("extra-args", "", "comma-separated extra browser flags, e.g. --fingerprint=1234,--fingerprint-platform=windows")
+	allowUnsafeArgs := flag.Bool("allow-unsafe-args", false, "allow Chromium flags in --extra-args that bypass Kite security/confinement controls")
 	outputDir := flag.String("output-dir", "", "confine file outputs to this directory (default: <cwd>/tmp)")
 	allowAbsolute := flag.Bool("allow-absolute-paths", false, "allow absolute output paths inside --output-dir")
 	overwrite := flag.Bool("overwrite", false, "allow overwriting existing output files")
@@ -46,6 +47,7 @@ func main() {
 	includeSecrets := flag.Bool("include-secrets", false, "return plaintext password values from snapshot/get_attribute (unsafe; off by default)")
 	allowPrivateNet := flag.Bool("allow-private-net", false, "allow navigation to loopback, private, and link-local addresses")
 	navigateSettle := flag.Bool("navigate-settle", true, "wait for adaptive DOM quiet after Navigate completes (false = return at readyState complete)")
+	callTimeout := flag.Duration("call-timeout", 0, "default per-call timeout for MCP tools/call (0 = 30s default; negative disables)")
 	flag.Parse()
 
 	var opts []kite.Option
@@ -88,6 +90,9 @@ func main() {
 	if *extraArgs != "" {
 		opts = append(opts, kite.WithExtraArgs(strings.Split(*extraArgs, ",")))
 	}
+	if *allowUnsafeArgs {
+		opts = append(opts, kite.WithAllowUnsafeArgs(true))
+	}
 
 	mcpOpts := kitemcp.Options{
 		CDPEndpoint:        *cdp,
@@ -99,6 +104,7 @@ func main() {
 		IncludeSecrets:     *includeSecrets,
 		AllowPrivateNet:    *allowPrivateNet,
 		NavigateSettle:     navigateSettle,
+		CallTimeout:        *callTimeout,
 	}
 	server := kitemcp.New(mcpOpts)
 	if err := server.Serve(context.Background(), os.Stdin, os.Stdout); err != nil {

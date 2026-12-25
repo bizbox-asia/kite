@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Cookie is a browser cookie. The JSON shape matches CDP Network.CookieParam.
@@ -22,25 +23,125 @@ type Cookie struct {
 	Expires  float64 `json:"expires,omitempty"`
 }
 
+// CookieFilter narrows get_cookies / clear_cookies by domain, URL, or name.
+type CookieFilter struct {
+	Domain string
+	URL    string
+	Name   string
+}
+
+func (f CookieFilter) isEmpty() bool {
+	return f.Domain == "" && f.URL == "" && f.Name == ""
+}
+
+func matchCookieFilter(c Cookie, f CookieFilter) bool {
+	if f.Name != "" && c.Name != f.Name {
+		return false
+	}
+	if f.Domain != "" && !cookieDomainMatches(c.Domain, f.Domain) {
+		return false
+	}
+	if f.URL != "" {
+		u, err := url.Parse(f.URL)
+		if err != nil || u.Hostname() == "" {
+			return false
+		}
+		if !cookieDomainMatches(c.Domain, u.Hostname()) {
+			return false
+		}
+		if u.Path != "" && c.Path != "" && !strings.HasPrefix(u.Path, c.Path) {
+			return false
+		}
+	}
+	return true
+}
+
+func cookieDomainMatches(cookieDomain, target string) bool {
+	cd := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(cookieDomain), "."))
+	td := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(target), "."))
+	if cd == "" || td == "" {
+		return false
+	}
+	return cd == td || strings.HasSuffix(cd, "."+td) || strings.HasSuffix(td, "."+cd)
+}
+
+func validateSetCookies(cookies []Cookie) error {
+	for i, c := range cookies {
+		if strings.TrimSpace(c.Name) == "" {
+			return fmt.Errorf("cookie[%d]: name is required", i)
+		}
+		if strings.TrimSpace(c.URL) == "" && strings.TrimSpace(c.Domain) == "" {
+			return fmt.Errorf("cookie[%d] (%s): url or domain is required", i, c.Name)
+		}
+	}
+	return nil
+}
+
 // Cookies lists the cookies visible to the page.
 func (p *Page) Cookies(ctx context.Context) ([]Cookie, error) {
+	return p.CookiesFiltered(ctx, CookieFilter{})
+}
+
+// CookiesFiltered lists cookies matching filter.
+func (p *Page) CookiesFiltered(ctx context.Context, filter CookieFilter) ([]Cookie, error) {
+	params := map[string]any{}
+	if filter.URL != "" {
+		params["urls"] = []string{filter.URL}
+	}
 	var res struct {
 		Cookies []Cookie `json:"cookies"`
 	}
-	if err := p.b.conn.Call(ctx, p.SessionID, "Network.getCookies", map[string]any{}, &res); err != nil {
+	if err := p.b.conn.Call(ctx, p.SessionID, "Network.getCookies", params, &res); err != nil {
 		return nil, err
 	}
-	return res.Cookies, nil
+	if filter.isEmpty() {
+		return res.Cookies, nil
+	}
+	out := make([]Cookie, 0, len(res.Cookies))
+	for _, c := range res.Cookies {
+		if matchCookieFilter(c, filter) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 // SetCookies sets cookies for the current page.
 func (p *Page) SetCookies(ctx context.Context, cookies ...Cookie) error {
+	if err := validateSetCookies(cookies); err != nil {
+		return err
+	}
 	return p.b.conn.Call(ctx, p.SessionID, "Network.setCookies", map[string]any{"cookies": cookies}, nil)
 }
 
 // ClearCookies removes every cookie in the browser.
 func (p *Page) ClearCookies(ctx context.Context) error {
 	return p.b.conn.Call(ctx, p.SessionID, "Network.clearBrowserCookies", nil, nil)
+}
+
+// ClearCookiesFiltered removes cookies matching filter. When filter is empty,
+// all browser cookies are cleared.
+func (p *Page) ClearCookiesFiltered(ctx context.Context, filter CookieFilter) error {
+	if filter.isEmpty() {
+		return p.ClearCookies(ctx)
+	}
+	cks, err := p.CookiesFiltered(ctx, filter)
+	if err != nil {
+		return err
+	}
+	for _, c := range cks {
+		params := map[string]any{"name": c.Name}
+		if c.Domain != "" {
+			params["domain"] = c.Domain
+		}
+		if c.Path != "" {
+			params["path"] = c.Path
+		}
+		if err := p.b.conn.Call(ctx, p.SessionID, "Network.deleteCookies", params, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // LocalStorage returns all localStorage entries of the current origin.

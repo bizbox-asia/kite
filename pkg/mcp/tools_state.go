@@ -103,7 +103,12 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		cks, err := p.Cookies(ctx)
+		filter := kite.CookieFilter{
+			Domain: stringArg(args, "domain"),
+			URL:    stringArg(args, "url"),
+			Name:   stringArg(args, "name"),
+		}
+		cks, err := p.CookiesFiltered(ctx, filter)
 		if err != nil {
 			return toolError(err), true, nil
 		}
@@ -128,7 +133,12 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		if err := p.ClearCookies(ctx); err != nil {
+		filter := kite.CookieFilter{
+			Domain: stringArg(args, "domain"),
+			URL:    stringArg(args, "url"),
+			Name:   stringArg(args, "name"),
+		}
+		if err := p.ClearCookiesFiltered(ctx, filter); err != nil {
 			return toolError(err), true, nil
 		}
 		return toolText("Cookies cleared"), true, nil
