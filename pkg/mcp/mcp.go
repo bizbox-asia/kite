@@ -59,10 +59,12 @@ type Server struct {
 	opts  Options
 	tools []Tool
 
-	mu      sync.Mutex
-	browser *kite.Browser
-	page    *kite.Page
-	pages   map[string]*kite.Page
+	mu            sync.Mutex
+	browser       *kite.Browser
+	page          *kite.Page
+	pages         map[string]*kite.Page
+	sessions      map[string]*browserSession
+	activeSession string
 }
 
 // New creates a server. Nothing is launched until the first tool that needs a
@@ -74,7 +76,13 @@ func New(opts Options) *Server {
 	if opts.ServerVersion == "" {
 		opts.ServerVersion = "0.1.0"
 	}
-	return &Server{opts: opts, tools: toolDefs(), pages: map[string]*kite.Page{}}
+	return &Server{
+		opts:          opts,
+		tools:         toolDefs(),
+		pages:         map[string]*kite.Page{},
+		sessions:      map[string]*browserSession{},
+		activeSession: "default",
+	}
 }
 
 func (s *Server) pathPolicy() PathPolicy {
@@ -292,18 +300,31 @@ func (s *Server) currentPage(ctx context.Context) (*kite.Page, error) {
 	return s.page, nil
 }
 
-// Close shuts the browser down (attach mode leaves it running).
+// Close shuts all managed browser sessions down (attach mode leaves them running).
 func (s *Server) Close() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.browser == nil {
-		return nil
+	var firstErr error
+	seen := map[*kite.Browser]bool{}
+	if s.browser != nil {
+		seen[s.browser] = true
+		if err := s.browser.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
-	err := s.browser.Close()
+	for _, sess := range s.sessions {
+		if sess != nil && sess.browser != nil && !seen[sess.browser] {
+			seen[sess.browser] = true
+			if err := sess.browser.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
 	s.browser = nil
 	s.page = nil
 	s.pages = map[string]*kite.Page{}
-	return err
+	s.sessions = map[string]*browserSession{}
+	return firstErr
 }
 
 func (s *Server) toolTimeout(name string, args map[string]any) time.Duration {

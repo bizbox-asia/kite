@@ -1,6 +1,9 @@
 package kite
 
 import (
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -117,6 +120,54 @@ func WriteProfileIdentity(dir string, id ProfileIdentity) error {
 	}
 	_ = os.Chmod(path, 0o600)
 	return nil
+}
+
+// RandomizeProfileIdentity populates unset fingerprint fields (seed, window
+// size, hardware concurrency, DPR, User-Agent) with diverse, coherent values.
+// When seed is empty, a cryptographically random seed is generated.
+func RandomizeProfileIdentity(seed string, base ProfileIdentity) ProfileIdentity {
+	if seed == "" {
+		var buf [8]byte
+		_, _ = rand.Read(buf[:])
+		seed = fmt.Sprintf("%x", buf[:])
+	}
+	sum := sha256.Sum256([]byte(seed))
+	pick := func(n int) int {
+		v := binary.BigEndian.Uint64(sum[:8])
+		// Mix index by rotating sum bytes for subsequent picks.
+		sum = sha256.Sum256(sum[:])
+		return int(v % uint64(n))
+	}
+
+	out := base
+	if out.Version == 0 {
+		out.Version = 1
+	}
+	if out.FingerprintSeed == "" {
+		out.FingerprintSeed = fmt.Sprintf("%x", sum[:4])
+	}
+	if out.WindowSize == "" {
+		sizes := []string{"1366,768", "1440,900", "1536,864", "1920,1080", "1280,800"}
+		out.WindowSize = sizes[pick(len(sizes))]
+	}
+	if out.HardwareConcurrency == 0 {
+		cores := []int{4, 8, 12, 16}
+		out.HardwareConcurrency = cores[pick(len(cores))]
+	}
+	if out.DPR == 0 {
+		dprs := []float64{1, 1, 2}
+		out.DPR = dprs[pick(len(dprs))]
+	}
+	if out.UserAgent == "" {
+		uas := []string{
+			"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
+			"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
+			"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
+		}
+		out.UserAgent = uas[pick(len(uas))]
+	}
+	return out
 }
 
 func checkProfileConflict(saved ProfileIdentity, cfg config) error {

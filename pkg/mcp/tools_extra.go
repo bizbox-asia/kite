@@ -54,7 +54,12 @@ func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
 			}
 		}
 	} else {
-		launchOpts := append([]kite.Option{}, s.opts.BrowserOptions...)
+		sess := s.ensureSessionLocked()
+		baseOpts := s.opts.BrowserOptions
+		if len(sess.opts) > 0 {
+			baseOpts = sess.opts
+		}
+		launchOpts := append([]kite.Option{}, baseOpts...)
 		if len(s.opts.UploadRoots) > 0 {
 			launchOpts = append(launchOpts, kite.WithUploadRoots(s.opts.UploadRoots...))
 		}
@@ -67,6 +72,7 @@ func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
 		return nil, err
 	}
 	s.browser = b
+	s.syncActiveSessionLocked()
 	if s.opts.DownloadDir != "" {
 		dir, err := s.pathPolicy().EnsureDir(s.opts.DownloadDir)
 		if err == nil {

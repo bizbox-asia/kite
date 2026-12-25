@@ -609,6 +609,24 @@ func toolDefs() []Tool {
 			Description: "Run stealth self-checks (navigator.webdriver, Runtime leak, UA/platform coherence) and return fingerprint + audit telemetry.",
 			InputSchema: objectSchema(map[string]any{}),
 		},
+		{
+			Name:        "session",
+			Description: "Manage isolated multi-profile browser sessions: open, switch, list, or close.",
+			InputSchema: objectSchema(map[string]any{
+				"action":      enumProp("Session action", "open", "switch", "list", "close"),
+				"id":          stringProp("Session ID for open/switch/close"),
+				"profile_dir": stringProp("User data directory for action=open"),
+				"proxy":       stringProp("Proxy URL for action=open"),
+				"timezone":    stringProp("Timezone override for action=open"),
+				"locale":      stringProp("Locale override for action=open"),
+				"user_agent":  stringProp("User-Agent override for action=open"),
+			}, "action"),
+		},
+		{
+			Name:        "check_challenge",
+			Description: "Check whether the current page presents a CAPTCHA or anti-bot challenge requiring human handoff (never auto-bypasses).",
+			InputSchema: objectSchema(map[string]any{}),
+		},
 	}
 	annotateTools(defs)
 	return defs

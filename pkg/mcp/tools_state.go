@@ -98,6 +98,9 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 	case "tabs":
 		return s.tabsTool(ctx, args), true, nil
 
+	case "session":
+		return s.sessionTool(ctx, args), true, nil
+
 	case "get_cookies":
 		p, err := s.currentPage(ctx)
 		if err != nil {

@@ -34,7 +34,11 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if err := p.Navigate(ctx, url); err != nil {
 			return toolError(err), nil
 		}
-		return toolText("Navigated to " + url), nil
+		msg := "Navigated to " + url
+		if ch, cErr := p.DetectChallenge(ctx); cErr == nil && ch.Detected {
+			msg += fmt.Sprintf(" [human_handoff_required: %s (%s)]", ch.Provider, ch.Reason)
+		}
+		return toolText(msg), nil
 
 	case "snapshot":
 		maxInline := 64 * 1024

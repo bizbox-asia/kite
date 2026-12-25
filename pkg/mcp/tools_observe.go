@@ -452,6 +452,17 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		return s.deliverTextOutput(args, fmt.Sprintf("stealth/fingerprint-%d.json", time.Now().UnixNano()), string(jb)), true, nil
 
+	case "check_challenge":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		rep, err := p.DetectChallenge(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return jsonText(rep), true, nil
+
 	}
 	return ToolResult{}, false, nil
 }

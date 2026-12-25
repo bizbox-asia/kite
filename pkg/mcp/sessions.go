@@ -1,0 +1,184 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+
+	"github.com/bizbox-asia/kite/pkg/kite"
+)
+
+type browserSession struct {
+	id         string
+	profileDir string
+	opts       []kite.Option
+	browser    *kite.Browser
+	page       *kite.Page
+	pages      map[string]*kite.Page
+}
+
+func (s *Server) ensureSessionLocked() *browserSession {
+	if s.sessions == nil {
+		s.sessions = map[string]*browserSession{}
+	}
+	if s.activeSession == "" {
+		s.activeSession = "default"
+	}
+	cur, ok := s.sessions[s.activeSession]
+	if !ok {
+		cur = &browserSession{
+			id:      s.activeSession,
+			opts:    append([]kite.Option(nil), s.opts.BrowserOptions...),
+			browser: s.browser,
+			page:    s.page,
+			pages:   s.pages,
+		}
+		if cur.pages == nil {
+			cur.pages = map[string]*kite.Page{}
+		}
+		s.sessions[s.activeSession] = cur
+	}
+	return cur
+}
+
+func (s *Server) syncActiveSessionLocked() {
+	if s.activeSession == "" {
+		return
+	}
+	if cur, ok := s.sessions[s.activeSession]; ok {
+		cur.browser = s.browser
+		cur.page = s.page
+		cur.pages = s.pages
+	}
+}
+
+func (s *Server) loadSessionLocked(sess *browserSession) {
+	s.activeSession = sess.id
+	s.browser = sess.browser
+	s.page = sess.page
+	if sess.pages == nil {
+		sess.pages = map[string]*kite.Page{}
+	}
+	s.pages = sess.pages
+}
+
+func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResult {
+	action, err := argString(args, "action")
+	if err != nil {
+		return toolError(err)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.syncActiveSessionLocked()
+	_ = s.ensureSessionLocked()
+
+	switch action {
+	case "open":
+		id, err := argString(args, "id")
+		if err != nil {
+			return toolError(err)
+		}
+		profileDir, _ := args["profile_dir"].(string)
+		opts := append([]kite.Option(nil), s.opts.BrowserOptions...)
+		if profileDir != "" {
+			opts = append(opts, kite.WithUserDataDir(profileDir), kite.WithIdentityOverride(true))
+		}
+		if proxy, _ := args["proxy"].(string); proxy != "" {
+			opts = append(opts, kite.WithProxy(proxy))
+		}
+		if tz, _ := args["timezone"].(string); tz != "" {
+			opts = append(opts, kite.WithTimezone(tz))
+		}
+		if loc, _ := args["locale"].(string); loc != "" {
+			opts = append(opts, kite.WithLocale(loc))
+		}
+		if ua, _ := args["user_agent"].(string); ua != "" {
+			opts = append(opts, kite.WithUserAgent(ua))
+		}
+		sess, exists := s.sessions[id]
+		if !exists {
+			sess = &browserSession{
+				id:         id,
+				profileDir: profileDir,
+				opts:       opts,
+				pages:      map[string]*kite.Page{},
+			}
+			s.sessions[id] = sess
+		} else if profileDir != "" {
+			sess.profileDir = profileDir
+			sess.opts = opts
+		}
+		s.loadSessionLocked(sess)
+		return toolText("Active session: " + id)
+
+	case "switch":
+		id, err := argString(args, "id")
+		if err != nil {
+			return toolError(err)
+		}
+		sess, ok := s.sessions[id]
+		if !ok {
+			return toolError(fmt.Errorf("unknown session %q", id))
+		}
+		s.loadSessionLocked(sess)
+		return toolText("Active session: " + id)
+
+	case "list":
+		ids := make([]string, 0, len(s.sessions))
+		for id := range s.sessions {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		type sessionInfo struct {
+			ID         string `json:"id"`
+			ProfileDir string `json:"profile_dir,omitempty"`
+			Active     bool   `json:"active"`
+			Alive      bool   `json:"alive"`
+		}
+		out := make([]sessionInfo, 0, len(ids))
+		for _, id := range ids {
+			sess := s.sessions[id]
+			alive := sess.browser != nil && sess.browser.Alive()
+			out = append(out, sessionInfo{
+				ID:         sess.id,
+				ProfileDir: sess.profileDir,
+				Active:     sess.id == s.activeSession,
+				Alive:      alive,
+			})
+		}
+		return jsonText(out)
+
+	case "close":
+		id, err := argString(args, "id")
+		if err != nil {
+			return toolError(err)
+		}
+		sess, ok := s.sessions[id]
+		if !ok {
+			return toolError(fmt.Errorf("unknown session %q", id))
+		}
+		var closeErr error
+		if sess.browser != nil {
+			closeErr = sess.browser.Close()
+		}
+		delete(s.sessions, id)
+		if s.activeSession == id {
+			s.browser = nil
+			s.page = nil
+			s.pages = map[string]*kite.Page{}
+			s.activeSession = ""
+			for _, next := range s.sessions {
+				s.loadSessionLocked(next)
+				break
+			}
+		}
+		if closeErr != nil {
+			return toolError(closeErr)
+		}
+		return toolText("Closed session " + id)
+
+	default:
+		return toolError(errors.New("session: action must be open, switch, list, or close"))
+	}
+}
