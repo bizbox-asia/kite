@@ -1,7 +1,6 @@
 package kite
 
 import (
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -41,21 +40,21 @@ var (
 	secretURLCredsRE    = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@\s:]+)@`)
 	secretBearerRE      = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{4,}`)
 	secretQueryRE       = regexp.MustCompile(`(?i)([?&;\s"']|\b)(api[_-]?key|apikey|token|access_token|secret|password|passwd|pwd|authorization|cookie|auth)=([^&\s"'<>]+)`)
-	secretJSONRE        = regexp.MustCompile(`(?i)("(?:api[_-]?key|apikey|token|access_token|secret|password|passwd|pwd|authorization|cookie|auth)"\s*:\s*)"[^"]*"`)
-	secretPrefixRE      = regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{10,}|gho_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|AKIA[0-9A-Z]{16})\b`)
+	secretJSONRE        = regexp.MustCompile(`(?i)("(?:api[_-]?key|apikey|token|access_token|refresh_token|client_secret|secret|password|passwd|pwd|authorization|cookie|auth)"\s*:\s*)"[^"]*"`)
+	secretJWTRE         = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`)
+	secretPrefixRE      = regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{10,}|gho_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{8,}|glpat-[A-Za-z0-9_-]{10,}|(?:sk|rk)_live_[A-Za-z0-9]{10,})\b`)
 )
 
 // RedactSecrets scrubs URL credentials, Bearer/Basic tokens, known API key
-// prefixes, sensitive query/form parameters, and JSON secret fields from error
-// messages and telemetry.
+// prefixes, JWTs, sensitive query/form parameters, and JSON secret fields from
+// error messages and telemetry.
 func RedactSecrets(s string) string {
 	s = secretURLUserPassRE.ReplaceAllString(s, "${1}[redacted]:[redacted]@")
 	s = secretURLCredsRE.ReplaceAllString(s, "${1}[redacted]@")
 	s = secretBearerRE.ReplaceAllString(s, "$1 [redacted]")
 	s = secretQueryRE.ReplaceAllString(s, "${1}${2}=[redacted]")
 	s = secretJSONRE.ReplaceAllString(s, `${1}"[redacted]"`)
+	s = secretJWTRE.ReplaceAllString(s, "[redacted-jwt]")
 	s = secretPrefixRE.ReplaceAllString(s, "[redacted]")
 	return s
 }
-
-var _ = errors.New

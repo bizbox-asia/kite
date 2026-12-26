@@ -313,7 +313,13 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 			}
 			return toolText("Downloads enabled in " + dir), true, nil
 		case "list":
-			return jsonText(b.Downloads()), true, nil
+			list := b.Downloads()
+			if !s.opts.IncludeSecrets {
+				for i := range list {
+					list[i].URL = kite.RedactSecrets(list[i].URL)
+				}
+			}
+			return jsonText(list), true, nil
 		case "wait":
 			timeout := 30 * time.Second
 			if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
@@ -322,6 +328,9 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 			d, err := b.WaitDownload(ctx, timeout)
 			if err != nil {
 				return toolError(err), true, nil
+			}
+			if !s.opts.IncludeSecrets {
+				d.URL = kite.RedactSecrets(d.URL)
 			}
 			return jsonText(d), true, nil
 		case "get":
@@ -332,6 +341,9 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 			d, ok := b.DownloadByGUID(guid)
 			if !ok {
 				return toolError(fmt.Errorf("download %q not found", guid)), true, nil
+			}
+			if !s.opts.IncludeSecrets {
+				d.URL = kite.RedactSecrets(d.URL)
 			}
 			return jsonText(d), true, nil
 		default:

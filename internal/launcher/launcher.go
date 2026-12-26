@@ -113,6 +113,15 @@ func ValidateExtraArgs(args []string, allowUnsafe bool) error {
 		"--allow-running-insecure-content",
 		"--load-extension",
 		"--disable-extensions-except",
+		"--no-sandbox",
+		"--ignore-certificate-errors",
+		"--proxy-pac-url",
+		"--proxy-bypass-list",
+		"--host-resolver-rules",
+		"--js-flags",
+		"--log-net-log",
+		"--crash-dumps-dir",
+		"--disk-cache-dir",
 	}
 	for _, raw := range args {
 		a := strings.TrimSpace(raw)

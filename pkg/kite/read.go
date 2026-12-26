@@ -3,8 +3,6 @@ package kite
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -206,12 +204,7 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 		}
 	}
 	if opt.SaveTo != "" {
-		if dir := filepath.Dir(opt.SaveTo); dir != "" && dir != "." {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return "", err
-			}
-		}
-		if err := os.WriteFile(opt.SaveTo, []byte(full), 0o600); err != nil {
+		if err := writeFileAtomic0600(opt.SaveTo, []byte(full)); err != nil {
 			return "", err
 		}
 		return fmt.Sprintf("Saved read to %s (%d bytes)", opt.SaveTo, len(full)), nil

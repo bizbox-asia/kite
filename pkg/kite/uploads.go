@@ -64,10 +64,20 @@ func withinRoot(path, root string) bool {
 func deniedUploadBase(base string) bool {
 	lower := strings.ToLower(base)
 	switch lower {
-	case "id_rsa", ".env", "login data", "cookies":
+	case "id_rsa", "id_ed25519", "id_ecdsa", "id_dsa",
+		".env", ".npmrc", ".pypirc", ".netrc",
+		"credentials", "login data", "cookies", "web data", "history":
 		return true
 	}
-	return strings.HasSuffix(lower, ".pem")
+	if strings.HasPrefix(lower, ".env.") {
+		return true
+	}
+	for _, suf := range []string{".pem", ".key", ".pfx", ".p12"} {
+		if strings.HasSuffix(lower, suf) {
+			return true
+		}
+	}
+	return false
 }
 
 // ResolveUploadFiles validates the paths selected for SetFiles/Drop against

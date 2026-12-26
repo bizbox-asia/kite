@@ -268,7 +268,7 @@ func (p *Page) SaveStateFor(ctx context.Context, path string, origins ...string)
 			return err
 		}
 	}
-	return os.WriteFile(path, b, 0o600)
+	return writeFileAtomic0600(path, b)
 }
 
 // originStorage reads one origin's localStorage and sessionStorage.

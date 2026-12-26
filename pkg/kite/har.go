@@ -121,7 +121,7 @@ func BuildHAR(entries []NetworkEntry, opts ...HAROptions) ([]byte, error) {
 	}
 	harEntries := make([]harEntry, 0, len(entries))
 	for _, e := range entries {
-		started := time.Now().UTC()
+		started := time.Unix(0, 0).UTC()
 		if e.WallTime > 0 {
 			sec := int64(e.WallTime)
 			nsec := int64((e.WallTime - float64(sec)) * 1e9)
@@ -214,6 +214,9 @@ func BuildHAR(entries []NetworkEntry, opts ...HAROptions) ([]byte, error) {
 		}
 		if redirectURL == "" && len(e.Redirects) > 0 {
 			redirectURL = e.Redirects[len(e.Redirects)-1].URL
+		}
+		if redirectURL != "" && !opt.IncludeSecrets {
+			redirectURL = RedactSecrets(redirectURL)
 		}
 		if !opt.IncludeSecrets {
 			redirectURL = RedactSecrets(redirectURL)

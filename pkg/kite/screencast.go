@@ -105,7 +105,7 @@ func (p *Page) StopScreencast(ctx context.Context, dir string) ([]string, error)
 			return nil, err
 		}
 		path := filepath.Join(dir, fmt.Sprintf("frame-%04d.%s", i+1, format))
-		if err := os.WriteFile(path, data, 0o600); err != nil {
+		if err := writeFileAtomic0600(path, data); err != nil {
 			return nil, err
 		}
 		paths = append(paths, path)

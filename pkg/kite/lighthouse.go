@@ -162,9 +162,16 @@ func LighthouseAudit(ctx context.Context, url, outPath string, opts ...Lighthous
 	if outPath == "" {
 		outPath = filepath.Join("tmp", "lighthouse", "lh.json")
 	}
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o700); err != nil {
+	if strings.HasPrefix(filepath.Base(outPath), "-") {
+		return nil, fmt.Errorf("lighthouse audit: invalid output path %q", outPath)
+	}
+	tmpDir, err := os.MkdirTemp("", "kite-lh-*")
+	if err != nil {
 		return nil, err
 	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+	_ = os.Chmod(tmpDir, 0o700)
+	tmpOut := filepath.Join(tmpDir, "lh.json")
 	chromeFlags := lighthouseChromeFlags(opt)
 	if opt.ChromeFlags != "" {
 		if err := launcher.ValidateExtraArgs(strings.Fields(opt.ChromeFlags), false); err != nil {
@@ -174,7 +181,7 @@ func LighthouseAudit(ctx context.Context, url, outPath string, opts ...Lighthous
 	args := []string{
 		url,
 		"--output=json",
-		"--output-path=" + outPath,
+		"--output-path=" + tmpOut,
 		"--chrome-flags=" + chromeFlags,
 		"--quiet",
 	}
@@ -186,19 +193,23 @@ func LighthouseAudit(ctx context.Context, url, outPath string, opts ...Lighthous
 	if err != nil {
 		return nil, err
 	}
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
+	stderr := &limitedBuffer{max: 64 * 1024}
+	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
-		msg := RedactSecrets(strings.TrimSpace(stderr.String()))
+		msg := RedactSecrets(strings.TrimSpace(stderr.buf.String()))
 		if len(msg) > 500 {
 			msg = msg[len(msg)-500:]
 		}
 		return nil, fmt.Errorf("lighthouse audit: %w: %s", err, msg)
 	}
-	if err := os.Chmod(outPath, 0o600); err != nil {
+	data, err := os.ReadFile(tmpOut)
+	if err != nil {
 		return nil, err
 	}
-	return os.ReadFile(outPath)
+	if err := writeFileAtomic0600(outPath, data); err != nil {
+		return nil, err
+	}
+	return data, nil
 }
 
 var dp0JSRe = regexp.MustCompile(`(?i)%dp0%[\\/]([^"\r\n]+\.js)`)
