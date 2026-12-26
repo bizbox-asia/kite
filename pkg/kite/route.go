@@ -202,6 +202,13 @@ func (b *Browser) enableFetchForPage(ctx context.Context, session string) error 
 
 // Unroute removes one mocked pattern. Passing "" removes all routes.
 func (b *Browser) Unroute(ctx context.Context, pattern string) error {
+	if pattern != "" {
+		norm, err := normalizeGlobPattern(pattern)
+		if err != nil {
+			return err
+		}
+		pattern = norm
+	}
 	b.routeMu.Lock()
 	if pattern == "" {
 		b.routes = nil
@@ -358,6 +365,25 @@ func (b *Browser) BlockResources(ctx context.Context, opts ResourceBlockOptions)
 		return nil
 	}
 	b.routeMu.Lock()
+	// Validate capacity before mutating so a rejected batch leaves b.routes
+	// (and the published routesSnap) untouched.
+	type ruleKey struct{ pattern, method, resourceType string }
+	existing := make(map[ruleKey]bool, len(b.routes))
+	for _, r := range b.routes {
+		existing[ruleKey{r.pattern, strings.ToLower(r.resp.Method), strings.ToLower(r.resp.ResourceType)}] = true
+	}
+	added := 0
+	for _, nr := range rules {
+		k := ruleKey{nr.pattern, strings.ToLower(nr.resp.Method), strings.ToLower(nr.resp.ResourceType)}
+		if !existing[k] {
+			existing[k] = true
+			added++
+		}
+	}
+	if len(b.routes)+added > maxRouteRules {
+		b.routeMu.Unlock()
+		return fmt.Errorf("route: max route limit (%d) reached", maxRouteRules)
+	}
 	for _, nr := range rules {
 		replaced := false
 		for i := range b.routes {
@@ -369,10 +395,6 @@ func (b *Browser) BlockResources(ctx context.Context, opts ResourceBlockOptions)
 			}
 		}
 		if !replaced {
-			if len(b.routes) >= maxRouteRules {
-				b.routeMu.Unlock()
-				return fmt.Errorf("route: max route limit (%d) reached", maxRouteRules)
-			}
 			b.routes = append(b.routes, nr)
 		}
 	}
@@ -605,6 +627,38 @@ func (b *Browser) applyRoute(sessionID, requestID string, resp RouteResponse) {
 
 const maxRouteBodyBytes = 16 * 1024 * 1024
 
+// routeFulfillPayload builds the response headers and body for a fulfilled
+// route. Bodies over maxRouteBodyBytes are truncated at a UTF-8 boundary and a
+// stale Content-Length header is dropped so CDP computes it from the body.
+func routeFulfillPayload(resp RouteResponse) (headers []map[string]string, body string) {
+	headers = []map[string]string{}
+	hasCT := false
+	keys := make([]string, 0, len(resp.Headers))
+	for k := range resp.Headers {
+		if strings.EqualFold(k, "Content-Type") {
+			hasCT = true
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if resp.ContentType != "" && !hasCT {
+		headers = append(headers, map[string]string{"name": "Content-Type", "value": resp.ContentType})
+	}
+	body = resp.Body
+	truncated := false
+	if len(body) > maxRouteBodyBytes {
+		body = truncateUTF8Bytes(body, maxRouteBodyBytes)
+		truncated = true
+	}
+	for _, k := range keys {
+		if truncated && strings.EqualFold(k, "Content-Length") {
+			continue
+		}
+		headers = append(headers, map[string]string{"name": k, "value": resp.Headers[k]})
+	}
+	return headers, body
+}
+
 func (b *Browser) applyRouteNow(sessionID, requestID string, resp RouteResponse) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -623,26 +677,7 @@ func (b *Browser) applyRouteNow(sessionID, requestID string, resp RouteResponse)
 	if code == 0 {
 		code = 200
 	}
-	headers := []map[string]string{}
-	hasCT := false
-	keys := make([]string, 0, len(resp.Headers))
-	for k := range resp.Headers {
-		if strings.EqualFold(k, "Content-Type") {
-			hasCT = true
-		}
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	if resp.ContentType != "" && !hasCT {
-		headers = append(headers, map[string]string{"name": "Content-Type", "value": resp.ContentType})
-	}
-	for _, k := range keys {
-		headers = append(headers, map[string]string{"name": k, "value": resp.Headers[k]})
-	}
-	body := resp.Body
-	if len(body) > maxRouteBodyBytes {
-		body = body[:maxRouteBodyBytes]
-	}
+	headers, body := routeFulfillPayload(resp)
 	_ = b.conn.Call(ctx, sessionID, "Fetch.fulfillRequest", map[string]any{
 		"requestId":       requestID,
 		"responseCode":    code,

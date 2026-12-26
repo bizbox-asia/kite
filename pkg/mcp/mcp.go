@@ -86,6 +86,10 @@ type Server struct {
 	opts  Options
 	tools []Tool
 
+	// launchBrowser is the browser constructor used by ensureBrowserSession.
+	// It is kite.Launch in production and replaceable in tests.
+	launchBrowser func(ctx context.Context, opts ...kite.Option) (*kite.Browser, error)
+
 	logMu         sync.Mutex
 	mu            sync.Mutex
 	browser       *kite.Browser
@@ -372,47 +376,85 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 }
 
 func (s *Server) currentPage(ctx context.Context) (*kite.Page, error) {
-	if _, err := s.ensureBrowser(ctx); err != nil {
+	b, sess, err := s.ensureBrowserSession(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// Serialize page creation per session without holding Server.mu across CDP.
+	sess.launchMu.Lock()
+	defer sess.launchMu.Unlock()
+
+	s.mu.Lock()
+	if s.activeSession == sess.id {
+		s.syncActiveSessionLocked()
+	}
+	sess.mu.Lock()
+	existing := sess.page
+	sess.mu.Unlock()
+	s.mu.Unlock()
+	if existing != nil && !existing.Closed() {
+		return existing, nil
+	}
+
+	p, err := b.Page(ctx, "")
+	if err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.page == nil || s.page.Closed() {
-		p, err := s.browser.Page(ctx, "")
-		if err != nil {
-			return nil, err
-		}
-		s.page = p
-		s.pages[p.TargetID] = p
-		s.syncActiveSessionLocked()
+	if s.sessions[sess.id] != sess {
+		s.mu.Unlock()
+		_ = p.Close(ctx)
+		return nil, fmt.Errorf("session %q closed during page creation", sess.id)
 	}
-	return s.page, nil
+	sess.mu.Lock()
+	if sess.pages == nil {
+		sess.pages = map[string]*kite.Page{}
+	}
+	sess.browser = b
+	sess.page = p
+	sess.pages[p.TargetID] = p
+	if s.activeSession == sess.id {
+		s.browser = b
+		s.page = sess.page
+		s.pages = sess.pages
+	}
+	sess.mu.Unlock()
+	s.mu.Unlock()
+	return p, nil
 }
 
 // Close shuts all managed browser sessions down (attach mode leaves them running).
 func (s *Server) Close() error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	var firstErr error
+	var browsers []*kite.Browser
 	seen := map[*kite.Browser]bool{}
-	if s.browser != nil {
-		seen[s.browser] = true
-		if err := s.browser.Close(); err != nil && firstErr == nil {
-			firstErr = err
+	add := func(b *kite.Browser) {
+		if b != nil && !seen[b] {
+			seen[b] = true
+			browsers = append(browsers, b)
 		}
 	}
+	add(s.browser)
 	for _, sess := range s.sessions {
-		if sess != nil && sess.browser != nil && !seen[sess.browser] {
-			seen[sess.browser] = true
-			if err := sess.browser.Close(); err != nil && firstErr == nil {
-				firstErr = err
-			}
+		if sess == nil {
+			continue
 		}
+		sess.mu.Lock()
+		add(sess.browser)
+		sess.mu.Unlock()
 	}
 	s.browser = nil
 	s.page = nil
 	s.pages = map[string]*kite.Page{}
 	s.sessions = map[string]*browserSession{}
+	s.mu.Unlock()
+
+	var firstErr error
+	for _, b := range browsers {
+		if err := b.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	return firstErr
 }
 

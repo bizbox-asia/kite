@@ -138,6 +138,7 @@ type EventLog struct {
 	dialogHead  int
 	active      map[string]string // requestID -> sessionID
 	inflight    int
+	bodyBytes   int
 }
 
 // NewEventLog returns an empty log.
@@ -165,19 +166,33 @@ func (l *EventLog) AddConsole(e ConsoleEntry) {
 	l.mu.Unlock()
 }
 
-// ConsoleSince returns console entries with Seq > seq.
-func (l *EventLog) ConsoleSince(seq int64) []ConsoleEntry {
-	all := l.Console()
-	if seq <= 0 {
-		return all
+// filterSince filters a ring buffer in chronological order under the caller's
+// lock, keeping entries with Seq > seq (all entries when seq <= 0).
+func filterSince[T any](items []T, head, capN int, seq int64, seqOf func(T) int64) []T {
+	out := make([]T, 0, len(items))
+	n := len(items)
+	if n < capN {
+		for _, it := range items {
+			if seq <= 0 || seqOf(it) > seq {
+				out = append(out, it)
+			}
+		}
+		return out
 	}
-	out := make([]ConsoleEntry, 0, len(all))
-	for _, e := range all {
-		if e.Seq > seq {
-			out = append(out, e)
+	for k := 0; k < n; k++ {
+		it := items[(head+k)%n]
+		if seq <= 0 || seqOf(it) > seq {
+			out = append(out, it)
 		}
 	}
 	return out
+}
+
+// ConsoleSince returns console entries with Seq > seq.
+func (l *EventLog) ConsoleSince(seq int64) []ConsoleEntry {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return filterSince(l.console, l.consoleHead, eventCap, seq, func(e ConsoleEntry) int64 { return e.Seq })
 }
 
 // Console returns a copy of the captured console entries in chronological order.
@@ -316,7 +331,9 @@ func (l *EventLog) UpsertRequest(e NetworkEntry) {
 	if i, ok := l.byID[e.ID]; ok {
 		cur := &l.network[i]
 		before := *cur
+		oldBody := len(cur.Body)
 		mergeNetworkEntry(cur, e)
+		l.bodyBytes += len(cur.Body) - oldBody
 		if !reflect.DeepEqual(before, *cur) {
 			l.seqCounter++
 			cur.Seq = l.seqCounter
@@ -329,12 +346,15 @@ func (l *EventLog) UpsertRequest(e NetworkEntry) {
 	if len(l.network) < eventCap {
 		l.byID[e.ID] = len(l.network)
 		l.network = append(l.network, e)
+		l.bodyBytes += len(e.Body)
 		l.enforceBodyBudgetLocked()
 		return
 	}
 	oldID := l.network[l.head].ID
+	l.bodyBytes -= len(l.network[l.head].Body)
 	delete(l.byID, oldID)
 	l.network[l.head] = e
+	l.bodyBytes += len(e.Body)
 	l.byID[e.ID] = l.head
 	l.head++
 	if l.head == eventCap {
@@ -344,10 +364,7 @@ func (l *EventLog) UpsertRequest(e NetworkEntry) {
 }
 
 func (l *EventLog) enforceBodyBudgetLocked() {
-	total := 0
-	for i := range l.network {
-		total += len(l.network[i].Body)
-	}
+	total := l.bodyBytes
 	if total <= maxEventLogBodyBytes {
 		return
 	}
@@ -367,6 +384,7 @@ func (l *EventLog) enforceBodyBudgetLocked() {
 			l.network[idx].Seq = l.seqCounter
 		}
 	}
+	l.bodyBytes = total
 }
 
 // Network returns the captured requests in chronological order.
@@ -395,17 +413,9 @@ func (l *EventLog) NetworkByID(id string) (NetworkEntry, bool) {
 
 // NetworkSince returns network entries with Seq > seq.
 func (l *EventLog) NetworkSince(seq int64) []NetworkEntry {
-	all := l.Network()
-	if seq <= 0 {
-		return all
-	}
-	out := make([]NetworkEntry, 0, len(all))
-	for _, e := range all {
-		if e.Seq > seq {
-			out = append(out, e)
-		}
-	}
-	return out
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return filterSince(l.network, l.head, eventCap, seq, func(e NetworkEntry) int64 { return e.Seq })
 }
 
 // Reset clears captured console, error, network, WebSocket, and dialog entries.
@@ -429,6 +439,7 @@ func (l *EventLog) clearLocked() {
 	l.wsURLOrder = nil
 	l.dialogs = l.dialogs[:0]
 	l.dialogHead = 0
+	l.bodyBytes = 0
 }
 
 // AddDialog appends a JavaScript dialog event with a unified sequence number.
@@ -463,17 +474,9 @@ func (l *EventLog) Dialogs() []DialogEvent {
 
 // DialogsSince returns dialog events with Seq > seq.
 func (l *EventLog) DialogsSince(seq int64) []DialogEvent {
-	all := l.Dialogs()
-	if seq <= 0 {
-		return all
-	}
-	out := make([]DialogEvent, 0, len(all))
-	for _, e := range all {
-		if e.Seq > seq {
-			out = append(out, e)
-		}
-	}
-	return out
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return filterSince(l.dialogs, l.dialogHead, eventCap, seq, func(e DialogEvent) int64 { return e.Seq })
 }
 
 // RecordWSCreated records a WebSocket URL for requestId.
@@ -891,32 +894,16 @@ func (l *EventLog) LatestSeq() int64 {
 
 // ErrorsSince returns page errors with Seq > seq.
 func (l *EventLog) ErrorsSince(seq int64) []PageError {
-	all := l.Errors()
-	if seq <= 0 {
-		return all
-	}
-	out := make([]PageError, 0, len(all))
-	for _, e := range all {
-		if e.Seq > seq {
-			out = append(out, e)
-		}
-	}
-	return out
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return filterSince(l.errors, l.errorHead, eventCap, seq, func(e PageError) int64 { return e.Seq })
 }
 
 // WebSocketsSince returns WebSocket frames with Seq > seq.
 func (l *EventLog) WebSocketsSince(seq int64) []WebSocketFrame {
-	all := l.WebSockets()
-	if seq <= 0 {
-		return all
-	}
-	out := make([]WebSocketFrame, 0, len(all))
-	for _, f := range all {
-		if f.Seq > seq {
-			out = append(out, f)
-		}
-	}
-	return out
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return filterSince(l.ws, l.wsHead, eventCap, seq, func(f WebSocketFrame) int64 { return f.Seq })
 }
 
 // ObserveResult bundles console, page errors, network, WebSocket frames, and

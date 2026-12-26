@@ -154,7 +154,15 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 
 	var expectErr error
 	if opts.Expect != nil {
-		expectErr = p.waitExpect(ctx, *opts.Expect, timeout)
+		exp := *opts.Expect
+		expectTimeout := timeout
+		if exp.Timeout > 0 {
+			expectTimeout = exp.Timeout
+		}
+		// waitExpect polls on its own; clear Timeout so each Expect attempt is
+		// a single non-blocking check instead of nested polling.
+		exp.Timeout = 0
+		expectErr = p.waitExpect(ctx, exp, expectTimeout)
 	}
 	res.ExpectOK = expectErr == nil
 

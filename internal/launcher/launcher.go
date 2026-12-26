@@ -32,11 +32,18 @@ type Options struct {
 	ExtraArgs       []string
 	AllowUnsafeArgs bool
 	KeepProfile     bool
+	// WindowSize is the initial window size as "W,H" (for example "1366,768").
+	WindowSize string
 
 	// Pipe uses --remote-debugging-pipe instead of a WebSocket port
 	// (fds 3/4 on Unix, inherited handles on Windows).
 	Pipe bool
 }
+
+// PidFileName is the marker file written inside a browser profile directory
+// with the browser's process id. Doctor uses it to detect live pipe-mode
+// browsers, which never write DevToolsActivePort.
+const PidFileName = "kite-browser.pid"
 
 // Browser is a running browser process.
 type Browser struct {
@@ -47,6 +54,7 @@ type Browser struct {
 	// Pipe is set instead of WSURL when Options.Pipe was used.
 	Pipe io.ReadWriteCloser
 
+	jobHandle   uintptr
 	keepProfile bool
 	ownDir      bool
 	done        chan struct{}
@@ -196,15 +204,52 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 		ownDir = true
 	}
 
-	debugPort := 0
-	if !opts.Pipe {
-		removeStaleDevToolsPort(dir)
-		port, err := freePort()
+	cleanupDir := func() {
+		if ownDir && !opts.KeepProfile {
+			_ = os.RemoveAll(dir)
+		}
+	}
+
+	const maxAttempts = 3
+	for attempt := 0; ; attempt++ {
+		debugPort := 0
+		if !opts.Pipe {
+			removeStaleDevToolsPort(dir)
+			port, err := freePortFunc()
+			if err != nil {
+				cleanupDir()
+				return nil, err
+			}
+			debugPort = port
+		}
+		b, stderr, err := startBrowser(bin, opts, dir, ownDir, debugPort)
 		if err != nil {
+			cleanupDir()
 			return nil, err
 		}
-		debugPort = port
+		if opts.Pipe {
+			return b, nil
+		}
+		if err := b.waitReady(ctx, stderr); err != nil {
+			killProcessTree(b)
+			if b.done != nil {
+				<-b.done
+			}
+			releaseProcessTree(b)
+			removePIDMarker(dir)
+			if attempt+1 < maxAttempts && ctx.Err() == nil && isPortCollisionStderr(stderr.String()) {
+				continue
+			}
+			cleanupDir()
+			return nil, err
+		}
+		return b, nil
 	}
+}
+
+// startBrowser spawns one browser process with the given debugging port (0 for
+// pipe mode). The caller owns ctx/waitReady and cleanup.
+func startBrowser(bin string, opts Options, dir string, ownDir bool, debugPort int) (*Browser, *cappedBuffer, error) {
 	args := launchArgs(opts, dir, debugPort)
 
 	var pipe *pipePair
@@ -213,13 +258,13 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 		var err error
 		inR, inW, err = os.Pipe()
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		outR, outW, err = os.Pipe()
 		if err != nil {
 			_ = inR.Close()
 			_ = inW.Close()
-			return nil, err
+			return nil, nil, err
 		}
 		args = append(args, pipeArgs(inR, outW)...)
 		pipe = &pipePair{r: outR, w: inW}
@@ -234,19 +279,17 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 			_ = pipe.Close()
 			_ = inR.Close()
 			_ = outW.Close()
-			return nil, err
+			return nil, nil, err
 		}
 	}
+	configureProcessGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		if opts.Pipe {
 			_ = pipe.Close()
 			_ = inR.Close()
 			_ = outW.Close()
 		}
-		if ownDir && !opts.KeepProfile {
-			_ = os.RemoveAll(dir)
-		}
-		return nil, fmt.Errorf("start %s: %w", bin, err)
+		return nil, nil, fmt.Errorf("start %s: %w", bin, err)
 	}
 	if opts.Pipe {
 		_ = inR.Close()
@@ -266,24 +309,48 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 		ownDir:      ownDir,
 		done:        make(chan struct{}),
 	}
+	attachProcessTree(b)
+	writePIDMarker(dir, cmd.Process.Pid)
 	go func() {
 		b.waitErr = cmd.Wait()
 		close(b.done)
 	}()
+	return b, stderr, nil
+}
 
-	if opts.Pipe {
-		return b, nil
+// writePIDMarker records the browser process id inside dir so doctor can tell
+// a live pipe-mode browser from a stale temp profile.
+func writePIDMarker(dir string, pid int) {
+	if dir == "" || pid <= 0 {
+		return
 	}
+	_ = os.WriteFile(filepath.Join(dir, PidFileName), []byte(strconv.Itoa(pid)), 0o600)
+}
 
-	if err := b.waitReady(ctx, stderr); err != nil {
-		_ = cmd.Process.Kill()
-		<-b.done
-		if ownDir && !opts.KeepProfile {
-			_ = os.RemoveAll(dir)
+func removePIDMarker(dir string) {
+	if dir == "" {
+		return
+	}
+	_ = os.Remove(filepath.Join(dir, PidFileName))
+}
+
+// isPortCollisionStderr reports whether browser startup output indicates the
+// requested DevTools port could not be bound.
+func isPortCollisionStderr(s string) bool {
+	lower := strings.ToLower(s)
+	for _, needle := range []string{
+		"address already in use",
+		"only one usage of each socket address",
+		"bind() returned an error",
+		"bind() failed",
+		"cannot start http server for devtools",
+		"failed to start http server",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
 		}
-		return nil, err
 	}
-	return b, nil
+	return false
 }
 
 // pipePair exposes the inherited CDP pipe ends as one ReadWriteCloser.
@@ -333,6 +400,11 @@ func (b *Browser) waitReady(ctx context.Context, stderr *cappedBuffer) error {
 				return nil
 			}
 		}
+		// Chromium keeps running when it cannot bind the DevTools port, so
+		// detect the bind error instead of waiting for the full deadline.
+		if isPortCollisionStderr(stderr.String()) {
+			return fmt.Errorf("browser failed to bind DevTools port %d: %s", b.Port, strings.TrimSpace(stderr.String()))
+		}
 		if time.Now().After(deadline) {
 			return fmt.Errorf("timeout waiting for DevToolsActivePort in %s: %s", b.UserDataDir, stderr.String())
 		}
@@ -360,13 +432,15 @@ func (b *Browser) Close() error {
 			}
 		}
 		if !exited && b.cmd != nil && b.cmd.Process != nil {
-			_ = b.cmd.Process.Kill()
+			killProcessTree(b)
 			select {
 			case <-b.done:
 				exited = true
 			case <-time.After(5 * time.Second):
 			}
 		}
+		releaseProcessTree(b)
+		removePIDMarker(b.UserDataDir)
 		var errs []error
 		if exited && b.waitErr != nil && !isExpectedExit(b.waitErr) {
 			errs = append(errs, b.waitErr)
@@ -443,6 +517,9 @@ func launchArgs(opts Options, dir string, debugPort int) []string {
 	if opts.Locale != "" && !hasFlag(args, "--lang") && !hasFlag(opts.ExtraArgs, "--lang") {
 		args = append(args, "--lang="+opts.Locale)
 	}
+	if opts.WindowSize != "" && !hasFlag(args, "--window-size") && !hasFlag(opts.ExtraArgs, "--window-size") {
+		args = append(args, "--window-size="+opts.WindowSize)
+	}
 	if !hasFlag(args, "--window-size") && !hasFlag(opts.ExtraArgs, "--window-size") {
 		args = append(args, "--window-size=1440,900")
 	}
@@ -503,6 +580,9 @@ func hasFlag(args []string, flag string) bool {
 	}
 	return false
 }
+
+// freePortFunc is freePort, replaceable in tests to force port collisions.
+var freePortFunc = freePort
 
 // freePort reserves and releases a local TCP port for --remote-debugging-port.
 // A concrete port keeps navigator.webdriver false; port 0 turns it on.

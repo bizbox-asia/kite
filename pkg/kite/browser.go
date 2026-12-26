@@ -53,13 +53,15 @@ type Browser struct {
 	closeErr       error
 
 	userAgent           string
-	uaOnce              sync.Once
+	uaMu                sync.Mutex
+	uaCached            bool
 	defaultUA           string
 	viewportW           int
 	viewportH           int
 	dpr                 float64
 	hardwareConcurrency int
 	geolocation         *Geolocation
+	profilePermissions  []string
 	runtimeEvents       bool
 	humanInput          bool
 	timezone            string
@@ -133,6 +135,12 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 		}
 		proxyArg = fwd.ListenAddr()
 	}
+	windowSize := ""
+	if profile != nil {
+		if w, hgt, ok := parseWindowSize(profile.WindowSize); ok {
+			windowSize = fmt.Sprintf("%d,%d", w, hgt)
+		}
+	}
 	proc, err := launcher.Launch(ctx, launcher.Options{
 		BinPath:         cfg.binPath,
 		UserDataDir:     cfg.userDataDir,
@@ -142,6 +150,7 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 		ExtraArgs:       cfg.extraArgs,
 		AllowUnsafeArgs: cfg.allowUnsafeArgs,
 		KeepProfile:     cfg.keepProfile,
+		WindowSize:      windowSize,
 		Pipe:            cfg.pipe,
 		Locale:          cfg.locale,
 	})
@@ -184,6 +193,16 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 		b.dpr = profile.DPR
 		b.hardwareConcurrency = profile.HardwareConcurrency
 		b.geolocation = profile.Geolocation
+		perms := make([]string, 0, len(profile.Permissions)+1)
+		for _, perm := range profile.Permissions {
+			if perm = strings.TrimSpace(perm); perm != "" {
+				perms = append(perms, perm)
+			}
+		}
+		if profile.Geolocation != nil && !hasString(perms, "geolocation") {
+			perms = append(perms, "geolocation")
+		}
+		b.profilePermissions = perms
 	}
 	b.runtimeEvents = cfg.runtimeEvents
 	b.humanInput = cfg.humanInput
@@ -222,7 +241,86 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 			return nil, err
 		}
 	}
+	if cfg.verifyExitIP && profile == nil {
+		_ = b.Close()
+		return nil, errors.New("verify exit IP requires a profile with expectedExitIP (use WithUserDataDir)")
+	}
+	if profile != nil {
+		if err := b.runProfileOptIns(ctx, *profile, cfg); err != nil {
+			_ = b.Close()
+			return nil, err
+		}
+	}
 	return b, nil
+}
+
+const defaultExitIPEndpoint = "https://api.ipify.org"
+
+// runProfileOptIns executes the opt-in warmup and exit-IP verification steps
+// configured on Launch. Pages opened here are closed before returning.
+func (b *Browser) runProfileOptIns(ctx context.Context, profile ProfileIdentity, cfg config) error {
+	if !cfg.verifyExitIP && !cfg.runWarmup {
+		return nil
+	}
+	var page *Page
+	getPage := func() (*Page, error) {
+		if page != nil {
+			return page, nil
+		}
+		p, err := b.NewPage(ctx, "", false)
+		if err != nil {
+			return nil, err
+		}
+		page = p
+		return page, nil
+	}
+	defer func() {
+		if page != nil {
+			_ = page.Close(ctx)
+		}
+	}()
+
+	if cfg.runWarmup {
+		for _, raw := range profile.Warmup {
+			target := strings.TrimSpace(raw)
+			if target == "" {
+				continue
+			}
+			p, err := getPage()
+			if err != nil {
+				return fmt.Errorf("profile warmup: %w", err)
+			}
+			if err := p.Navigate(ctx, target); err != nil {
+				return fmt.Errorf("profile warmup %s: %w", target, err)
+			}
+		}
+	}
+	if cfg.verifyExitIP {
+		want := strings.TrimSpace(profile.ExpectedExitIP)
+		if want == "" {
+			return errors.New("verify exit IP: profile has no expectedExitIP")
+		}
+		endpoint := cfg.exitIPEndpoint
+		if endpoint == "" {
+			endpoint = defaultExitIPEndpoint
+		}
+		p, err := getPage()
+		if err != nil {
+			return fmt.Errorf("verify exit IP: %w", err)
+		}
+		if err := p.Navigate(ctx, endpoint); err != nil {
+			return fmt.Errorf("verify exit IP: %w", err)
+		}
+		v, err := p.Eval(ctx, "document.body ? document.body.innerText.trim() : ''")
+		if err != nil {
+			return fmt.Errorf("verify exit IP: %w", err)
+		}
+		got := strings.TrimSpace(v.String())
+		if got != want {
+			return fmt.Errorf("verify exit IP: got %q, want %q", got, want)
+		}
+	}
+	return nil
 }
 
 // Connect attaches to an already running browser.
@@ -290,6 +388,22 @@ func isCriticalCDPEvent(method string) bool {
 	}
 }
 
+// dropStealthProbeConsole filters the synthetic console.debug emitted by
+// Page.CheckStealth while a probe is in flight so it never reaches EventLog.
+// dispatchEvent runs on the CDP read loop before the evaluate response wakes
+// CheckStealth, so the page's probe counter is still set here.
+func (b *Browser) dropStealthProbeConsole(e cdp.Event) bool {
+	if e.Method != "Runtime.consoleAPICalled" {
+		return false
+	}
+	p := b.pageForSession(e.SessionID)
+	if p == nil || p.stealthProbe.Load() <= 0 {
+		return false
+	}
+	entry := parseConsole(e.Params)
+	return entry.Text == "Error: kite_stealth_probe" || entry.Text == "kite_stealth_probe"
+}
+
 func (b *Browser) dispatchEvent(e cdp.Event) {
 	switch e.Method {
 	case "Tracing.dataCollected":
@@ -306,6 +420,9 @@ func (b *Browser) dispatchEvent(e cdp.Event) {
 		return
 	case "HeapProfiler.reportHeapSnapshotProgress":
 		b.heapSnapshotProgress(e.SessionID, e.Params)
+		return
+	}
+	if b.dropStealthProbeConsole(e) {
 		return
 	}
 	if isCriticalCDPEvent(e.Method) {
@@ -624,6 +741,11 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 			"hardwareConcurrency": b.hardwareConcurrency,
 		}})
 	}
+	if len(b.profilePermissions) > 0 {
+		cmds = append(cmds, attachCmd{method: "Browser.grantPermissions", params: map[string]any{
+			"permissions": b.profilePermissions,
+		}})
+	}
 	if b.geolocation != nil {
 		acc := b.geolocation.Accuracy
 		if acc <= 0 {
@@ -680,6 +802,12 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 		cleanupAttach()
 		return nil, firstErr
 	}
+	if b.dpr > 0 && !(b.viewportW > 0 && b.viewportH > 0) {
+		if err := p.applyCurrentViewportDPR(ctx, b.dpr); err != nil {
+			cleanupAttach()
+			return nil, err
+		}
+	}
 	if !b.runtimeEvents {
 		if _, err := p.Eval(ctx, runtimeFreeCaptureScript); err != nil {
 			cleanupAttach()
@@ -692,15 +820,7 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 	}
 	ua := b.userAgent
 	if ua == "" {
-		b.uaOnce.Do(func() {
-			var ver struct {
-				UserAgent string `json:"userAgent"`
-			}
-			if err := b.conn.Call(ctx, "", "Browser.getVersion", nil, &ver); err == nil && strings.Contains(ver.UserAgent, "HeadlessChrome") {
-				b.defaultUA = strings.ReplaceAll(ver.UserAgent, "HeadlessChrome", "Chrome")
-			}
-		})
-		ua = b.defaultUA
+		ua = b.cachedDefaultUA(ctx)
 	}
 	if ua != "" || acceptLang != "" {
 		if err := p.setUserAgentOverride(ctx, ua, acceptLang); err != nil {
@@ -793,14 +913,29 @@ func (b *Browser) effectiveUserAgent(ctx context.Context) string {
 	if b.userAgent != "" {
 		return b.userAgent
 	}
+	return b.cachedDefaultUA(ctx)
+}
+
+// cachedDefaultUA fetches Browser.getVersion once and caches the headless UA
+// with "HeadlessChrome" replaced by "Chrome". A failed call is not cached so a
+// later attach can retry.
+func (b *Browser) cachedDefaultUA(ctx context.Context) string {
+	b.uaMu.Lock()
+	defer b.uaMu.Unlock()
+	if b.uaCached {
+		return b.defaultUA
+	}
 	var ver struct {
 		UserAgent string `json:"userAgent"`
 	}
-	if err := b.conn.Call(ctx, "", "Browser.getVersion", nil, &ver); err == nil &&
-		strings.Contains(ver.UserAgent, "HeadlessChrome") {
-		return strings.ReplaceAll(ver.UserAgent, "HeadlessChrome", "Chrome")
+	if err := b.conn.Call(ctx, "", "Browser.getVersion", nil, &ver); err != nil {
+		return ""
 	}
-	return ""
+	b.uaCached = true
+	if strings.Contains(ver.UserAgent, "HeadlessChrome") {
+		b.defaultUA = strings.ReplaceAll(ver.UserAgent, "HeadlessChrome", "Chrome")
+	}
+	return b.defaultUA
 }
 
 // initializeChildSession enables domains and propagates stealth overrides to a
@@ -1059,6 +1194,25 @@ func (b *Browser) eventLoop() {
 			b.log.RecordWSFrame(e.SessionID, b.targetForSession(e.SessionID), "sent", e.Params)
 		case "Network.webSocketFrameReceived":
 			b.log.RecordWSFrame(e.SessionID, b.targetForSession(e.SessionID), "received", e.Params)
+		case "Page.frameNavigated":
+			var fr struct {
+				Frame struct {
+					ParentID string `json:"parentId"`
+					URL      string `json:"url"`
+				} `json:"frame"`
+			}
+			if json.Unmarshal(e.Params, &fr) == nil && fr.Frame.ParentID == "" {
+				if p := b.pageForSession(e.SessionID); p != nil {
+					p.setMainFrameURL(fr.Frame.URL)
+				}
+			}
+		case "Page.loadEventFired":
+			if p := b.pageForSession(e.SessionID); p != nil && p.hasStorageSeeds() {
+				p.seedMu.Lock()
+				rawURL := p.mainFrameURL
+				p.seedMu.Unlock()
+				p.flushStorageSeeds(rawURL)
+			}
 		}
 	}
 }

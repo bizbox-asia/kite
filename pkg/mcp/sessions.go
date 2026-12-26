@@ -10,8 +10,12 @@ import (
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
 
+// browserSession holds one logical browser session. mu guards its browser/page
+// handles; launchMu serializes browser launches and page creation for this
+// session so concurrent tool calls cannot launch duplicate browsers or tabs.
 type browserSession struct {
 	mu         sync.Mutex
+	launchMu   sync.Mutex
 	id         string
 	profileDir string
 	opts       []kite.Option
@@ -20,6 +24,8 @@ type browserSession struct {
 	pages      map[string]*kite.Page
 }
 
+// ensureSessionLocked returns the active session, creating it when missing.
+// Caller holds s.mu.
 func (s *Server) ensureSessionLocked() *browserSession {
 	if s.sessions == nil {
 		s.sessions = map[string]*browserSession{}
@@ -44,25 +50,34 @@ func (s *Server) ensureSessionLocked() *browserSession {
 	return cur
 }
 
+// syncActiveSessionLocked copies the server mirrors into the active session.
+// Caller holds s.mu.
 func (s *Server) syncActiveSessionLocked() {
 	if s.activeSession == "" {
 		return
 	}
 	if cur, ok := s.sessions[s.activeSession]; ok {
+		cur.mu.Lock()
 		cur.browser = s.browser
 		cur.page = s.page
 		cur.pages = s.pages
+		cur.mu.Unlock()
 	}
 }
 
+// loadSessionLocked makes sess the active session and copies its handles to
+// the server mirrors. Caller holds s.mu.
 func (s *Server) loadSessionLocked(sess *browserSession) {
-	s.activeSession = sess.id
-	s.browser = sess.browser
-	s.page = sess.page
+	sess.mu.Lock()
 	if sess.pages == nil {
 		sess.pages = map[string]*kite.Page{}
 	}
-	s.pages = sess.pages
+	browser, page, pages := sess.browser, sess.page, sess.pages
+	sess.mu.Unlock()
+	s.activeSession = sess.id
+	s.browser = browser
+	s.page = page
+	s.pages = pages
 }
 
 func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResult {
@@ -70,10 +85,6 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 	if err != nil {
 		return toolError(err)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.syncActiveSessionLocked()
-	_ = s.ensureSessionLocked()
 
 	switch action {
 	case "open":
@@ -106,6 +117,10 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		if ua, _ := args["user_agent"].(string); ua != "" {
 			opts = append(opts, kite.WithUserAgent(ua))
 		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.syncActiveSessionLocked()
+		_ = s.ensureSessionLocked()
 		sess, exists := s.sessions[id]
 		if !exists {
 			maxSess := s.opts.MaxSessions
@@ -137,6 +152,10 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		if err != nil {
 			return toolError(err)
 		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.syncActiveSessionLocked()
+		_ = s.ensureSessionLocked()
 		sess, ok := s.sessions[id]
 		if !ok {
 			return toolError(fmt.Errorf("unknown session %q", id))
@@ -145,6 +164,10 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		return toolText("Active session: " + id)
 
 	case "list":
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.syncActiveSessionLocked()
+		_ = s.ensureSessionLocked()
 		ids := make([]string, 0, len(s.sessions))
 		for id := range s.sessions {
 			ids = append(ids, id)
@@ -159,7 +182,10 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		out := make([]sessionInfo, 0, len(ids))
 		for _, id := range ids {
 			sess := s.sessions[id]
-			alive := sess.browser != nil && sess.browser.Alive()
+			sess.mu.Lock()
+			b := sess.browser
+			sess.mu.Unlock()
+			alive := b != nil && b.Alive()
 			out = append(out, sessionInfo{
 				ID:         sess.id,
 				ProfileDir: sess.profileDir,
@@ -174,14 +200,17 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		if err != nil {
 			return toolError(err)
 		}
+		s.mu.Lock()
+		s.syncActiveSessionLocked()
+		_ = s.ensureSessionLocked()
 		sess, ok := s.sessions[id]
 		if !ok {
+			s.mu.Unlock()
 			return toolError(fmt.Errorf("unknown session %q", id))
 		}
-		var closeErr error
-		if sess.browser != nil {
-			closeErr = sess.browser.Close()
-		}
+		sess.mu.Lock()
+		b := sess.browser
+		sess.mu.Unlock()
 		delete(s.sessions, id)
 		if s.activeSession == id {
 			s.browser = nil
@@ -197,8 +226,11 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 				s.loadSessionLocked(s.sessions[rem[0]])
 			}
 		}
-		if closeErr != nil {
-			return toolError(closeErr)
+		s.mu.Unlock()
+		if b != nil {
+			if closeErr := b.Close(); closeErr != nil {
+				return toolError(closeErr)
+			}
 		}
 		return toolText("Closed session " + id)
 

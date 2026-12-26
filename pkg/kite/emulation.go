@@ -202,12 +202,30 @@ type StealthReport struct {
 // CheckStealth inspects navigator.webdriver, Runtime.enable serialization
 // leaks, and UA/platform coherence on the current page.
 func (p *Page) CheckStealth(ctx context.Context) (StealthReport, error) {
+	if p.b.runtimeEvents {
+		// Filter the probe's synthetic console message in dispatchEvent while
+		// the probe is in flight.
+		p.stealthProbe.Add(1)
+		defer p.stealthProbe.Add(-1)
+	}
 	v, err := p.evalMainReadOnly(ctx, `() => {
 		let runtimeLeak = false;
 		const prev = Error.prepareStackTrace;
 		Error.prepareStackTrace = () => { runtimeLeak = true; return ''; };
 		console.debug(new Error('kite_stealth_probe'));
 		Error.prepareStackTrace = prev;
+		// Runtime-free capture wraps console.debug and buffers the probe here;
+		// drop it again so stealth checks do not appear in console output.
+		const buf = window.__kite_rf_buf;
+		if (buf && Array.isArray(buf.console)) {
+			for (let i = buf.console.length - 1; i >= 0; i--) {
+				const t = buf.console[i] && buf.console[i].text;
+				if (t === 'kite_stealth_probe' || t === 'Error: kite_stealth_probe') {
+					buf.console.splice(i, 1);
+					break;
+				}
+			}
+		}
 		return {
 			webdriver: !!navigator.webdriver,
 			runtimeLeak,
@@ -461,6 +479,34 @@ func (p *Page) CheckWebRTCLeakWith(ctx context.Context, opts WebRTCProbeOptions)
 		rep.Status = "pass"
 	}
 	return rep, nil
+}
+
+// applyCurrentViewportDPR overrides devicePixelRatio using the page's current
+// inner size. It is used when a profile sets DPR without an explicit viewport.
+func (p *Page) applyCurrentViewportDPR(ctx context.Context, dpr float64) error {
+	if dpr <= 0 {
+		return nil
+	}
+	v, err := p.evalInternal(ctx, "({w: window.innerWidth, h: window.innerHeight})")
+	if err != nil {
+		return err
+	}
+	var size struct {
+		W int `json:"w"`
+		H int `json:"h"`
+	}
+	if err := v.Unmarshal(&size); err != nil {
+		return err
+	}
+	if size.W <= 0 || size.H <= 0 {
+		return nil
+	}
+	return p.b.conn.Call(ctx, p.SessionID, "Emulation.setDeviceMetricsOverride", map[string]any{
+		"width":             size.W,
+		"height":            size.H,
+		"deviceScaleFactor": dpr,
+		"mobile":            false,
+	}, nil)
 }
 
 // ResetIdentity clears timezone, locale, geolocation, viewport, and extra

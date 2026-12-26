@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Cookie is a browser cookie. The JSON shape matches CDP Network.CookieParam.
@@ -428,11 +429,33 @@ func (b *Browser) PageForOrigin(ctx context.Context, origin string) (*Page, bool
 	return nil, false
 }
 
+// storageSeed is one Page.addScriptToEvaluateOnNewDocument script that seeds
+// web storage once on the first document load at origin.
+type storageSeed struct {
+	identifier string
+	origin     string
+}
+
+// normalizeOrigin returns "scheme://host" for http(s) origins, or "".
+func normalizeOrigin(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return ""
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+}
+
 // seedStorage installs an init script that writes origin's storage the next
-// time a document of that origin loads in this page.
+// time a document of that origin loads in this page. The script is removed via
+// flushStorageSeeds once it has run, so later navigations never overwrite the
+// page's own storage changes.
 func (p *Page) seedStorage(ctx context.Context, st OriginStorage) error {
+	origin := normalizeOrigin(st.Origin)
+	if origin == "" {
+		return fmt.Errorf("seed storage: invalid origin %q", st.Origin)
+	}
 	payload, err := json.Marshal(map[string]any{
-		"origin":  st.Origin,
+		"origin":  origin,
 		"local":   st.LocalStorage,
 		"session": st.SessionStorage,
 	})
@@ -449,5 +472,79 @@ func (p *Page) seedStorage(ctx context.Context, st OriginStorage) error {
     for (const [k, v] of Object.entries(data.session || {})) sessionStorage.setItem(k, v);
   } catch (e) {}
 })();`
-	return p.b.conn.Call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": source}, nil)
+	var res struct {
+		Identifier string `json:"identifier"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": source}, &res); err != nil {
+		return err
+	}
+	if res.Identifier != "" {
+		p.seedMu.Lock()
+		p.storageSeeds = append(p.storageSeeds, storageSeed{identifier: res.Identifier, origin: origin})
+		p.seedMu.Unlock()
+	}
+	return nil
+}
+
+func (p *Page) hasStorageSeeds() bool {
+	if p == nil {
+		return false
+	}
+	p.seedMu.Lock()
+	defer p.seedMu.Unlock()
+	return len(p.storageSeeds) > 0
+}
+
+// flushStorageSeedsForCurrentOrigin removes seed scripts that match the
+// current document origin. It is a no-op when no seeds are pending.
+func (p *Page) flushStorageSeedsForCurrentOrigin(ctx context.Context) {
+	if !p.hasStorageSeeds() {
+		return
+	}
+	origin, err := p.Origin(ctx)
+	if err != nil {
+		return
+	}
+	p.flushStorageSeeds(origin)
+}
+
+// setMainFrameURL records the latest main-frame URL from Page.frameNavigated.
+func (p *Page) setMainFrameURL(raw string) {
+	if p == nil {
+		return
+	}
+	p.seedMu.Lock()
+	p.mainFrameURL = raw
+	p.seedMu.Unlock()
+}
+
+// flushStorageSeeds removes every seed script whose origin matches origin, so
+// it runs for exactly one document load.
+func (p *Page) flushStorageSeeds(origin string) {
+	if p == nil || p.b == nil || p.b.conn == nil {
+		return
+	}
+	norm := normalizeOrigin(origin)
+	if norm == "" {
+		return
+	}
+	p.seedMu.Lock()
+	var remove []string
+	kept := p.storageSeeds[:0]
+	for _, seed := range p.storageSeeds {
+		if seed.origin == norm {
+			remove = append(remove, seed.identifier)
+		} else {
+			kept = append(kept, seed)
+		}
+	}
+	p.storageSeeds = kept
+	p.seedMu.Unlock()
+	for _, identifier := range remove {
+		go func(identifier string) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = p.b.conn.Call(ctx, p.SessionID, "Page.removeScriptToEvaluateOnNewDocument", map[string]any{"identifier": identifier}, nil)
+		}(identifier)
+	}
 }

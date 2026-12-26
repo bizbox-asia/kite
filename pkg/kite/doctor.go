@@ -163,15 +163,20 @@ func runDoctor(ctx context.Context, opts DoctorOptions, hooks doctorHooks) Docto
 
 	add(checkBrowserConfig(opts))
 
-	if opts.OutputDir == "" {
+	outputRoot := opts.OutputDir
+	if outputRoot == "" {
 		cwd, err := os.Getwd()
 		if err != nil {
 			add(DoctorCheck{Name: "output-dir", Status: StatusError, Message: fmt.Sprintf("resolve current directory: %v", err)})
 		} else {
-			add(checkDirectory("output-dir", filepath.Join(cwd, "tmp"), opts.Fix))
+			outputRoot = filepath.Join(cwd, "tmp")
+			add(checkDirectory("output-dir", outputRoot, opts.Fix))
 		}
 	} else {
-		add(checkDirectory("output-dir", opts.OutputDir, opts.Fix))
+		add(checkDirectory("output-dir", outputRoot, opts.Fix))
+	}
+	if outputRoot != "" {
+		add(checkDirectory("profile-root", filepath.Join(outputRoot, "profiles"), opts.Fix))
 	}
 
 	roots, err := doctorUploadRoots(opts.UploadRoots)
@@ -190,7 +195,9 @@ func runDoctor(ctx context.Context, opts DoctorOptions, hooks doctorHooks) Docto
 	add(checkTempProfiles(opts.TempDir, opts.StaleProfileAge, opts.Fix))
 
 	if opts.Smoke && opts.CDPEndpoint == "" {
-		add(checkSmoke(ctx, opts))
+		for _, c := range checkSmokeChecks(ctx, opts) {
+			add(c)
+		}
 	}
 
 	add(checkOptionalTool("lighthouse", "KITE_LIGHTHOUSE", "lighthouse_audit needs it: npm install -g lighthouse", hooks.lookExec))

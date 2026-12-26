@@ -41,6 +41,25 @@ func TestCIWorkflowStructure(t *testing.T) {
 	}
 }
 
+func TestReleaseWorkflowStructure(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"govulncheck ./...",
+		"go vet ./...",
+		"go test -short ./... -count=1",
+		"needs: verify",
+		`VERSION="${TAG#v}" make cross`,
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("release.yml missing %q", want)
+		}
+	}
+}
+
 func TestCIRequiredBinaries(t *testing.T) {
 	if os.Getenv("KITE_REQUIRE_CHROME") == "1" {
 		if _, ok := launcher.LookPath(); !ok {

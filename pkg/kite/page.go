@@ -57,6 +57,14 @@ type Page struct {
 	heapOn     bool
 	heapChunks []string
 	heapDone   chan struct{}
+
+	seedMu       sync.Mutex
+	storageSeeds []storageSeed
+	mainFrameURL string
+
+	// stealthProbe is > 0 while CheckStealth is running its Runtime-leak probe
+	// so the probe's synthetic console message is not captured into EventLog.
+	stealthProbe atomic.Int32
 }
 
 // WindowID returns the OS window id that hosts the page.
@@ -124,6 +132,7 @@ func (p *Page) Navigate(ctx context.Context, url string) error {
 	if pe := p.b.takeURLPolicyError(p.SessionID); pe != nil {
 		return pe
 	}
+	p.flushStorageSeedsForCurrentOrigin(ctx)
 	return waitErr
 }
 
@@ -410,7 +419,9 @@ func (p *Page) navigateHistory(ctx context.Context, delta int) error {
 	p.resetIsolatedWorld()
 	p.bumpSnapGen()
 	p.invalidateCache()
-	return p.waitNavigationReady(ctx)
+	err := p.waitNavigationReady(ctx)
+	p.flushStorageSeedsForCurrentOrigin(ctx)
+	return err
 }
 
 // Reload reloads the current page and waits for it.
@@ -426,5 +437,7 @@ func (p *Page) Reload(ctx context.Context) error {
 	p.resetIsolatedWorld()
 	p.bumpSnapGen()
 	p.invalidateCache()
-	return p.waitNavigationReady(ctx)
+	err := p.waitNavigationReady(ctx)
+	p.flushStorageSeedsForCurrentOrigin(ctx)
+	return err
 }

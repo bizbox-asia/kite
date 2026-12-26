@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/bizbox-asia/kite/internal/launcher"
 )
 
 func checkBrowser(browserPath string, detect func() (string, bool)) DoctorCheck {
@@ -452,10 +454,15 @@ func checkProfile(dir string, fix bool, opts DoctorOptions) DoctorCheck {
 
 const tempProfilePrefix = "kite-profile-"
 
-// tempProfileAlive reports whether the DevTools port written to a profile's
-// DevToolsActivePort still answers. This avoids deleting a profile that is
-// still owned by a running browser.
+// tempProfileAlive reports whether a profile is still owned by a running
+// browser, either via the PID marker written by launcher.Launch or via the
+// DevTools port in DevToolsActivePort.
 func tempProfileAlive(dir string) bool {
+	if data, err := os.ReadFile(filepath.Join(dir, launcher.PidFileName)); err == nil {
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && launcher.ProcessAlive(pid) {
+			return true
+		}
+	}
 	data, err := os.ReadFile(filepath.Join(dir, "DevToolsActivePort"))
 	if err != nil {
 		return false
@@ -580,10 +587,11 @@ func checkOptionalTool(name, envVar, hint string, lookExec func(string) (string,
 	return DoctorCheck{Name: name, Status: StatusOK, Message: path}
 }
 
-func checkSmoke(ctx context.Context, opts DoctorOptions) DoctorCheck {
+func checkSmokeChecks(ctx context.Context, opts DoctorOptions) []DoctorCheck {
 	const name = "browser-smoke"
 	cctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
+	var stealth StealthReport
 	try := func(noSandbox bool) error {
 		launchOpts := []Option{WithHeadless(true)}
 		if opts.BrowserPath != "" {
@@ -632,16 +640,43 @@ func checkSmoke(ctx context.Context, opts DoctorOptions) DoctorCheck {
 		if got := v.String(); got != "2" {
 			return fmt.Errorf("eval 1 + 1 = %q, want \"2\"", got)
 		}
+		rep, err := p.CheckStealth(cctx)
+		if err != nil {
+			return err
+		}
+		stealth = rep
 		return nil
 	}
 	err := try(opts.NoSandbox)
 	if err == nil {
-		return DoctorCheck{Name: name, Status: StatusOK, Message: "launched headless browser and evaluated 1 + 1 = 2"}
+		return []DoctorCheck{
+			{Name: name, Status: StatusOK, Message: "launched headless browser and evaluated 1 + 1 = 2"},
+			stealthDoctorCheck(stealth),
+		}
 	}
 	if !opts.NoSandbox {
 		if retryErr := try(true); retryErr == nil {
-			return DoctorCheck{Name: name, Status: StatusWarning, Message: fmt.Sprintf("browser only launched with --no-sandbox (first attempt: %v); pass --no-sandbox to kite-mcp", err)}
+			return []DoctorCheck{
+				{Name: name, Status: StatusWarning, Message: fmt.Sprintf("browser only launched with --no-sandbox (first attempt: %v); pass --no-sandbox to kite-mcp", err)},
+				stealthDoctorCheck(stealth),
+			}
 		}
 	}
-	return DoctorCheck{Name: name, Status: StatusError, Message: fmt.Sprintf("browser launch smoke test failed: %v", err)}
+	return []DoctorCheck{
+		{Name: name, Status: StatusError, Message: fmt.Sprintf("browser launch smoke test failed: %v", err)},
+		{Name: "stealth", Status: StatusSkipped, Message: "browser smoke test failed"},
+	}
+}
+
+func stealthDoctorCheck(rep StealthReport) DoctorCheck {
+	const name = "stealth"
+	if !rep.OK {
+		return DoctorCheck{Name: name, Status: StatusWarning, Message: strings.Join(rep.Warnings, "; ")}
+	}
+	return DoctorCheck{
+		Name:   name,
+		Status: StatusOK,
+		Message: fmt.Sprintf("navigator.webdriver=false, no Runtime serialization leak, UA/platform coherent (%s on %s)",
+			rep.UserAgent, rep.Platform),
+	}
 }

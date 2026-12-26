@@ -30,22 +30,76 @@ func (s *Server) callExtraTool(ctx context.Context, name string, args map[string
 }
 
 func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
+	b, _, err := s.ensureBrowserSession(ctx)
+	return b, err
+}
+
+// ensureBrowserSession returns the active session's live browser and the
+// session it belongs to. Browser launches are serialized per session via
+// browserSession.launchMu and never hold Server.mu, so one slow launch does
+// not block other tool calls or sessions.
+func (s *Server) ensureBrowserSession(ctx context.Context) (*kite.Browser, *browserSession, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.browser != nil {
-		if s.browser.Alive() {
-			return s.browser, nil
-		}
-		_ = s.browser.Close()
-		s.browser = nil
-		s.page = nil
-		s.pages = map[string]*kite.Page{}
+	sess := s.ensureSessionLocked()
+	s.mu.Unlock()
+
+	sess.launchMu.Lock()
+	defer sess.launchMu.Unlock()
+
+	// Fast path: the session already has a live browser.
+	s.mu.Lock()
+	if s.activeSession == sess.id {
+		s.syncActiveSessionLocked()
 	}
+	sess.mu.Lock()
+	cur := sess.browser
+	curPage := sess.page
+	curPages := sess.pages
+	sess.mu.Unlock()
+	if cur != nil && cur.Alive() {
+		if s.activeSession == sess.id {
+			s.browser = cur
+			s.page = curPage
+			s.pages = curPages
+		}
+		s.mu.Unlock()
+		return cur, sess, nil
+	}
+	if cur != nil {
+		if s.activeSession == sess.id {
+			s.browser = nil
+			s.page = nil
+			s.pages = map[string]*kite.Page{}
+		}
+		sess.mu.Lock()
+		if sess.browser == cur {
+			sess.browser = nil
+			sess.page = nil
+			sess.pages = map[string]*kite.Page{}
+		}
+		sess.mu.Unlock()
+	}
+	baseOpts := s.opts.BrowserOptions
+	if len(sess.opts) > 0 {
+		baseOpts = sess.opts
+	}
+	launchOpts := append([]kite.Option{}, baseOpts...)
+	sessionID := sess.id
+	if s.sessions[sessionID] != sess {
+		s.mu.Unlock()
+		return nil, sess, fmt.Errorf("session %q closed during launch", sessionID)
+	}
+	s.mu.Unlock()
+
+	if cur != nil {
+		_ = cur.Close()
+	}
+
 	var b *kite.Browser
 	var err error
 	if s.opts.CDPEndpoint != "" {
 		if err := validateCDPEndpoint(s.opts.CDPEndpoint); err != nil {
-			return nil, err
+			return nil, sess, err
 		}
 		b, err = kite.Connect(ctx, s.opts.CDPEndpoint)
 		if err == nil {
@@ -57,12 +111,6 @@ func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
 			}
 		}
 	} else {
-		sess := s.ensureSessionLocked()
-		baseOpts := s.opts.BrowserOptions
-		if len(sess.opts) > 0 {
-			baseOpts = sess.opts
-		}
-		launchOpts := append([]kite.Option{}, baseOpts...)
 		if len(s.opts.UploadRoots) > 0 {
 			launchOpts = append(launchOpts, kite.WithUploadRoots(s.opts.UploadRoots...))
 		}
@@ -72,25 +120,47 @@ func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
 		if maxBody, ok := captureBodyBytes(s.opts); ok {
 			launchOpts = append(launchOpts, kite.WithCaptureBodies(maxBody))
 		}
-		b, err = kite.Launch(ctx, launchOpts...)
+		if s.launchBrowser != nil {
+			b, err = s.launchBrowser(ctx, launchOpts...)
+		} else {
+			b, err = kite.Launch(ctx, launchOpts...)
+		}
 	}
 	if err != nil {
-		return nil, err
+		return nil, sess, err
 	}
 	if err := s.configureURLPolicy(ctx, b); err != nil {
 		_ = b.Close()
-		return nil, err
+		return nil, sess, err
 	}
 	s.configureAutoBypass(b)
-	s.browser = b
-	s.syncActiveSessionLocked()
+
+	s.mu.Lock()
+	if s.sessions[sessionID] != sess {
+		s.mu.Unlock()
+		_ = b.Close()
+		return nil, sess, fmt.Errorf("session %q closed during launch", sessionID)
+	}
+	sess.mu.Lock()
+	sess.browser = b
+	if sess.pages == nil {
+		sess.pages = map[string]*kite.Page{}
+	}
+	if s.activeSession == sessionID {
+		s.browser = b
+		s.page = sess.page
+		s.pages = sess.pages
+	}
+	sess.mu.Unlock()
+	s.mu.Unlock()
+
 	if s.opts.DownloadDir != "" {
 		dir, err := s.pathPolicy().EnsureDir(s.opts.DownloadDir)
 		if err == nil {
 			_ = b.SetDownloadDir(ctx, dir)
 		}
 	}
-	return b, nil
+	return b, sess, nil
 }
 
 func captureBodyBytes(opts Options) (int, bool) {

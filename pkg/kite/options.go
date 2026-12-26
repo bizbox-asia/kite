@@ -35,6 +35,9 @@ type config struct {
 	identityOverride bool
 	maxBodyBytes     int
 	urlPolicy        func(string) error
+	verifyExitIP     bool
+	exitIPEndpoint   string
+	runWarmup        bool
 
 	autoBypass        bool
 	bypassStrategies  []BypassStrategy
@@ -128,6 +131,25 @@ func WithIdentityOverride(v bool) Option {
 // WithAcceptLanguage sets the Accept-Language value sent to pages.
 func WithAcceptLanguage(v string) Option {
 	return func(c *config) { c.acceptLanguage = v }
+}
+
+// WithVerifyExitIP makes Launch verify that the browser's exit IP (fetched
+// from the plain-text IP echo endpoint) matches ProfileIdentity.ExpectedExitIP.
+// It requires a profile via WithUserDataDir.
+func WithVerifyExitIP(v bool) Option {
+	return func(c *config) { c.verifyExitIP = v }
+}
+
+// WithExitIPEndpoint overrides the plain-text IP echo URL used by
+// WithVerifyExitIP (default https://api.ipify.org).
+func WithExitIPEndpoint(endpoint string) Option {
+	return func(c *config) { c.exitIPEndpoint = endpoint }
+}
+
+// WithRunWarmup makes Launch visit each ProfileIdentity.Warmup URL in order
+// after the browser starts.
+func WithRunWarmup(v bool) Option {
+	return func(c *config) { c.runWarmup = v }
 }
 
 // WithExtraHeaders sets extra HTTP headers sent on every request from attached pages.

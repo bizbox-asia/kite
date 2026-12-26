@@ -168,6 +168,33 @@ func checkProfileConflict(saved ProfileIdentity, cfg config) error {
 	return nil
 }
 
+// parseWindowSize parses a "W,H" (or "WxH") window size with sane bounds.
+func parseWindowSize(s string) (int, int, bool) {
+	raw := strings.ToLower(strings.TrimSpace(s))
+	parts := strings.SplitN(raw, ",", 2)
+	if len(parts) != 2 {
+		parts = strings.SplitN(raw, "x", 2)
+	}
+	if len(parts) != 2 {
+		return 0, 0, false
+	}
+	w, err1 := strconv.Atoi(strings.TrimSpace(parts[0]))
+	h, err2 := strconv.Atoi(strings.TrimSpace(parts[1]))
+	if err1 != nil || err2 != nil || w < 100 || h < 100 || w > 10000 || h > 10000 {
+		return 0, 0, false
+	}
+	return w, h, true
+}
+
+func hasString(ss []string, target string) bool {
+	for _, s := range ss {
+		if s == target {
+			return true
+		}
+	}
+	return false
+}
+
 func parseViewport(s string) (int, int, bool) {
 	parts := strings.SplitN(strings.ToLower(strings.TrimSpace(s)), "x", 2)
 	if len(parts) != 2 {

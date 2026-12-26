@@ -15,6 +15,13 @@ type fillField struct {
 	Value string `json:"value"`
 }
 
+// actExpectArg decodes the act tool's nested expect object, where timeout_ms is
+// expressed in milliseconds and converted to ExpectOptions.Timeout.
+type actExpectArg struct {
+	kite.ExpectOptions
+	TimeoutMs float64 `json:"timeout_ms"`
+}
+
 // callExtraInteract handles navigation, input and form tools: go_back,
 // go_forward, reload, press_key/key_down/key_up, mouse, hover, drop,
 // select_option, scroll, drag, handle_dialog, upload_file, fill_form, act.
@@ -363,12 +370,25 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		var opts kite.ActOptions
 		opts.Ref, _ = args["ref"].(string)
 		opts.Value, _ = args["value"].(string)
+		if raw, ok := args["force"]; ok && raw != nil {
+			force, isBool := raw.(bool)
+			if !isBool {
+				return toolError(errors.New("act: force must be a boolean")), true, nil
+			}
+			opts.Force = force
+		}
 		if raw, ok := args["expect"]; ok && raw != nil {
-			exp, err := decodeArg[kite.ExpectOptions](args, "expect")
+			exp, err := decodeArg[actExpectArg](args, "expect")
 			if err != nil {
 				return toolError(err), true, nil
 			}
-			opts.Expect = &exp
+			if exp.TimeoutMs < 0 {
+				return toolError(errors.New("act: expect.timeout_ms must be > 0")), true, nil
+			}
+			if exp.TimeoutMs > 0 {
+				exp.ExpectOptions.Timeout = time.Duration(exp.TimeoutMs * float64(time.Millisecond))
+			}
+			opts.Expect = &exp.ExpectOptions
 		}
 		if raw, ok := args["timeout_ms"]; ok && raw != nil {
 			ms, isNum := numberArg(args, "timeout_ms")

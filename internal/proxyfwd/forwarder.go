@@ -31,6 +31,50 @@ type Config struct {
 	Rules             []OriginRule
 	Bypass            []string
 	UpstreamTLSConfig *tls.Config
+	// TunnelIdleTimeout closes CONNECT tunnels that have been idle in both
+	// directions for this long (default 10 minutes). Active tunnels stay open.
+	TunnelIdleTimeout time.Duration
+}
+
+const defaultTunnelIdleTimeout = 10 * time.Minute
+
+// tunnelIdle refreshes the deadline of every tunnel conn after any I/O so the
+// timeout is an idle timeout instead of a hard lifetime cap.
+type tunnelIdle struct {
+	conns   []net.Conn
+	timeout time.Duration
+}
+
+func (t *tunnelIdle) touch() {
+	dl := time.Now().Add(t.timeout)
+	for _, c := range t.conns {
+		_ = c.SetDeadline(dl)
+	}
+}
+
+// idleConn refreshes the shared tunnel deadline on every read/write.
+type idleConn struct {
+	net.Conn
+	idle *tunnelIdle
+}
+
+func (c idleConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	c.idle.touch()
+	return n, err
+}
+
+func (c idleConn) Write(b []byte) (int, error) {
+	n, err := c.Conn.Write(b)
+	c.idle.touch()
+	return n, err
+}
+
+func (c idleConn) CloseWrite() error {
+	if cw, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return cw.CloseWrite()
+	}
+	return c.Conn.Close()
 }
 
 type cachedTransport struct {
@@ -210,21 +254,26 @@ func (f *Forwarder) handleConnect(w http.ResponseWriter, r *http.Request, target
 		_ = upConn.Close()
 		return
 	}
-	idleDeadline := time.Now().Add(10 * time.Minute)
-	_ = clientConn.SetDeadline(idleDeadline)
-	_ = upConn.SetDeadline(idleDeadline)
+	idleTimeout := f.cfg.TunnelIdleTimeout
+	if idleTimeout <= 0 {
+		idleTimeout = defaultTunnelIdleTimeout
+	}
+	idle := &tunnelIdle{conns: []net.Conn{clientConn, upConn}, timeout: idleTimeout}
+	idle.touch()
 	f.trackTunnel(clientConn, true)
 	f.trackTunnel(upConn, true)
 	_, _ = io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n")
+	clientIdle := idleConn{Conn: clientConn, idle: idle}
+	upIdle := idleConn{Conn: upConn, idle: idle}
 	var wg sync.WaitGroup
 	wg.Add(2)
 	go func() {
 		defer wg.Done()
-		relay(upConn, clientConn)
+		relay(upIdle, clientIdle)
 	}()
 	go func() {
 		defer wg.Done()
-		relay(clientConn, upConn)
+		relay(clientIdle, upIdle)
 	}()
 	go func() {
 		wg.Wait()

@@ -514,9 +514,18 @@ type pageRow struct {
 
 func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 	action := stringOr(args, "action", "list")
-	browser, err := s.ensureBrowser(ctx)
+	browser, sess, err := s.ensureBrowserSession(ctx)
 	if err != nil {
 		return toolError(err)
+	}
+	// syncActiveLocked copies the session's page handles to the server mirrors
+	// when sess is still the active session.
+	syncActiveLocked := func() {
+		if s.activeSession == sess.id {
+			s.browser = sess.browser
+			s.page = sess.page
+			s.pages = sess.pages
+		}
 	}
 	switch action {
 	case "list":
@@ -525,17 +534,23 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 			return toolError(err)
 		}
 		s.mu.Lock()
-		currentID := ""
-		if s.page != nil {
-			currentID = s.page.TargetID
+		if s.activeSession == sess.id {
+			s.syncActiveSessionLocked()
 		}
+		sess.mu.Lock()
+		currentID := ""
+		if sess.page != nil {
+			currentID = sess.page.TargetID
+		}
+		pages := sess.pages
+		sess.mu.Unlock()
 		s.mu.Unlock()
 		rows := make([]pageRow, 0, len(targets))
 		for _, tgt := range targets {
 			window := 0
-			s.mu.Lock()
-			pg := s.pages[tgt.TargetID]
-			s.mu.Unlock()
+			sess.mu.Lock()
+			pg := pages[tgt.TargetID]
+			sess.mu.Unlock()
 			if pg != nil {
 				window, _ = pg.WindowID(ctx)
 			}
@@ -563,18 +578,27 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 			return toolError(err)
 		}
 		s.mu.Lock()
-		s.pages[p.TargetID] = p
-		s.page = p
+		sess.mu.Lock()
+		if sess.pages == nil {
+			sess.pages = map[string]*kite.Page{}
+		}
+		sess.pages[p.TargetID] = p
+		sess.page = p
+		syncActiveLocked()
+		sess.mu.Unlock()
 		s.mu.Unlock()
 		return toolText("Opened page " + p.TargetID)
 
 	case "switch":
 		id, _ := args["id"].(string)
 		s.mu.Lock()
-		p := s.pages[id]
+		sess.mu.Lock()
+		p := sess.pages[id]
 		if p != nil {
-			s.page = p
+			sess.page = p
 		}
+		syncActiveLocked()
+		sess.mu.Unlock()
 		s.mu.Unlock()
 		if p == nil {
 			if refusal := s.refuseUnownedTab(ctx, browser, "switch", id); refusal != nil {
@@ -587,13 +611,15 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 	case "close":
 		id, _ := args["id"].(string)
 		s.mu.Lock()
+		sess.mu.Lock()
 		var target *kite.Page
 		if id == "" {
-			target = s.page
+			target = sess.page
 		} else {
-			target = s.pages[id]
+			target = sess.pages[id]
 		}
-		pageCount := len(s.pages)
+		pageCount := len(sess.pages)
+		sess.mu.Unlock()
 		s.mu.Unlock()
 		if target == nil {
 			if id != "" {
@@ -610,15 +636,18 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 			return toolError(err)
 		}
 		s.mu.Lock()
-		delete(s.pages, target.TargetID)
-		needPick := s.page == target
+		sess.mu.Lock()
+		delete(sess.pages, target.TargetID)
+		needPick := sess.page == target
 		var candidates []*kite.Page
 		if needPick {
-			s.page = nil
-			for _, p := range s.pages {
+			sess.page = nil
+			for _, p := range sess.pages {
 				candidates = append(candidates, p)
 			}
 		}
+		syncActiveLocked()
+		sess.mu.Unlock()
 		s.mu.Unlock()
 
 		if needPick {
@@ -634,7 +663,10 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 				chosen = candidates[0]
 			}
 			s.mu.Lock()
-			s.page = chosen
+			sess.mu.Lock()
+			sess.page = chosen
+			syncActiveLocked()
+			sess.mu.Unlock()
 			s.mu.Unlock()
 		}
 		return toolText("Closed page " + target.TargetID)

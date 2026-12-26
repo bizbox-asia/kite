@@ -194,10 +194,28 @@ func (c *Conn) Call(ctx context.Context, sessionID, method string, params, resul
 		select {
 		case err = <-writeDone:
 		case <-ctx.Done():
+			// Close the transport only when the write goroutine holds writeMu,
+			// i.e. when it is inside (or committed to) t.Write and may be wedged.
+			// If writeMu is free, the goroutine either finished or will observe
+			// ctx.Err() before writing, so the connection can stay alive.
+			select {
+			case <-writeDone:
+			default:
+				if !c.writeMu.TryLock() {
+					_ = c.Close()
+				} else {
+					c.writeMu.Unlock()
+				}
+			}
 			c.mu.Lock()
+			_, stillPending := c.pending[id]
 			delete(c.pending, id)
 			c.mu.Unlock()
-			_ = c.Close()
+			// Only recycle ch when readLoop can no longer pick it up; if it
+			// already did, the channel may still receive a late message.
+			if stillPending {
+				msgChanPool.Put(ch)
+			}
 			return ctx.Err()
 		case <-c.closed:
 			c.mu.Lock()
