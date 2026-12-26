@@ -269,12 +269,22 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		accept := true
+		if listFlag, _ := args["list"].(bool); listFlag {
+			return jsonText(b.Dialogs()), true, nil
+		}
+		accept := false
 		if v, ok := args["accept"].(bool); ok {
 			accept = v
 		}
 		prompt, _ := args["prompt_text"].(string)
-		b.SetDialogPolicy(kite.DialogPolicy{Accept: accept, PromptText: prompt})
+		dialogType, _ := args["dialog_type"].(string)
+		oneShot, _ := args["one_shot"].(bool)
+		b.SetDialogPolicy(kite.DialogPolicy{
+			Accept:     accept,
+			PromptText: prompt,
+			DialogType: dialogType,
+			OneShot:    oneShot,
+		})
 		return toolText(fmt.Sprintf("Dialog policy accept=%v", accept)), true, nil
 
 	case "upload_file":

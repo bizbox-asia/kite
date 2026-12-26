@@ -476,10 +476,13 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "handle_dialog",
-			Description: "Set how the next JavaScript dialog (alert/confirm/prompt) is answered. Default is accept.",
+			Description: "Set how JavaScript dialogs (alert/confirm/prompt/beforeunload) are answered, or list captured dialog events. Default is deny (accept=false).",
 			InputSchema: objectSchema(map[string]any{
-				"accept":      boolProp("true to accept, false to dismiss"),
+				"accept":      boolProp("true to accept, false to dismiss (default false)"),
 				"prompt_text": stringProp("Text for a prompt dialog"),
+				"dialog_type": enumProp("Optional dialog type filter", "alert", "confirm", "prompt", "beforeunload"),
+				"one_shot":    boolProp("Revert to deny-by-default after handling one matching dialog"),
+				"list":        boolProp("Return logged dialog events instead of changing policy"),
 			}),
 		},
 		{

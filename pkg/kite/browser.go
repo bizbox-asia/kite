@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -58,7 +59,9 @@ type Browser struct {
 	maxBodyBytes   int
 	bypass         atomic.Pointer[autoBypassSettings]
 
-	dialog atomic.Pointer[DialogPolicy]
+	dialog   atomic.Pointer[DialogPolicy]
+	dialogMu sync.Mutex
+	dialogs  []DialogEvent
 
 	traceMu     sync.Mutex
 	traceChunks []json.RawMessage
@@ -76,6 +79,20 @@ type Browser struct {
 type DialogPolicy struct {
 	Accept     bool
 	PromptText string
+	DialogType string
+	OneShot    bool
+}
+
+// DialogEvent records one JavaScript dialog observed on a page.
+type DialogEvent struct {
+	Type          string  `json:"type"`
+	Message       string  `json:"message"`
+	URL           string  `json:"url,omitempty"`
+	DefaultPrompt string  `json:"defaultPrompt,omitempty"`
+	Action        string  `json:"action"`
+	TargetID      string  `json:"targetId,omitempty"`
+	SessionID     string  `json:"sessionId,omitempty"`
+	Timestamp     float64 `json:"timestamp"`
 }
 
 // Launch starts a browser and connects to it.
@@ -192,7 +209,7 @@ func newBrowser(conn *cdp.Conn) *Browser {
 		log:            NewEventLog(),
 		navigateSettle: true,
 	}
-	b.dialog.Store(&DialogPolicy{Accept: true})
+	b.dialog.Store(&DialogPolicy{Accept: false})
 	if conn != nil {
 		conn.OnEvent(b.dispatchEvent)
 	}
@@ -645,10 +662,12 @@ func (b *Browser) eventLoop() {
 		}
 		switch e.Method {
 		case "Page.javascriptDialogOpening":
-			pol := DialogPolicy{Accept: true}
-			if stored := b.dialog.Load(); stored != nil {
-				pol = *stored
+			var d struct {
+				Type string `json:"type"`
 			}
+			_ = json.Unmarshal(e.Params, &d)
+			pol := b.resolveDialogPolicy(d.Type)
+			b.recordDialogEvent(e.SessionID, b.targetForSession(e.SessionID), e.Params, pol)
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			params := map[string]any{"accept": pol.Accept}
 			if pol.PromptText != "" {
@@ -848,7 +867,7 @@ func (b *Browser) NetworkRequestBody(ctx context.Context, id string) (body strin
 func (b *Browser) Inflight() int { return b.log.Inflight() }
 
 // SetDialogPolicy controls how the next JavaScript dialogs are answered. The
-// default is accept.
+// default is deny (Accept: false).
 func (b *Browser) SetDialogPolicy(p DialogPolicy) { b.dialog.Store(&p) }
 
 // DialogPolicy returns the current dialog policy.
@@ -856,7 +875,63 @@ func (b *Browser) DialogPolicy() DialogPolicy {
 	if p := b.dialog.Load(); p != nil {
 		return *p
 	}
-	return DialogPolicy{Accept: true}
+	return DialogPolicy{Accept: false}
+}
+
+func (b *Browser) resolveDialogPolicy(dialogType string) DialogPolicy {
+	stored := b.dialog.Load()
+	if stored == nil {
+		return DialogPolicy{Accept: false}
+	}
+	pol := *stored
+	if pol.DialogType != "" && !strings.EqualFold(pol.DialogType, dialogType) {
+		return DialogPolicy{Accept: false}
+	}
+	if pol.OneShot {
+		b.dialog.Store(&DialogPolicy{Accept: false})
+	}
+	return pol
+}
+
+func (b *Browser) recordDialogEvent(sessionID, targetID string, raw json.RawMessage, pol DialogPolicy) {
+	var e struct {
+		Type          string `json:"type"`
+		Message       string `json:"message"`
+		URL           string `json:"url"`
+		DefaultPrompt string `json:"defaultPrompt"`
+	}
+	_ = json.Unmarshal(raw, &e)
+	action := "dismiss"
+	if pol.Accept {
+		action = "accept"
+	}
+	ev := DialogEvent{
+		Type:          e.Type,
+		Message:       e.Message,
+		URL:           e.URL,
+		DefaultPrompt: e.DefaultPrompt,
+		Action:        action,
+		TargetID:      targetID,
+		SessionID:     sessionID,
+		Timestamp:     float64(time.Now().UnixMilli()) / 1000.0,
+	}
+	b.dialogMu.Lock()
+	if len(b.dialogs) >= eventCap {
+		copy(b.dialogs, b.dialogs[1:])
+		b.dialogs[len(b.dialogs)-1] = ev
+	} else {
+		b.dialogs = append(b.dialogs, ev)
+	}
+	b.dialogMu.Unlock()
+}
+
+// Dialogs returns captured JavaScript dialog events in chronological order.
+func (b *Browser) Dialogs() []DialogEvent {
+	b.dialogMu.Lock()
+	defer b.dialogMu.Unlock()
+	out := make([]DialogEvent, len(b.dialogs))
+	copy(out, b.dialogs)
+	return out
 }
 
 // NavigateSettle reports whether navigations wait for adaptive DOM settle.
