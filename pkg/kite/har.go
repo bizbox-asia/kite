@@ -247,7 +247,7 @@ func BuildHAR(entries []NetworkEntry, opts ...HAROptions) ([]byte, error) {
 	doc := harDocument{
 		Log: harLog{
 			Version: "1.2",
-			Creator: harCreator{Name: "Kite", Version: "0.1.0"},
+			Creator: harCreator{Name: "Kite", Version: Version},
 			Entries: harEntries,
 		},
 	}

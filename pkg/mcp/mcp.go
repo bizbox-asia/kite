@@ -94,7 +94,7 @@ func New(opts Options) *Server {
 		opts.ServerName = "Kite MCP"
 	}
 	if opts.ServerVersion == "" {
-		opts.ServerVersion = "0.1.0"
+		opts.ServerVersion = kite.Version
 	}
 	s := &Server{
 		opts:          opts,

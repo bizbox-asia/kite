@@ -419,6 +419,7 @@ By default Kite **never auto-bypasses** challenges: `bypass_attempted=false`, `b
 | `--user-agent` | `""` | Override User-Agent with coherent Client Hints metadata and `navigator.platform`. |
 | `--extra-args` | `""` | Comma-separated extra Chromium flags. |
 | `--output-dir` | `<cwd>/tmp/` | Root directory confining all MCP file reads and writes. |
+| `--profile-root` | `<output-dir>/profiles` | Root directory confining `profile_*` and `session.profile_dir`. |
 | `--allow-absolute-paths` | `false` | Allow absolute paths that still resolve inside `--output-dir`. |
 | `--overwrite` | `false` | Allow overwriting existing output files. |
 | `--upload-root` | `<cwd>/uploads` | Allowed root(s) for `upload_file` and `drop` (repeatable or comma-separated). |
@@ -431,6 +432,7 @@ By default Kite **never auto-bypasses** challenges: `bypass_attempted=false`, `b
 | `--auto-bypass` | `false` | Opt in to automatic handling of detected CAPTCHA/anti-bot challenges via a registered `BypassStrategy` (off by default = detect + human handoff only; never bypasses when false). |
 | `--bypass-timeout` | `0` | Strict per-attempt timeout for `--auto-bypass` (`0` = `5s` default). |
 | `--bypass-max-attempts` | `0` | Maximum `--auto-bypass` attempts per challenge (`0` = `1` default, capped at `3`). |
+| `--version` | `false` | Print `kite-mcp` version and exit. |
 
 </details>
 

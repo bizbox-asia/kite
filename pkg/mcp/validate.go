@@ -108,12 +108,24 @@ func validatePropValue(toolName, key string, prop map[string]any, v any) error {
 				return err
 			}
 		case "array":
-			if _, ok := v.([]any); !ok {
+			arr, ok := v.([]any)
+			if !ok {
 				return invalidArgErr(toolName, key, "expected array")
 			}
+			if itemSchema, ok := prop["items"].(map[string]any); ok {
+				for idx, elem := range arr {
+					if err := validatePropValue(toolName, fmt.Sprintf("%s[%d]", key, idx), itemSchema, elem); err != nil {
+						return err
+					}
+				}
+			}
 		case "object":
-			if _, ok := v.(map[string]any); !ok {
+			obj, ok := v.(map[string]any)
+			if !ok {
 				return invalidArgErr(toolName, key, "expected object")
+			}
+			if err := validateNestedObject(toolName, key, prop, obj); err != nil {
+				return err
 			}
 		}
 	}
@@ -136,11 +148,50 @@ func validatePropValue(toolName, key string, prop map[string]any, v any) error {
 	return nil
 }
 
+func validateNestedObject(toolName, prefix string, schema map[string]any, obj map[string]any) error {
+	props, _ := schema["properties"].(map[string]any)
+	for _, req := range stringSliceFromSchema(schema["required"]) {
+		if val, ok := obj[req]; !ok || val == nil {
+			return invalidArgErr(toolName, prefix+"."+req, "is required")
+		}
+	}
+	addlSchema, hasAddlMap := schema["additionalProperties"].(map[string]any)
+	for k, v := range obj {
+		if v == nil {
+			continue
+		}
+		if pRaw, ok := props[k]; ok {
+			if pMap, ok := pRaw.(map[string]any); ok {
+				if err := validatePropValue(toolName, prefix+"."+k, pMap, v); err != nil {
+					return err
+				}
+			}
+		} else if hasAddlMap {
+			if err := validatePropValue(toolName, prefix+"."+k, addlSchema, v); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func toFloat64Bound(raw any) (float64, bool) {
+	switch n := raw.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	}
+	return 0, false
+}
+
 func checkNumericBounds(toolName, key string, prop map[string]any, n float64) error {
-	if minV, ok := prop["minimum"].(float64); ok && n < minV {
+	if minV, ok := toFloat64Bound(prop["minimum"]); ok && n < minV {
 		return invalidArgErr(toolName, key, fmt.Sprintf("must be >= %v", minV))
 	}
-	if maxV, ok := prop["maximum"].(float64); ok && n > maxV {
+	if maxV, ok := toFloat64Bound(prop["maximum"]); ok && n > maxV {
 		return invalidArgErr(toolName, key, fmt.Sprintf("must be <= %v", maxV))
 	}
 	return nil

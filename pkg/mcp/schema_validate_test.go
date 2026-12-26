@@ -52,4 +52,10 @@ func TestStrictSchemaValidation(t *testing.T) {
 	if !strings.Contains(txt4, `"isError":true`) || !strings.Contains(txt4, "invalid_arg") {
 		t.Fatalf("expected invalid_arg for missing required 'url', got %s", txt4)
 	}
+
+	// 5. Nested array items enum validation (N17)
+	txt5 := callWithValidation(t, srv, "5", "press_key", map[string]any{"key": "a", "modifiers": []string{"Bogus"}})
+	if !strings.Contains(txt5, `"isError":true`) || !strings.Contains(txt5, "invalid_arg") {
+		t.Fatalf("expected invalid_arg for nested invalid modifier, got %s", txt5)
+	}
 }

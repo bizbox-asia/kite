@@ -19,6 +19,7 @@ func main() {
 		os.Exit(runDoctor(os.Args[2:], os.Stdout, os.Stderr))
 	}
 
+	showVersion := flag.Bool("version", false, "print kite-mcp version and exit")
 	headless := flag.Bool("headless", false, "run the browser without a window")
 	bin := flag.String("bin", "", "browser executable (default: auto-detect)")
 	cdp := flag.String("cdp", "", "attach to a running browser at this DevTools WebSocket URL")
@@ -56,6 +57,10 @@ func main() {
 	bypassTimeout := flag.Duration("bypass-timeout", 0, "strict per-attempt timeout for --auto-bypass (0 = 5s default)")
 	bypassMaxAttempts := flag.Int("bypass-max-attempts", 0, "maximum --auto-bypass attempts per challenge (0 = 1 default, capped at 3)")
 	flag.Parse()
+	if *showVersion {
+		fmt.Printf("kite-mcp %s\n", kite.Version)
+		return
+	}
 
 	var opts []kite.Option
 	if *headless {

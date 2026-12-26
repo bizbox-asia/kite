@@ -1993,7 +1993,9 @@ Input schema:
       "enum": [
         "iphone-15",
         "pixel-8",
-        "ipad"
+        "ipad",
+        "desktop-1080p",
+        "macbook-air"
       ],
       "type": "string"
     },
@@ -2476,6 +2478,10 @@ Input schema:
     "id": {
       "description": "Session ID for open/switch/close",
       "type": "string"
+    },
+    "identity_override": {
+      "description": "Allow overriding existing kite-profile.json identity fields",
+      "type": "boolean"
     },
     "locale": {
       "description": "Locale override for action=open",
