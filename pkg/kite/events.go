@@ -133,6 +133,7 @@ type EventLog struct {
 	ws          []WebSocketFrame
 	wsHead      int
 	wsURLs      map[string]string
+	wsURLOrder  []string
 	dialogs     []DialogEvent
 	dialogHead  int
 	active      map[string]string // requestID -> sessionID
@@ -281,13 +282,15 @@ func mergeNetworkEntry(cur *NetworkEntry, e NetworkEntry) {
 		cur.Canceled = true
 	}
 	if len(e.Redirects) > 0 {
-		hops := append([]RedirectHop(nil), e.Redirects...)
-		for i := range hops {
-			if hops[i].Method == "" {
-				hops[i].Method = cur.Method
+		updated := make([]RedirectHop, len(cur.Redirects), len(cur.Redirects)+len(e.Redirects))
+		copy(updated, cur.Redirects)
+		for _, h := range e.Redirects {
+			if h.Method == "" {
+				h.Method = cur.Method
 			}
+			updated = append(updated, h)
 		}
-		cur.Redirects = append(cur.Redirects, hops...)
+		cur.Redirects = updated
 	}
 	if e.Timings != nil {
 		cur.Timings = e.Timings
@@ -423,6 +426,7 @@ func (l *EventLog) clearLocked() {
 	l.ws = l.ws[:0]
 	l.wsHead = 0
 	l.wsURLs = nil
+	l.wsURLOrder = nil
 	l.dialogs = l.dialogs[:0]
 	l.dialogHead = 0
 }
@@ -485,8 +489,13 @@ func (l *EventLog) RecordWSCreated(sessionID, targetID string, raw json.RawMessa
 	if l.wsURLs == nil {
 		l.wsURLs = map[string]string{}
 	}
-	if len(l.wsURLs) >= eventCap*2 {
-		l.wsURLs = map[string]string{}
+	if _, exists := l.wsURLs[e.RequestID]; !exists {
+		if len(l.wsURLOrder) >= eventCap*2 {
+			oldest := l.wsURLOrder[0]
+			l.wsURLOrder = l.wsURLOrder[1:]
+			delete(l.wsURLs, oldest)
+		}
+		l.wsURLOrder = append(l.wsURLOrder, e.RequestID)
 	}
 	l.wsURLs[e.RequestID] = e.URL
 	l.mu.Unlock()

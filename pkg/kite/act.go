@@ -54,8 +54,7 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 	}
 
 	before, hasBefore := p.cachedNodesCopy()
-	consoleBefore := len(p.b.Console())
-	networkBefore := len(p.b.Network())
+	seqBefore := p.b.LatestSeq()
 
 	switch action {
 	case "click":
@@ -171,8 +170,8 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 		res.Diff = diffSnapshots(before, hasBefore, snap.Nodes)
 	}
 
-	res.ConsoleErrors = newConsoleErrors(p.b.Console(), consoleBefore)
-	res.NetworkErrors = newNetworkErrors(p.b.Network(), networkBefore)
+	res.ConsoleErrors = newConsoleErrors(p.b.ConsoleSince(seqBefore), 0)
+	res.NetworkErrors = newNetworkErrors(p.b.NetworkSince(seqBefore), 0)
 
 	if expectErr != nil {
 		msg := fmt.Sprintf("act %s: expect failed: %v", action, expectErr)

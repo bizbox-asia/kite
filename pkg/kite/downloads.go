@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
-	"sync"
 	"time"
 )
 
@@ -168,6 +167,11 @@ func (b *Browser) recordDownloadProgress(raw json.RawMessage) {
 	}
 	d, ok := b.downloads[e.GUID]
 	if !ok {
+		if len(b.downloadOrder) >= maxDownloads {
+			oldest := b.downloadOrder[0]
+			b.downloadOrder = b.downloadOrder[1:]
+			delete(b.downloads, oldest)
+		}
 		d = &DownloadEntry{GUID: e.GUID}
 		b.downloads[e.GUID] = d
 		b.downloadOrder = append(b.downloadOrder, e.GUID)
@@ -187,5 +191,3 @@ type fileChooserEvent struct {
 	BackendNodeID int64  `json:"backendNodeId"`
 	Mode          string `json:"mode"`
 }
-
-var _ = sync.Mutex{}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -49,11 +50,24 @@ func matchCookieFilter(c Cookie, f CookieFilter) bool {
 		if !cookieDomainMatches(c.Domain, u.Hostname()) {
 			return false
 		}
-		if u.Path != "" && c.Path != "" && !strings.HasPrefix(u.Path, c.Path) {
+		if u.Path != "" && c.Path != "" && !cookiePathMatches(u.Path, c.Path) {
 			return false
 		}
 	}
 	return true
+}
+
+func cookiePathMatches(reqPath, cookiePath string) bool {
+	if reqPath == cookiePath {
+		return true
+	}
+	if !strings.HasPrefix(reqPath, cookiePath) {
+		return false
+	}
+	if strings.HasSuffix(cookiePath, "/") {
+		return true
+	}
+	return len(reqPath) > len(cookiePath) && reqPath[len(cookiePath)] == '/'
 }
 
 func cookieDomainMatches(cookieDomain, target string) bool {
@@ -238,7 +252,7 @@ func (p *Page) StateFor(ctx context.Context, origins ...string) ([]byte, error) 
 		}
 		origins = []string{cur}
 	}
-	state := StorageState{Cookies: cookies}
+	state := StorageState{Version: 1, Cookies: cookies}
 	for _, origin := range origins {
 		if origin == "" {
 			continue
@@ -324,11 +338,19 @@ func (p *Page) writeDOMStorage(ctx context.Context, origin string, local bool, k
 // LoadState restores cookies and per-origin web storage from a file written by
 // SaveState/SaveStateFor.
 func (p *Page) LoadState(ctx context.Context, path string) error {
-	b, err := os.ReadFile(path)
+	const maxStateBytes = 10 * 1024 * 1024
+	if st, err := os.Stat(path); err == nil && st.Size() > maxStateBytes {
+		return fmt.Errorf("load state: file exceeds %d bytes", maxStateBytes)
+	}
+	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	const maxStateBytes = 10 * 1024 * 1024
+	b, err := io.ReadAll(io.LimitReader(f, maxStateBytes+1))
+	_ = f.Close()
+	if err != nil {
+		return err
+	}
 	if len(b) > maxStateBytes {
 		return fmt.Errorf("load state: file exceeds %d bytes", maxStateBytes)
 	}
@@ -375,6 +397,7 @@ func (p *Page) LoadState(ctx context.Context, path string) error {
 			}
 			continue
 		}
+		_ = p.b.conn.Call(ctx, target.SessionID, "DOMStorage.enable", nil, nil)
 		for k, v := range st.LocalStorage {
 			if err := target.writeDOMStorage(ctx, st.Origin, true, k, v); err != nil {
 				return err
@@ -418,9 +441,13 @@ func (p *Page) seedStorage(ctx context.Context, st OriginStorage) error {
 	}
 	source := `(() => {
   const data = ` + string(payload) + `;
-  if (location.origin !== data.origin) return;
-  for (const [k, v] of Object.entries(data.local || {})) localStorage.setItem(k, v);
-  for (const [k, v] of Object.entries(data.session || {})) sessionStorage.setItem(k, v);
+  if (window.top !== window || location.origin !== data.origin) return;
+  try {
+    for (const [k, v] of Object.entries(data.local || {})) localStorage.setItem(k, v);
+  } catch (e) {}
+  try {
+    for (const [k, v] of Object.entries(data.session || {})) sessionStorage.setItem(k, v);
+  } catch (e) {}
 })();`
 	return p.b.conn.Call(ctx, p.SessionID, "Page.addScriptToEvaluateOnNewDocument", map[string]any{"source": source}, nil)
 }

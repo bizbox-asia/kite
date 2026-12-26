@@ -15,8 +15,11 @@ import (
 	"time"
 )
 
-// maxScreencastFrames bounds the memory one recording can use.
-const maxScreencastFrames = 600
+// maxScreencastFrames and maxScreencastBytes bound recording memory.
+const (
+	maxScreencastFrames = 600
+	maxScreencastBytes  = 64 * 1024 * 1024
+)
 
 // ScreencastOptions controls StartScreencast.
 type ScreencastOptions struct {
@@ -126,7 +129,13 @@ func (b *Browser) collectScreencastFrame(sessionID string, raw json.RawMessage) 
 	if p := b.pageForSession(sessionID); p != nil {
 		p.screencastMu.Lock()
 		if p.screencastOn && len(p.screencastFrames) < maxScreencastFrames {
-			p.screencastFrames = append(p.screencastFrames, e.Data)
+			totalBytes := 0
+			for _, f := range p.screencastFrames {
+				totalBytes += len(f)
+			}
+			if totalBytes+len(e.Data) <= maxScreencastBytes {
+				p.screencastFrames = append(p.screencastFrames, e.Data)
+			}
 		}
 		p.screencastMu.Unlock()
 	}
@@ -144,6 +153,9 @@ func (b *Browser) collectScreencastFrame(sessionID string, raw json.RawMessage) 
 func FramesToMP4(ctx context.Context, frames []string, out string, fps int) error {
 	if len(frames) == 0 {
 		return errors.New("frames to mp4: no frames")
+	}
+	if strings.HasPrefix(filepath.Base(out), "-") || strings.HasPrefix(out, "-") {
+		return fmt.Errorf("frames to mp4: invalid output path %q", out)
 	}
 	if fps <= 0 {
 		fps = 10
