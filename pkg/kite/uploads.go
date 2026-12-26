@@ -206,8 +206,13 @@ func (p *Page) SetFilesBySelector(ctx context.Context, selector string, paths []
 			Text string `json:"text"`
 		} `json:"exceptionDetails"`
 	}
+	worldID, err := p.ensureIsolatedWorld(ctx)
+	if err != nil {
+		return err
+	}
 	params := map[string]any{
 		"expression":    fmt.Sprintf(`document.querySelector(%q)`, selector),
+		"contextId":     worldID,
 		"returnByValue": false,
 	}
 	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", params, &res); err != nil {
@@ -216,6 +221,7 @@ func (p *Page) SetFilesBySelector(ctx context.Context, selector string, paths []
 	if res.ExceptionDetails != nil || res.Result.ObjectID == "" {
 		return fmt.Errorf("upload: selector %q not found", selector)
 	}
+	defer p.releaseObject(res.Result.ObjectID)
 	return p.b.conn.Call(ctx, p.SessionID, "DOM.setFileInputFiles", map[string]any{
 		"objectId": res.Result.ObjectID,
 		"files":    resolved,
@@ -227,6 +233,9 @@ func (p *Page) SetFilesBySelector(ctx context.Context, selector string, paths []
 func (p *Page) SetFilesViaChooser(ctx context.Context, triggerRef string, paths []string) error {
 	if !refPattern.MatchString(triggerRef) {
 		return ErrUnknownRef
+	}
+	if err := p.checkRefGen(triggerRef); err != nil {
+		return err
 	}
 	resolved, err := ResolveUploadFiles(p.b.uploadRoots, paths)
 	if err != nil {

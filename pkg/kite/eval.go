@@ -354,10 +354,9 @@ func (p *Page) EvalWithRef(ctx context.Context, ref, script string, args ...any)
 	}
 	targetObjID := resolved.Object.ObjectID
 	if targetObjID == "" {
-		targetObjID = objRes.Result.ObjectID
-	} else {
-		defer p.releaseObject(targetObjID)
+		return Value{}, ErrUnknownRef
 	}
+	defer p.releaseObject(targetObjID)
 	callArgs := make([]map[string]any, 0, len(args))
 	for _, a := range args {
 		callArgs = append(callArgs, map[string]any{"value": a})
@@ -493,18 +492,20 @@ func isFuncExpr(s string) bool {
 	// Check arrow function: optional '(' params ')' '=>' or ident '=>'.
 	j := 0
 	if s[0] == '(' {
+		depth := 1
 		j = 1
-		for j < len(s) && s[j] != ')' {
-			c := s[j]
-			if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$' || c == ',' || c == ' ' || c == '\t' || c == '\n' || c == '\r') {
-				return false
+		for j < len(s) && depth > 0 {
+			switch s[j] {
+			case '(':
+				depth++
+			case ')':
+				depth--
 			}
 			j++
 		}
-		if j >= len(s) || s[j] != ')' {
+		if depth != 0 {
 			return false
 		}
-		j++
 	} else {
 		for j < len(s) {
 			c := s[j]

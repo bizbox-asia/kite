@@ -49,6 +49,9 @@ func (p *Page) CaptureScreenshot(ctx context.Context, opts ScreenshotOptions) ([
 	}
 	switch {
 	case opts.Ref != "":
+		if err := p.checkRefGen(opts.Ref); err != nil {
+			return nil, err
+		}
 		box, err := p.elementBox(ctx, opts.Ref)
 		if err != nil {
 			return nil, err

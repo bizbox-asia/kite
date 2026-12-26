@@ -86,28 +86,53 @@ func diffReadLines(prev, curr string) string {
 	}
 	prevLines := strings.Split(prev, "\n")
 	currLines := strings.Split(curr, "\n")
-	prevCount := make(map[string]int, len(prevLines))
-	for _, l := range prevLines {
-		prevCount[l]++
+	n, m := len(prevLines), len(currLines)
+	if n*m > 2000000 {
+		// Bounded fallback for huge documents.
+		var out []string
+		for _, l := range prevLines {
+			out = append(out, "- "+l)
+		}
+		for _, l := range currLines {
+			out = append(out, "+ "+l)
+		}
+		return strings.Join(out, "\n")
 	}
-	currCount := make(map[string]int, len(currLines))
-	for _, l := range currLines {
-		currCount[l]++
+	// Classic LCS DP (n*m <= 2M) for order-preserving line diff.
+	dp := make([][]int, n+1)
+	for i := range dp {
+		dp[i] = make([]int, m+1)
+	}
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			if prevLines[i] == currLines[j] {
+				dp[i][j] = dp[i+1][j+1] + 1
+			} else if dp[i+1][j] >= dp[i][j+1] {
+				dp[i][j] = dp[i+1][j]
+			} else {
+				dp[i][j] = dp[i][j+1]
+			}
+		}
 	}
 	var out []string
-	seenRemoved := make(map[string]int)
-	for _, l := range prevLines {
-		if seenRemoved[l] < prevCount[l]-currCount[l] {
-			out = append(out, "- "+l)
-			seenRemoved[l]++
+	i, j := 0, 0
+	for i < n && j < m {
+		if prevLines[i] == currLines[j] {
+			i++
+			j++
+		} else if dp[i+1][j] >= dp[i][j+1] {
+			out = append(out, "- "+prevLines[i])
+			i++
+		} else {
+			out = append(out, "+ "+currLines[j])
+			j++
 		}
 	}
-	seenAdded := make(map[string]int)
-	for _, l := range currLines {
-		if seenAdded[l] < currCount[l]-prevCount[l] {
-			out = append(out, "+ "+l)
-			seenAdded[l]++
-		}
+	for ; i < n; i++ {
+		out = append(out, "- "+prevLines[i])
+	}
+	for ; j < m; j++ {
+		out = append(out, "+ "+currLines[j])
 	}
 	return strings.Join(out, "\n")
 }
@@ -135,8 +160,14 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 	if opt.WaitMs < 0 {
 		return "", fmt.Errorf("read: wait_ms must be >= 0, got %d", opt.WaitMs)
 	}
+	if opt.WaitMs > 30000 {
+		opt.WaitMs = 30000
+	}
 	if opt.ScrollSteps < 0 {
 		return "", fmt.Errorf("read: scroll_steps must be >= 0, got %d", opt.ScrollSteps)
+	}
+	if opt.ScrollSteps > 50 {
+		opt.ScrollSteps = 50
 	}
 	closed, err := normalizeClosedDetails(opt.ClosedDetails)
 	if err != nil {
@@ -272,7 +303,7 @@ const readScript = `(opts) => {
       cs.contentVisibility === 'hidden';
   };
   const renderTable = (table) => {
-    const trs = Array.from(table.querySelectorAll('tr')).filter(tr => includeHidden || !isHidden(tr));
+    const trs = Array.from(table.querySelectorAll('tr')).filter(tr => (!tr.closest || tr.closest('table') === table) && (includeHidden || !isHidden(tr)));
     if (!trs.length) return;
     const rows = [];
     for (const tr of trs) {
@@ -430,7 +461,9 @@ const readScript = `(opts) => {
     res = res.replace('\u0000KITE_CODE_' + i + '\u0000', () => codeBlocks[i]);
   }
   if (opts.metadata) {
-    const hdr = '---\ntitle: ' + (doc.title || '') + '\nurl: ' + (doc.location ? doc.location.href : '') + '\n---\n\n';
+    const title = JSON.stringify(String(doc.title || ''));
+    const url = JSON.stringify(String(doc.location ? doc.location.href : ''));
+    const hdr = '---\ntitle: ' + title + '\nurl: ' + url + '\n---\n\n';
     res = hdr + res;
   }
   if (withRefs) window.__kite_refs = refs;

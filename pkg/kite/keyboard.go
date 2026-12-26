@@ -229,6 +229,11 @@ func (p *Page) KeyDown(ctx context.Context, key string) error {
 
 // KeyDownWith dispatches a keyDown event with optional per-call modifiers.
 func (p *Page) KeyDownWith(ctx context.Context, key string, opts KeyOptions) error {
+	if p.closed.Load() {
+		return ErrPageClosed
+	}
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	def, err := keyDefForE(key)
 	if err != nil {
 		return err
@@ -246,12 +251,25 @@ func (p *Page) KeyDownWith(ctx context.Context, key string, opts KeyOptions) err
 		}
 	}
 	dispatched := append([]string(nil), held...)
+	var pressedTransient []string
+	defer func() {
+		if len(pressedTransient) == 0 {
+			return
+		}
+		rCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		for i := len(pressedTransient) - 1; i >= 0; i-- {
+			md, _ := keyDefForE(pressedTransient[i])
+			_ = p.dispatchKey(rCtx, "keyUp", md, allMask, "")
+		}
+	}()
 	for _, m := range transient {
 		dispatched = appendUniqueModifier(dispatched, m)
 		md, _ := keyDefForE(m)
 		if err := p.dispatchKey(ctx, "keyDown", md, modifiersMask(dispatched), ""); err != nil {
 			return err
 		}
+		pressedTransient = append(pressedTransient, m)
 	}
 	text := opts.Text
 	if text == "" {
@@ -266,14 +284,17 @@ func (p *Page) KeyDownWith(ctx context.Context, key string, opts KeyOptions) err
 	if isModifierName(key) {
 		p.addHeldModifier(mustCanonicalModifier(key))
 	}
-	for i := len(transient) - 1; i >= 0; i-- {
-		md, _ := keyDefForE(transient[i])
+	for i := len(pressedTransient) - 1; i >= 0; i-- {
+		md, _ := keyDefForE(pressedTransient[i])
 		if err := p.dispatchKey(ctx, "keyUp", md, allMask, ""); err != nil {
 			return err
 		}
+		pressedTransient = pressedTransient[:i]
 	}
 	if opts.Delay > 0 {
-		time.Sleep(opts.Delay)
+		if err := Sleep(ctx, opts.Delay); err != nil {
+			return err
+		}
 	}
 	p.invalidateCache()
 	return nil
@@ -308,7 +329,9 @@ func (p *Page) KeyUpWith(ctx context.Context, key string, opts KeyOptions) error
 		p.removeHeldModifier(mustCanonicalModifier(key))
 	}
 	if opts.Delay > 0 {
-		time.Sleep(opts.Delay)
+		if err := Sleep(ctx, opts.Delay); err != nil {
+			return err
+		}
 	}
 	p.invalidateCache()
 	return nil

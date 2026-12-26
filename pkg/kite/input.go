@@ -108,7 +108,9 @@ func (p *Page) moveTo(ctx context.Context, x, y float64) error {
 		if err := call(mx, my); err != nil {
 			return err
 		}
-		time.Sleep(time.Duration(1+rand.IntN(3)) * time.Millisecond)
+		if err := Sleep(ctx, time.Duration(1+rand.IntN(3))*time.Millisecond); err != nil {
+			return err
+		}
 	}
 	p.mu.Lock()
 	p.mouseX, p.mouseY, p.mouseInit = x, y, true

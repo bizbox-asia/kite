@@ -43,6 +43,9 @@ type ActResult struct {
 // cache and any newly observed console/network errors.
 func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResult, error) {
 	res := ActResult{Action: action}
+	if p.closed.Load() {
+		return res, ErrPageClosed
+	}
 	switch action {
 	case "click", "fill", "press", "select", "check", "uncheck", "toggle":
 	default:
@@ -99,6 +102,9 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 	case "check", "uncheck", "toggle":
 		if opts.Ref == "" {
 			return res, fmt.Errorf("act %s: ref is required", action)
+		}
+		if err := p.checkRefGen(opts.Ref); err != nil {
+			return res, fmt.Errorf("act %s: %w", action, err)
 		}
 		v, err := p.evalInternal(ctx, `(ref) => {
 			const el = window.__kite_refs && window.__kite_refs[ref];

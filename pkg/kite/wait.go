@@ -95,7 +95,10 @@ func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 				if res.OK && len(res.Rect) == 4 {
 					if lastRect != nil && sameRect(lastRect, res.Rect) {
 						if time.Since(stableSince) >= 100*time.Millisecond {
-							return nil
+							if opts.JS == "" {
+								return nil
+							}
+							goto checkJSNow
 						}
 					} else {
 						lastRect = res.Rect
@@ -104,6 +107,7 @@ func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 				} else {
 					lastRect = nil
 				}
+				goto checkJS
 			} else if res.OK {
 				if opts.JS == "" {
 					return nil
@@ -112,8 +116,9 @@ func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 				goto checkJS
 			}
 		}
+	checkJSNow:
 		if opts.JS != "" {
-			v, err := p.Eval(ctx, opts.JS)
+			v, err := p.evalMainReadOnly(ctx, opts.JS)
 			if err != nil {
 				return err
 			}
@@ -349,9 +354,13 @@ type NetworkMatchOptions struct {
 	URLContains string
 	Method      string
 	Status      int
+	SinceSeq    int64
 }
 
 func matchNetworkEntry(e NetworkEntry, sessionID string, opts NetworkMatchOptions) bool {
+	if opts.SinceSeq > 0 && e.Seq <= opts.SinceSeq {
+		return false
+	}
 	if sessionID != "" && e.SessionID != "" && e.SessionID != sessionID {
 		return false
 	}
@@ -401,9 +410,10 @@ type ExpectOptions struct {
 	HasCount bool
 	// Text must appear in document.body.innerText.
 	Text string
-	// Ref must exist; Value, when non-empty, must equal its value property.
-	Ref   string
-	Value string
+	// Ref must exist; Value, when non-empty or HasValue is true, must equal its value property.
+	Ref      string
+	Value    string
+	HasValue bool
 	// Visible, Enabled, and Checked assert element state on Ref or Selector.
 	Visible *bool
 	Enabled *bool
@@ -485,7 +495,7 @@ func (p *Page) expectOnce(ctx context.Context, opts ExpectOptions) error {
 			const el = window.__kite_refs && window.__kite_refs[o.Ref];
 			if (!el) problems.push('ref not found: ' + o.Ref);
 			else {
-				if (o.Value && String(el.value) !== o.Value) problems.push('value ' + JSON.stringify(String(el.value)) + ' != ' + JSON.stringify(o.Value));
+				if ((o.HasValue || o.Value) && String(el.value) !== o.Value) problems.push('value ' + JSON.stringify(String(el.value)) + ' != ' + JSON.stringify(o.Value));
 				checkState(el, o.Ref);
 			}
 		}
@@ -497,6 +507,7 @@ func (p *Page) expectOnce(ctx context.Context, opts ExpectOptions) error {
 		"Text":     opts.Text,
 		"Ref":      opts.Ref,
 		"Value":    opts.Value,
+		"HasValue": opts.HasValue,
 		"Visible":  opts.Visible,
 		"Enabled":  opts.Enabled,
 		"Checked":  opts.Checked,
