@@ -61,6 +61,8 @@ var toolTitles = map[string]string{
 	"fill_form":             "Fill form",
 	"resize":                "Resize viewport",
 	"emulate":               "Emulate device or network",
+	"permissions":           "Manage browser permissions",
+	"clipboard":             "Read or write clipboard",
 	"close_browser":         "Close browser",
 	"act":                   "Act on page and verify",
 	"profile_create":        "Create profile",
@@ -90,7 +92,7 @@ var destructiveTools = map[string]bool{
 	"close_browser": true, "clear_cookies": true, "unroute": true,
 	"upload_file": true, "drag": true, "drop": true, "evaluate": true, "evaluate_batch": true,
 	"handle_dialog": true, "load_state": true, "tabs": true, "session": true,
-	"profile_create": true,
+	"profile_create": true, "clipboard": true, "permissions": true,
 }
 
 var idempotentTools = map[string]bool{
@@ -100,7 +102,7 @@ var idempotentTools = map[string]bool{
 
 var localWorldTools = map[string]bool{
 	"trace_analyze": true, "trace_export": true, "export_har": true, "performance_metrics": true, "web_vitals": true, "downloads": true, "fingerprint_report": true, "check_challenge": true, "session": true, "route": true, "unroute": true,
-	"list_routes": true, "resize": true, "emulate": true,
+	"list_routes": true, "resize": true, "emulate": true, "permissions": true, "clipboard": true,
 	"profile_create": true, "profile_show": true, "profile_export": true, "profile_list": true,
 }
 

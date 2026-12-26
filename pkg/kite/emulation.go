@@ -2,6 +2,7 @@ package kite
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"time"
@@ -423,6 +424,182 @@ func (p *Page) ResetIdentity(ctx context.Context) error {
 		func() error { return p.SetExtraHeaders(ctx, nil) },
 	} {
 		if err := fn(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+const maxClipboardBytes = 64 * 1024
+
+// SetPermissions grants, denies, or resets browser permissions for an origin.
+// setting must be "grant", "deny", or "reset" (defaults to "grant").
+func (p *Page) SetPermissions(ctx context.Context, origin string, permissions []string, setting string) error {
+	if setting == "" {
+		setting = "grant"
+	}
+	switch setting {
+	case "reset":
+		params := map[string]any{}
+		if origin != "" {
+			params["origin"] = origin
+		}
+		return p.b.conn.Call(ctx, "", "Browser.resetPermissions", params, nil)
+	case "grant":
+		if len(permissions) == 0 {
+			return fmt.Errorf("permissions: at least one permission is required for grant")
+		}
+		params := map[string]any{"permissions": permissions}
+		if origin != "" {
+			params["origin"] = origin
+		}
+		return p.b.conn.Call(ctx, "", "Browser.grantPermissions", params, nil)
+	case "deny":
+		if len(permissions) == 0 {
+			return fmt.Errorf("permissions: at least one permission is required for deny")
+		}
+		for _, perm := range permissions {
+			params := map[string]any{
+				"permission": map[string]any{"name": perm},
+				"setting":    "denied",
+			}
+			if origin != "" {
+				params["origin"] = origin
+			}
+			if err := p.b.conn.Call(ctx, "", "Browser.setPermission", params, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return fmt.Errorf("permissions: unknown setting %q (want grant, deny, or reset)", setting)
+	}
+}
+
+func (p *Page) ensureClipboardPermission(ctx context.Context) {
+	v, err := p.evalInternal(ctx, "window.location.origin")
+	if err != nil {
+		return
+	}
+	origin := v.String()
+	if strings.HasPrefix(origin, "http://") || strings.HasPrefix(origin, "https://") {
+		_ = p.b.conn.Call(ctx, "", "Browser.grantPermissions", map[string]any{
+			"origin":      origin,
+			"permissions": []string{"clipboardReadWrite", "clipboardSanitizedWrite"},
+		}, nil)
+	}
+}
+
+// ReadClipboard reads text from the browser clipboard.
+func (p *Page) ReadClipboard(ctx context.Context) (string, error) {
+	p.ensureClipboardPermission(ctx)
+	v, err := p.evalInternal(ctx, "async () => await navigator.clipboard.readText()")
+	if err != nil {
+		return "", err
+	}
+	return v.String(), nil
+}
+
+// WriteClipboard writes text (capped at 64 KiB) to the browser clipboard.
+func (p *Page) WriteClipboard(ctx context.Context, text string) error {
+	if len(text) > maxClipboardBytes {
+		return fmt.Errorf("clipboard: text exceeds %d byte limit (%d bytes)", maxClipboardBytes, len(text))
+	}
+	p.ensureClipboardPermission(ctx)
+	_, err := p.evalInternal(ctx, "async (t) => { await navigator.clipboard.writeText(t); return true; }", text)
+	return err
+}
+
+// DeviceOptions configures EmulateDevice.
+type DeviceOptions struct {
+	Device            string
+	Width             int
+	Height            int
+	DeviceScaleFactor float64
+	Mobile            bool
+	HasTouch          bool
+	UserAgent         string
+}
+
+var devicePresets = map[string]DeviceOptions{
+	"iphone-15": {
+		Width:             393,
+		Height:            852,
+		DeviceScaleFactor: 3,
+		Mobile:            true,
+		HasTouch:          true,
+		UserAgent:         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+	},
+	"pixel-8": {
+		Width:             412,
+		Height:            915,
+		DeviceScaleFactor: 2.625,
+		Mobile:            true,
+		HasTouch:          true,
+		UserAgent:         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
+	},
+	"ipad": {
+		Width:             820,
+		Height:            1180,
+		DeviceScaleFactor: 2,
+		Mobile:            true,
+		HasTouch:          true,
+		UserAgent:         "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+	},
+}
+
+// EmulateDevice applies a device preset and/or explicit viewport, DPR, mobile,
+// touch, and user-agent overrides.
+func (p *Page) EmulateDevice(ctx context.Context, opts DeviceOptions) error {
+	eff := opts
+	if opts.Device != "" {
+		preset, ok := devicePresets[strings.ToLower(opts.Device)]
+		if !ok {
+			return fmt.Errorf("emulate: unknown device preset %q (want iphone-15, pixel-8, or ipad)", opts.Device)
+		}
+		eff = preset
+		if opts.Width > 0 {
+			eff.Width = opts.Width
+		}
+		if opts.Height > 0 {
+			eff.Height = opts.Height
+		}
+		if opts.DeviceScaleFactor > 0 {
+			eff.DeviceScaleFactor = opts.DeviceScaleFactor
+		}
+		if opts.Mobile {
+			eff.Mobile = true
+		}
+		if opts.HasTouch {
+			eff.HasTouch = true
+		}
+		if opts.UserAgent != "" {
+			eff.UserAgent = opts.UserAgent
+		}
+	}
+	if eff.Width > 0 && eff.Height > 0 {
+		dpr := eff.DeviceScaleFactor
+		if dpr <= 0 {
+			dpr = 1
+		}
+		if err := p.b.conn.Call(ctx, p.SessionID, "Emulation.setDeviceMetricsOverride", map[string]any{
+			"width":             eff.Width,
+			"height":            eff.Height,
+			"deviceScaleFactor": dpr,
+			"mobile":            eff.Mobile,
+		}, nil); err != nil {
+			return err
+		}
+	}
+	if eff.HasTouch || eff.Mobile {
+		if err := p.b.conn.Call(ctx, p.SessionID, "Emulation.setTouchEmulationEnabled", map[string]any{
+			"enabled": true,
+		}, nil); err != nil {
+			return err
+		}
+	}
+	if eff.UserAgent != "" {
+		if err := p.SetUserAgent(ctx, eff.UserAgent); err != nil {
 			return err
 		}
 	}

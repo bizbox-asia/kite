@@ -610,8 +610,17 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 	if acceptLang == "" && b.locale != "" {
 		acceptLang = acceptLanguageForLocale(b.locale)
 	}
-	if b.userAgent != "" || acceptLang != "" {
-		if err := p.setUserAgentOverride(ctx, b.userAgent, acceptLang); err != nil {
+	ua := b.userAgent
+	if ua == "" {
+		var ver struct {
+			UserAgent string `json:"userAgent"`
+		}
+		if err := b.conn.Call(ctx, "", "Browser.getVersion", nil, &ver); err == nil && strings.Contains(ver.UserAgent, "HeadlessChrome") {
+			ua = strings.ReplaceAll(ver.UserAgent, "HeadlessChrome", "Chrome")
+		}
+	}
+	if ua != "" || acceptLang != "" {
+		if err := p.setUserAgentOverride(ctx, ua, acceptLang); err != nil {
 			return nil, err
 		}
 	}

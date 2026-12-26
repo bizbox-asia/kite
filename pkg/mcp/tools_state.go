@@ -39,6 +39,25 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 			return toolError(err), true, nil
 		}
 		var applied []string
+		device, _ := args["device"].(string)
+		w, hasW := numberArg(args, "width")
+		h, hasH := numberArg(args, "height")
+		dpr, hasDPR := numberArg(args, "device_scale_factor")
+		mobile, hasMobile := args["mobile"].(bool)
+		hasTouch, hasTouchArg := args["has_touch"].(bool)
+		if device != "" || hasW || hasH || hasDPR || hasMobile || hasTouchArg {
+			if err := p.EmulateDevice(ctx, kite.DeviceOptions{
+				Device:            device,
+				Width:             int(w),
+				Height:            int(h),
+				DeviceScaleFactor: dpr,
+				Mobile:            mobile,
+				HasTouch:          hasTouch,
+			}); err != nil {
+				return toolError(err), true, nil
+			}
+			applied = append(applied, "device")
+		}
 		media, _ := args["media"].(string)
 		scheme, _ := args["color_scheme"].(string)
 		if media != "" || scheme != "" {
@@ -91,9 +110,61 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 			applied = append(applied, "geolocation")
 		}
 		if len(applied) == 0 {
-			return toolError(errors.New("emulate requires at least one group: media/color_scheme, user_agent, network or geolocation")), true, nil
+			return toolError(errors.New("emulate requires at least one group: device, media/color_scheme, user_agent, network or geolocation")), true, nil
 		}
 		return toolText("Emulated: " + strings.Join(applied, ", ")), true, nil
+
+	case "permissions":
+		action, err := argString(args, "action")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		origin, _ := args["origin"].(string)
+		var perms []string
+		if raw, ok := args["permissions"].([]any); ok {
+			for _, item := range raw {
+				if s, ok := item.(string); ok && s != "" {
+					perms = append(perms, s)
+				}
+			}
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		if err := p.SetPermissions(ctx, origin, perms, action); err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText("Permissions " + action + " applied"), true, nil
+
+	case "clipboard":
+		action, err := argString(args, "action")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		switch action {
+		case "read":
+			txt, err := p.ReadClipboard(ctx)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			return toolText(txt), true, nil
+		case "write":
+			txt, err := argString(args, "text")
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			if err := p.WriteClipboard(ctx, txt); err != nil {
+				return toolError(err), true, nil
+			}
+			return toolText("Clipboard updated"), true, nil
+		default:
+			return toolError(fmt.Errorf("clipboard: unknown action %q", action)), true, nil
+		}
 
 	case "tabs":
 		return s.tabsTool(ctx, args), true, nil

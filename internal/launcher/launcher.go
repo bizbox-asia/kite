@@ -434,7 +434,7 @@ func launchArgs(opts Options, dir string, debugPort int) []string {
 	if opts.Locale != "" && !hasFlag(args, "--lang") && !hasFlag(opts.ExtraArgs, "--lang") {
 		args = append(args, "--lang="+opts.Locale)
 	}
-	if !opts.Headless && !hasFlag(args, "--window-size") && !hasFlag(opts.ExtraArgs, "--window-size") {
+	if !hasFlag(args, "--window-size") && !hasFlag(opts.ExtraArgs, "--window-size") {
 		args = append(args, "--window-size=1440,900")
 	}
 	args = append(args, opts.ExtraArgs...)
