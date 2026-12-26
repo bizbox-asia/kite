@@ -245,8 +245,10 @@ func (p *Page) Type(ctx context.Context, ref, text string, timeout ...time.Durat
 		p.mu.Lock()
 		if idx, ok := p.cache[ref]; ok {
 			cn := &p.cacheNodes[idx]
-			cn.node.Value += text
-			cn.valueLower = strings.ToLower(cn.node.Value)
+			if !cn.node.Sensitive || p.includeSensitive {
+				cn.node.Value += text
+				cn.valueLower = strings.ToLower(cn.node.Value)
+			}
 		}
 		p.mu.Unlock()
 	}

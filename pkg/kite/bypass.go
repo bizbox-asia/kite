@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"sync"
 	"time"
 )
@@ -490,17 +489,8 @@ func (c ClickCheckboxBypass) Bypass(ctx context.Context, page *Page, report Chal
 	return nil
 }
 
-var (
-	credentialURLRE   = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@\s:]+):([^/@\s]+)@`)
-	credentialParamRE = regexp.MustCompile(`(?i)\b(password|passwd|pwd|secret|token|api[_-]?key|authorization|cookie)=([^&\s"'<>]+)`)
-	bearerTokenRE     = regexp.MustCompile(`(?i)\b(bearer)\s+([A-Za-z0-9._~+/=-]{8,})`)
-)
-
 // RedactCredentials masks URL userinfo and common secret parameter values
 // before text is stored in reports, errors, or audit logs.
 func RedactCredentials(s string) string {
-	s = credentialURLRE.ReplaceAllString(s, "${1}[redacted]:[redacted]@")
-	s = credentialParamRE.ReplaceAllString(s, "${1}=[redacted]")
-	s = bearerTokenRE.ReplaceAllString(s, "${1} [redacted]")
-	return s
+	return RedactSecrets(s)
 }

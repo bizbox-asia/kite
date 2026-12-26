@@ -275,7 +275,14 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			return toolError(err), true, nil
 		}
 		if listFlag, _ := args["list"].(bool); listFlag {
-			return jsonText(b.Dialogs()), true, nil
+			dialogs := b.Dialogs()
+			if !s.opts.IncludeSecrets {
+				for i := range dialogs {
+					dialogs[i].Message = kite.RedactSecrets(dialogs[i].Message)
+					dialogs[i].DefaultPrompt = kite.RedactSecrets(dialogs[i].DefaultPrompt)
+				}
+			}
+			return jsonText(dialogs), true, nil
 		}
 		accept := false
 		if v, ok := args["accept"].(bool); ok {

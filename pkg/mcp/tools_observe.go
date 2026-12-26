@@ -438,6 +438,26 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		clearLogs, _ := args["clear"].(bool)
 		bundle := b.Observe(sinceSeq, clearLogs)
+		if !s.opts.IncludeSecrets {
+			for i := range bundle.Console {
+				bundle.Console[i].Text = kite.RedactSecrets(bundle.Console[i].Text)
+			}
+			for i := range bundle.Errors {
+				bundle.Errors[i].Text = kite.RedactSecrets(bundle.Errors[i].Text)
+				bundle.Errors[i].URL = kite.RedactSecrets(bundle.Errors[i].URL)
+			}
+			for i := range bundle.Network {
+				bundle.Network[i].URL = kite.RedactSecrets(bundle.Network[i].URL)
+			}
+			for i := range bundle.WebSockets {
+				bundle.WebSockets[i].URL = kite.RedactSecrets(bundle.WebSockets[i].URL)
+				bundle.WebSockets[i].Payload = kite.RedactSecrets(bundle.WebSockets[i].Payload)
+			}
+			for i := range bundle.Dialogs {
+				bundle.Dialogs[i].Message = kite.RedactSecrets(bundle.Dialogs[i].Message)
+				bundle.Dialogs[i].DefaultPrompt = kite.RedactSecrets(bundle.Dialogs[i].DefaultPrompt)
+			}
+		}
 		jb, mErr := json.Marshal(bundle)
 		if mErr != nil {
 			return toolError(mErr), true, nil
@@ -464,6 +484,12 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 					}
 				}
 				ws = filtered
+			}
+			if !s.opts.IncludeSecrets {
+				for i := range ws {
+					ws[i].URL = kite.RedactSecrets(ws[i].URL)
+					ws[i].Payload = kite.RedactSecrets(ws[i].Payload)
+				}
 			}
 			jb, mErr := json.Marshal(ws)
 			if mErr != nil {

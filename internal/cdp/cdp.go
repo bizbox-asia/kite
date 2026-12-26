@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -84,12 +85,24 @@ var msgChanPool = sync.Pool{
 	},
 }
 
+func redactWSURL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "[redacted]"
+	}
+	u.User = nil
+	if u.RawQuery != "" {
+		u.RawQuery = "redacted"
+	}
+	return u.String()
+}
+
 // Dial connects to a DevTools WebSocket endpoint.
 func Dial(ctx context.Context, wsURL string) (*Conn, error) {
 	d := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
 	ws, _, err := d.DialContext(ctx, wsURL, nil)
 	if err != nil {
-		return nil, fmt.Errorf("dial %s: %w", wsURL, err)
+		return nil, fmt.Errorf("dial %s: %w", redactWSURL(wsURL), err)
 	}
 	return newConn(&wsTransport{ws: ws}), nil
 }

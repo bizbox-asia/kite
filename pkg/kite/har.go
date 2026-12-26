@@ -84,9 +84,40 @@ type harTimings struct {
 	SSL     float64 `json:"ssl"`
 }
 
+// HAROptions configures BuildHAR.
+type HAROptions struct {
+	IncludeSecrets bool
+}
+
+func isSensitiveHARHeader(name string) bool {
+	switch strings.ToLower(name) {
+	case "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key":
+		return true
+	}
+	return false
+}
+
+func redactHARHeaderMap(m map[string]string) map[string]string {
+	if len(m) == 0 {
+		return m
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		if isSensitiveHARHeader(k) {
+			out[k] = "[redacted]"
+		} else {
+			out[k] = RedactSecrets(v)
+		}
+	}
+	return out
+}
+
 // BuildHAR serializes captured NetworkEntry items into HAR 1.2 JSON.
-// Headers are emitted raw (unredacted) for local debugging.
-func BuildHAR(entries []NetworkEntry) ([]byte, error) {
+func BuildHAR(entries []NetworkEntry, opts ...HAROptions) ([]byte, error) {
+	opt := HAROptions{}
+	if len(opts) > 0 {
+		opt = opts[0]
+	}
 	harEntries := make([]harEntry, 0, len(entries))
 	for _, e := range entries {
 		started := time.Now().UTC()
@@ -109,6 +140,9 @@ func BuildHAR(entries []NetworkEntry) ([]byte, error) {
 			sort.Strings(keys)
 			for _, k := range keys {
 				for _, v := range q[k] {
+					if !opt.IncludeSecrets {
+						v = strings.TrimPrefix(RedactSecrets(k+"="+v), k+"=")
+					}
 					query = append(query, harNameValue{Name: k, Value: v})
 				}
 			}
@@ -117,12 +151,21 @@ func BuildHAR(entries []NetworkEntry) ([]byte, error) {
 			query = []harNameValue{}
 		}
 
+		reqHeaders := e.RequestHeaders
+		respHeaders := e.ResponseHeaders
+		entryURL := e.URL
+		if !opt.IncludeSecrets {
+			entryURL = RedactSecrets(entryURL)
+			reqHeaders = redactHARHeaderMap(reqHeaders)
+			respHeaders = redactHARHeaderMap(respHeaders)
+		}
+
 		req := harRequest{
 			Method:      e.Method,
-			URL:         e.URL,
+			URL:         entryURL,
 			HTTPVersion: proto,
 			Cookies:     []any{},
-			Headers:     mapToHARHeaders(e.RequestHeaders),
+			Headers:     mapToHARHeaders(reqHeaders),
 			QueryString: query,
 			HeadersSize: -1,
 			BodySize:    len(e.PostData),
@@ -157,7 +200,7 @@ func BuildHAR(entries []NetworkEntry) ([]byte, error) {
 			StatusText:  e.StatusText,
 			HTTPVersion: proto,
 			Cookies:     []any{},
-			Headers:     mapToHARHeaders(e.ResponseHeaders),
+			Headers:     mapToHARHeaders(respHeaders),
 			Content:     content,
 			RedirectURL: redirectURL,
 			HeadersSize: -1,
