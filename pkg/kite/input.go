@@ -42,6 +42,12 @@ func (p *Page) Click(ctx context.Context, ref string, timeout ...time.Duration) 
 func (p *Page) ClickWith(ctx context.Context, ref string, opts ClickOptions, timeout ...time.Duration) error {
 	p.opMu.Lock()
 	defer p.opMu.Unlock()
+	return p.clickWithLocked(ctx, ref, opts, timeout...)
+}
+
+// clickWithLocked is ClickWith without acquiring opMu, for callers that already
+// hold the page operation lock (SetFilesViaChooser).
+func (p *Page) clickWithLocked(ctx context.Context, ref string, opts ClickOptions, timeout ...time.Duration) error {
 	x, y, err := p.actionCenterForce(ctx, ref, firstTimeout(timeout), opts.Force)
 	if err != nil {
 		return err
@@ -149,6 +155,8 @@ func buttonsMask(button string) int {
 
 // Hover moves the mouse to the center of ref.
 func (p *Page) Hover(ctx context.Context, ref string, timeout ...time.Duration) error {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	x, y, err := p.actionCenter(ctx, ref, firstTimeout(timeout))
 	if err != nil {
 		return err
@@ -189,7 +197,7 @@ func (p *Page) Fill(ctx context.Context, ref, value string, timeout ...time.Dura
 // setter plus input/change events so frameworks see a normal edit. Fields
 // without a value property (contenteditable) are left alone.
 func (p *Page) verifyFill(ctx context.Context, ref, want string) error {
-	v, err := p.evalInternal(ctx, `(ref, want) => {
+	v, err := p.evalForRef(ctx, ref, `(ref, want) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return { ok: false, reason: 'missing' };
 		if (!('value' in el) || el.value === undefined) {
@@ -230,7 +238,11 @@ func (p *Page) verifyFill(ctx context.Context, ref, want string) error {
 }
 
 // Type focuses ref (when non-empty) and inserts text at the caret without replacing.
+// It invalidates the snapshot/read cache because typing does not bump the
+// page's mutation counter.
 func (p *Page) Type(ctx context.Context, ref, text string, timeout ...time.Duration) error {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	if ref != "" {
 		if err := p.actionFocus(ctx, ref, false, firstTimeout(timeout)); err != nil {
 			return err
@@ -254,6 +266,7 @@ func (p *Page) Type(ctx context.Context, ref, text string, timeout ...time.Durat
 		}
 		p.mu.Unlock()
 	}
+	p.invalidateCache()
 	return nil
 }
 
@@ -287,7 +300,7 @@ func (p *Page) humanType(ctx context.Context, text string) error {
 }
 
 func (p *Page) focusRef(ctx context.Context, ref string, selectAll bool) (string, error) {
-	v, err := p.evalInternal(ctx, `(ref, selectAll) => {
+	v, err := p.evalForRef(ctx, ref, `(ref, selectAll) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return 'missing';
 		if (el.disabled) return 'disabled';
@@ -316,6 +329,8 @@ func (p *Page) focusRef(ctx context.Context, ref string, selectAll bool) (string
 
 // Clear focuses ref and clears its value, dispatching input/change events.
 func (p *Page) Clear(ctx context.Context, ref string, timeout ...time.Duration) error {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	if err := p.actionFocus(ctx, ref, true, firstTimeout(timeout)); err != nil {
 		return err
 	}
@@ -331,7 +346,7 @@ func (p *Page) Focus(ctx context.Context, ref string) error {
 	if err := p.checkRefGen(ref); err != nil {
 		return err
 	}
-	v, err := p.evalInternal(ctx, `(ref) => {
+	v, err := p.evalForRef(ctx, ref, `(ref) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return false;
 		el.focus();
@@ -355,7 +370,7 @@ func (p *Page) Blur(ctx context.Context, ref string) error {
 	if err := p.checkRefGen(ref); err != nil {
 		return err
 	}
-	v, err := p.evalInternal(ctx, `(ref) => {
+	v, err := p.evalForRef(ctx, ref, `(ref) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return false;
 		el.blur();
@@ -589,7 +604,7 @@ func (p *Page) SelectWith(ctx context.Context, ref string, opts SelectOptions) (
 	if err := p.waitRef(ctx, ref, opts.Timeout); err != nil {
 		return nil, err
 	}
-	v, err := p.evalInternal(ctx, `(ref, values, ci) => {
+	v, err := p.evalForRef(ctx, ref, `(ref, values, ci) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return { error: 'unknown ref' };
 		if (el.tagName.toLowerCase() !== 'select') return { error: 'not a select element' };
@@ -643,6 +658,8 @@ func (p *Page) SelectWith(ctx context.Context, ref string, opts SelectOptions) (
 
 // Drag presses the mouse on fromRef, moves to toRef and releases.
 func (p *Page) Drag(ctx context.Context, fromRef, toRef string, timeout ...time.Duration) error {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	fromX, fromY, err := p.actionCenter(ctx, fromRef, firstTimeout(timeout))
 	if err != nil {
 		return err
@@ -680,7 +697,7 @@ func (p *Page) ScrollIntoView(ctx context.Context, ref string) error {
 	if err := p.checkRefGen(ref); err != nil {
 		return err
 	}
-	v, err := p.evalInternal(ctx, `ref => {
+	v, err := p.evalForRef(ctx, ref, `ref => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return false;
 		el.scrollIntoView({ block: 'center', inline: 'center' });
@@ -838,6 +855,8 @@ type DropData struct {
 
 // Drop dispatches an HTML5 file/MIME drop on ref.
 func (p *Page) Drop(ctx context.Context, ref string, data DropData) error {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	if len(data.Files) > 0 {
 		resolved, err := ResolveUploadFiles(p.b.uploadRoots, data.Files)
 		if err != nil {

@@ -4,9 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/bizbox-asia/kite/internal/cdp"
 )
 
 // ErrPageClosed is returned when operating on a closed or destroyed page.
@@ -23,6 +26,7 @@ type Page struct {
 	SessionID    string
 	ownerSession string
 	closed       atomic.Bool
+	closedCh     chan struct{}
 	opMu         sync.Mutex
 
 	mu              sync.RWMutex
@@ -30,6 +34,7 @@ type Page struct {
 	cacheNodes      []cachedNode
 	snapGen         uint64
 	refGen          map[string]uint64
+	refFrames       map[string]string
 	hasLastSnap     bool
 	lastSnapMut     int64
 	lastSnapTime    float64
@@ -72,6 +77,7 @@ type Page struct {
 	heapOn        bool
 	heapChunks    []string
 	heapBytes     int
+	heapMaxBytes  int
 	heapTruncated bool
 	heapDone      chan struct{}
 
@@ -98,6 +104,34 @@ func (p *Page) WindowID(ctx context.Context) (int, error) {
 // Closed reports whether the page has been closed or destroyed.
 func (p *Page) Closed() bool {
 	return p.closed.Load()
+}
+
+// closeSignal returns a channel closed when the page is marked closed.
+func (p *Page) closeSignal() <-chan struct{} {
+	p.mu.Lock()
+	if p.closedCh == nil {
+		p.closedCh = make(chan struct{})
+		if p.closed.Load() {
+			close(p.closedCh)
+		}
+	}
+	ch := p.closedCh
+	p.mu.Unlock()
+	return ch
+}
+
+// setClosed marks the page closed and wakes waiters on closeSignal.
+func (p *Page) setClosed() {
+	p.closed.Store(true)
+	p.mu.Lock()
+	if p.closedCh != nil {
+		select {
+		case <-p.closedCh:
+		default:
+			close(p.closedCh)
+		}
+	}
+	p.mu.Unlock()
 }
 
 // OwnerSession returns the logical session ID that owns this page (if any).
@@ -330,7 +364,9 @@ func (p *Page) mutationCount(ctx context.Context) (int64, error) {
 	return v.Int()
 }
 
-// Close closes the tab.
+// Close closes the tab. The page is only marked closed after the browser
+// confirms the target is closed or gone; a failed call leaves the page usable
+// so the caller can retry.
 func (p *Page) Close(ctx context.Context) error {
 	if p.closed.Load() {
 		return nil
@@ -338,12 +374,59 @@ func (p *Page) Close(ctx context.Context) error {
 	if !p.b.Managed() && !p.b.IsOwned(p.TargetID) {
 		return fmt.Errorf("refusing to close page %s: tab was not created by this session (owned=false)", p.TargetID)
 	}
-	p.closed.Store(true)
-	if err := p.b.conn.Call(ctx, "", "Target.closeTarget", map[string]any{"targetId": p.TargetID}, nil); err != nil {
-		return err
+	var res struct {
+		Success bool `json:"success"`
 	}
+	err := p.b.conn.Call(ctx, "", "Target.closeTarget", map[string]any{"targetId": p.TargetID}, &res)
+	if err != nil {
+		if !isTargetGoneError(err) {
+			return err
+		}
+	} else if !res.Success {
+		// Endpoints that report success=false when the target no longer exists:
+		// verify the target is gone before treating the page as closed.
+		exists, lerr := p.targetExists(ctx)
+		if lerr != nil {
+			return fmt.Errorf("close page %s: %w", p.TargetID, lerr)
+		}
+		if exists {
+			return fmt.Errorf("close page %s: browser refused to close target", p.TargetID)
+		}
+	}
+	p.setClosed()
 	p.b.pruneTarget(p.TargetID, p.SessionID)
 	return nil
+}
+
+// isTargetGoneError reports whether err means the target no longer exists.
+func isTargetGoneError(err error) bool {
+	var cdpErr *cdp.Error
+	if !errors.As(err, &cdpErr) {
+		return false
+	}
+	msg := strings.ToLower(cdpErr.Message)
+	return strings.Contains(msg, "no target") ||
+		strings.Contains(msg, "target closed") ||
+		strings.Contains(msg, "session closed") ||
+		strings.Contains(msg, "not found")
+}
+
+// targetExists reports whether the page target is still listed by the browser.
+func (p *Page) targetExists(ctx context.Context) (bool, error) {
+	var res struct {
+		TargetInfos []struct {
+			TargetID string `json:"targetId"`
+		} `json:"targetInfos"`
+	}
+	if err := p.b.conn.Call(ctx, "", "Target.getTargets", nil, &res); err != nil {
+		return false, err
+	}
+	for _, t := range res.TargetInfos {
+		if t.TargetID == p.TargetID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // FrameInfo describes one frame of a page. The root frame has ref "main";

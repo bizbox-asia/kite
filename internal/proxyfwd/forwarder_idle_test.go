@@ -88,7 +88,7 @@ func TestForwarderTunnelIdleTimeoutClosesIdle(t *testing.T) {
 	}
 }
 
-func TestForwarderTunnelIdleTimeoutKeepsActiveTunnel(t *testing.T) {
+func TestHandleConnectIdleRefreshDoesNotKillActiveTunnel(t *testing.T) {
 	echo := startEchoServer(t)
 	const idle = 300 * time.Millisecond
 	fwd, err := Start(Config{Bypass: []string{"*"}, TunnelIdleTimeout: idle})

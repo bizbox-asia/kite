@@ -106,7 +106,7 @@ type elementBox struct {
 // elementBox resolves ref's box in main-frame page coordinates, walking up
 // parent same-origin iframes when the element lives inside a frame.
 func (p *Page) elementBox(ctx context.Context, ref string) (elementBox, error) {
-	v, err := p.evalInternal(ctx, `ref => {
+	v, err := p.evalForRef(ctx, ref, `ref => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return null;
 		el.scrollIntoView({ block: 'center', inline: 'center' });
@@ -132,6 +132,14 @@ func (p *Page) elementBox(ctx context.Context, ref string) (elementBox, error) {
 	}
 	if box == nil {
 		return elementBox{}, ErrUnknownRef
+	}
+	if frame := p.refFrame(ref); frame != "" {
+		off, oerr := p.frameOffset(ctx, frame, true)
+		if oerr != nil {
+			return elementBox{}, oerr
+		}
+		box.X += off.X
+		box.Y += off.Y
 	}
 	return *box, nil
 }

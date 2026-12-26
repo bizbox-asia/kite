@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func TestActCollectsStealthConsoleErrorsScopesToTargetAndVerifiesCheck(t *testing.T) {
+func TestActCollectsStealthConsoleErrorsAndScopesToTarget(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/a", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
@@ -63,6 +63,68 @@ func TestActCollectsStealthConsoleErrorsScopesToTargetAndVerifiesCheck(t *testin
 
 	if _, err := pA.Act(ctx, "check", ActOptions{Ref: "e2", Timeout: 400 * time.Millisecond}); err == nil {
 		t.Fatalf("expected Act check on onclick='return false' checkbox to fail")
+	}
+}
+
+func TestActCheckVerifiesPostClickState(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(`<!doctype html><html><body>
+<input id="ok" type="checkbox" onclick="this.checked = !this.checked" />
+<input id="stuck" type="checkbox" onclick="return false" />
+<input id="ch" type="checkbox" />
+<input id="un" type="checkbox" checked />
+</body></html>`))
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	b, err := Launch(ctx, WithHeadless(true), WithNoSandbox(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+	p, err := b.Page(ctx, srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap, err := p.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refBySelector := func(sel string) string {
+		for _, n := range snap.Nodes {
+			if n.Selector == sel {
+				return n.Ref
+			}
+		}
+		t.Fatalf("selector %s not in snapshot:\n%s", sel, snap.Tree)
+		return ""
+	}
+
+	// onclick flips the checkbox back; post-click verification must fail.
+	if _, err := p.Act(ctx, "check", ActOptions{Ref: refBySelector("#ok"), Timeout: 300 * time.Millisecond}); err == nil || !strings.Contains(err.Error(), "checked=false") {
+		t.Fatalf("check on reverted checkbox err = %v, want checked=false verification error", err)
+	}
+	// onclick returns false; state never changes; verification must fail.
+	if _, err := p.Act(ctx, "check", ActOptions{Ref: refBySelector("#stuck"), Timeout: 300 * time.Millisecond}); err == nil {
+		t.Fatal("check on stuck checkbox should fail verification")
+	}
+	// Normal checkbox: check then uncheck both verified.
+	if res, err := p.Act(ctx, "check", ActOptions{Ref: refBySelector("#ch"), Timeout: time.Second}); err != nil {
+		t.Fatalf("check normal checkbox failed: %v", err)
+	} else if res.Result == "" {
+		t.Fatal("check returned empty result")
+	}
+	if v, err := p.Eval(ctx, "document.getElementById('ch').checked"); err != nil || v.String() != "true" {
+		t.Fatalf("normal checkbox checked = %q err=%v", v.String(), err)
+	}
+	if _, err := p.Act(ctx, "uncheck", ActOptions{Ref: refBySelector("#un"), Timeout: time.Second}); err != nil {
+		t.Fatalf("uncheck normal checkbox failed: %v", err)
+	}
+	if v, err := p.Eval(ctx, "document.getElementById('un').checked"); err != nil || v.String() != "false" {
+		t.Fatalf("un checkbox checked = %q err=%v", v.String(), err)
 	}
 }
 

@@ -136,10 +136,14 @@ func TestOOPIFAndWorkerRespectURLPolicyAndRoute(t *testing.T) {
 	}))
 	defer mockedSrv.Close()
 
+	// Use a different site (localhost vs 127.0.0.1) so the iframe is a true
+	// out-of-process iframe (separate renderer + child CDP session).
+	blockedURL := strings.Replace(blockedSrv.URL, "127.0.0.1", "localhost", 1)
+
 	mainSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")
 		_, _ = w.Write([]byte(`<!doctype html><html><body>
-<iframe src="` + blockedSrv.URL + `/frame"></iframe>
+<iframe src="` + blockedURL + `/frame"></iframe>
 <div id="wout"></div>
 <script>
   const blob = new Blob([
@@ -154,7 +158,7 @@ func TestOOPIFAndWorkerRespectURLPolicyAndRoute(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	b, err := Launch(ctx, WithHeadless(true), WithURLPolicy(func(raw string) error {
-		if strings.HasPrefix(raw, blockedSrv.URL) {
+		if strings.HasPrefix(raw, blockedURL) {
 			return ErrPageClosed
 		}
 		return nil
@@ -172,8 +176,8 @@ func TestOOPIFAndWorkerRespectURLPolicyAndRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := b.Page(ctx, mainSrv.URL)
-	if err == nil || !strings.Contains(err.Error(), blockedSrv.URL) {
-		t.Fatalf("expected iframe URLPolicy error attributed to page, got p=%v err=%v", p, err)
+	if err == nil || !strings.Contains(err.Error(), blockedURL) {
+		t.Fatalf("expected OOPIF URLPolicy error attributed to page, got p=%v err=%v", p, err)
 	}
 	// Now verify Worker fetch route fulfillment on a clean page
 	workerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

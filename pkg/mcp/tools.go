@@ -128,9 +128,9 @@ func toolDefs() []Tool {
 		{
 			Name:        "find",
 			Description: "Search the latest snapshot cache by name, role or value (case-insensitive substring).",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"pattern": stringProp("Substring to search for"),
-			}, "pattern"),
+			}, outputDeliveryProps()), "pattern"),
 		},
 		{
 			Name:         "read",
@@ -258,11 +258,11 @@ func toolDefs() []Tool {
 		{
 			Name:        "get_cookies",
 			Description: "List cookies visible to the current page, optionally filtered by domain, url, or name.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"domain": stringProp("Filter cookies matching this domain"),
 				"url":    stringProp("Filter cookies matching this URL"),
 				"name":   stringProp("Filter cookies with this exact name"),
-			}),
+			}, outputDeliveryProps())),
 		},
 		{
 			Name:        "set_cookies",
@@ -274,18 +274,18 @@ func toolDefs() []Tool {
 		{
 			Name:        "local_storage",
 			Description: "Get or set localStorage. Omit key to dump all. Pass key+value to set.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"key":   stringProp("localStorage key"),
 				"value": stringProp("Value to set (omit to get)"),
-			}),
+			}, outputDeliveryProps())),
 		},
 		{
 			Name:        "session_storage",
 			Description: "Get or set sessionStorage. Omit key to dump all. Pass key+value to set.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"key":   stringProp("sessionStorage key"),
 				"value": stringProp("Value to set (omit to get)"),
-			}),
+			}, outputDeliveryProps())),
 		},
 		{
 			Name:        "save_state",
@@ -762,6 +762,7 @@ func toolDefs() []Tool {
 				"dir":        stringProp("Download directory inside --output-dir for action=enable (default downloads)"),
 				"guid":       stringProp("Download GUID for action=get"),
 				"timeout_ms": numberProp("Timeout for action=wait (default 30000)"),
+				"after_seq":  numberProp("For action=wait: ignore downloads whose terminal seq is <= this cursor"),
 			}, "action"),
 		},
 		{

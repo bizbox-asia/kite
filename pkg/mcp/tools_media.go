@@ -13,6 +13,23 @@ import (
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
 
+const maxInlineScreenshotBytes = 2 * 1024 * 1024
+
+// deliverScreenshot builds the screenshot tool result: inline image + text
+// when within maxInlineScreenshotBytes, otherwise a notice explaining why the
+// image was omitted.
+func deliverScreenshot(path string, data []byte, format string) ToolResult {
+	if len(data) <= maxInlineScreenshotBytes {
+		return ToolResult{
+			Content: []Content{
+				{Type: "text", Text: "Saved to " + path},
+				{Type: "image", Data: base64.StdEncoding.EncodeToString(data), MimeType: "image/" + format},
+			},
+		}
+	}
+	return toolText(fmt.Sprintf("Saved to %s (inline image omitted: %d bytes > %d limit; read from file or use format=jpeg/webp)", path, len(data), maxInlineScreenshotBytes))
+}
+
 // callExtraMedia handles screenshot, PDF, trace, screencast, heap snapshot and
 // Lighthouse tools.
 func (s *Server) callExtraMedia(ctx context.Context, name string, args map[string]any) (ToolResult, bool, *rpcError) {
@@ -46,15 +63,7 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 			return toolError(err), true, nil
 		}
 		if inline, _ := args["inline"].(bool); inline {
-			if len(data) <= 2*1024*1024 {
-				return ToolResult{
-					Content: []Content{
-						{Type: "text", Text: "Saved to " + path},
-						{Type: "image", Data: base64.StdEncoding.EncodeToString(data), MimeType: "image/" + format},
-					},
-				}, true, nil
-			}
-			return toolText(fmt.Sprintf("Saved to %s (inline image omitted: %d bytes > 2097152 limit; read from file or use format=jpeg/webp)", path, len(data))), true, nil
+			return deliverScreenshot(path, data, format), true, nil
 		}
 		return toolText("Saved to " + path), true, nil
 
@@ -328,7 +337,11 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 			if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
 				timeout = time.Duration(ms) * time.Millisecond
 			}
-			d, err := b.WaitDownload(ctx, timeout)
+			var afterSeq []int64
+			if seq, ok := numberArg(args, "after_seq"); ok {
+				afterSeq = append(afterSeq, int64(seq))
+			}
+			d, err := b.WaitDownload(ctx, timeout, afterSeq...)
 			if err != nil {
 				return toolError(err), true, nil
 			}

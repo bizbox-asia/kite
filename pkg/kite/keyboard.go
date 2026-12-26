@@ -108,6 +108,8 @@ func modifierBit(name string) int {
 // ("Control+Shift+R") are dispatched as key events.
 func (p *Page) Press(ctx context.Context, key string) error {
 	if len([]rune(key)) == 1 && !strings.Contains(key, "+") && !p.hasHeldModifiers() {
+		p.opMu.Lock()
+		defer p.opMu.Unlock()
 		if err := p.b.conn.Call(ctx, p.SessionID, "Input.insertText", map[string]any{"text": key}, nil); err != nil {
 			return err
 		}
@@ -119,6 +121,8 @@ func (p *Page) Press(ctx context.Context, key string) error {
 
 // PressWith sends a key with options or a chord such as "Control+Shift+R".
 func (p *Page) PressWith(ctx context.Context, key string, opts KeyOptions) error {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	var err error
 	if len([]rune(key)) == 1 && !strings.Contains(key, "+") && len(opts.Modifiers) == 0 &&
 		opts.Text == "" && !p.hasHeldModifiers() {

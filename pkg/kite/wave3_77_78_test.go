@@ -14,31 +14,27 @@ import (
 	"time"
 )
 
-func TestEffectiveUserAgentUsesCacheAndPruneTargetCleansMaps(t *testing.T) {
+func TestEffectiveUserAgentUsesCache(t *testing.T) {
 	var mu sync.Mutex
 	getVerCalls := 0
-	conn := newMockCDPConn(t, func(method string) {
+	conn := newMockCDP(t, func(method string, n int) mockCDPResponse {
 		if method == "Browser.getVersion" {
 			mu.Lock()
 			getVerCalls++
 			mu.Unlock()
+			return mockCDPResponse{result: map[string]any{"userAgent": "Mozilla/5.0 HeadlessChrome/124.0.0.0 Safari/537.36"}}
 		}
+		return mockCDPResponse{result: map[string]any{}}
 	})
 	b := &Browser{
-		conn:           conn,
-		log:            NewEventLog(),
-		pages:          map[string]*Page{},
-		sessionTargets: map[string]string{},
-		childSessions:  map[string]string{"child-1": "tgt-1"},
-		childTargets:   map[string]string{"child-1": "frame-1"},
-		fileChoosers:   map[string]chan fileChooserEvent{"sess-1": make(chan fileChooserEvent, 1)},
-		policyErrs:     map[string]error{"sess-1": ErrPageClosed},
-		ownedTargets:   map[string]bool{"tgt-1": true},
+		conn: conn,
+		log:  NewEventLog(),
 	}
-	b.pages["tgt-1"] = &Page{b: b, TargetID: "tgt-1", SessionID: "sess-1"}
 
 	for i := 0; i < 5; i++ {
-		_ = b.effectiveUserAgent(context.Background())
+		if ua := b.effectiveUserAgent(context.Background()); ua == "" {
+			t.Fatal("effectiveUserAgent returned empty user agent")
+		}
 	}
 	mu.Lock()
 	c := getVerCalls
@@ -46,11 +42,34 @@ func TestEffectiveUserAgentUsesCacheAndPruneTargetCleansMaps(t *testing.T) {
 	if c != 1 {
 		t.Fatalf("expected Browser.getVersion once, got %d", c)
 	}
+}
 
-	b.log.UpsertRequest(NetworkEntry{ID: "req-1", SessionID: "child-1", URL: "https://example.com"})
+func TestPruneTargetClearsChildInflightFileChooserAndPolicyErr(t *testing.T) {
+	conn := newMockCDPConn(t, nil)
+	b := &Browser{
+		conn:           conn,
+		log:            NewEventLog(),
+		pages:          map[string]*Page{},
+		sessionTargets: map[string]string{},
+		childSessions:  map[string]string{"child-1": "tgt-1"},
+		childTargets:   map[string]string{"child-1": "frame-1"},
+		fileChoosers:   map[string]chan fileChooserEvent{"sess-1": make(chan fileChooserEvent, 1), "child-1": make(chan fileChooserEvent, 1)},
+		policyErrs:     map[string]error{"sess-1": ErrPageClosed, "child-1": ErrPageClosed},
+		ownedTargets:   map[string]bool{"tgt-1": true},
+	}
+	b.pages["tgt-1"] = &Page{b: b, TargetID: "tgt-1", SessionID: "sess-1"}
+	b.log.TrackRequestSession("req-child", "child-1")
+	b.log.TrackRequestSession("req-page", "sess-1")
+	if b.log.InflightForSession("child-1") != 1 || b.log.InflightForSession("sess-1") != 1 {
+		t.Fatalf("expected inflight tracked, child=%d page=%d", b.log.InflightForSession("child-1"), b.log.InflightForSession("sess-1"))
+	}
+
 	b.pruneTarget("tgt-1", "sess-1")
 	if b.log.InflightForSession("child-1") != 0 {
 		t.Fatalf("expected child-1 inflight cleared, got %d", b.log.InflightForSession("child-1"))
+	}
+	if b.log.InflightForSession("sess-1") != 0 {
+		t.Fatalf("expected sess-1 inflight cleared, got %d", b.log.InflightForSession("sess-1"))
 	}
 	if len(b.fileChoosers) != 0 || len(b.policyErrs) != 0 {
 		t.Fatalf("expected fileChoosers and policyErrs pruned, got fc=%d pe=%d", len(b.fileChoosers), len(b.policyErrs))

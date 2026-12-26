@@ -616,6 +616,9 @@ func (b *Browser) SetURLPolicyWithContext(ctx context.Context, fn func(string) e
 }
 
 // applyRoute runs the route action, honouring DelayMs off the event loop.
+// Delayed scheduling is bounded by routeDelaySem; when saturated the caller
+// waits for a slot (honouring the full delay) instead of spawning unbounded
+// goroutines or dropping the delay.
 func (b *Browser) applyRoute(sessionID, requestID string, resp RouteResponse) {
 	if resp.DelayMs <= 0 {
 		b.applyRouteNow(sessionID, requestID, resp)
@@ -627,19 +630,26 @@ func (b *Browser) applyRoute(sessionID, requestID string, resp RouteResponse) {
 	}
 	sem := b.routeDelaySem
 	if sem == nil {
-		go b.applyRouteNow(sessionID, requestID, resp)
+		timer := time.NewTimer(time.Duration(delayMs) * time.Millisecond)
+		select {
+		case <-timer.C:
+			b.applyRouteNow(sessionID, requestID, resp)
+		case <-b.stopEvents:
+			timer.Stop()
+		}
 		return
 	}
 	select {
 	case sem <- struct{}{}:
-	default:
-		go b.applyRouteNow(sessionID, requestID, resp)
+	case <-b.stopEvents:
 		return
 	}
 	go func() {
 		defer func() { <-sem }()
+		timer := time.NewTimer(time.Duration(delayMs) * time.Millisecond)
+		defer timer.Stop()
 		select {
-		case <-time.After(time.Duration(delayMs) * time.Millisecond):
+		case <-timer.C:
 		case <-b.stopEvents:
 			return
 		}
@@ -649,9 +659,14 @@ func (b *Browser) applyRoute(sessionID, requestID string, resp RouteResponse) {
 
 const maxRouteBodyBytes = 16 * 1024 * 1024
 
+// maxRouteBase64Len is the base64-encoded length of maxRouteBodyBytes.
+var maxRouteBase64Len = base64.StdEncoding.EncodedLen(maxRouteBodyBytes)
+
 // routeFulfillPayload builds the response headers and body for a fulfilled
-// route. Bodies over maxRouteBodyBytes are truncated at a UTF-8 boundary and a
-// stale Content-Length header is dropped so CDP computes it from the body.
+// route. Text bodies over maxRouteBodyBytes are truncated at a UTF-8 boundary;
+// base64 bodies are truncated to maxRouteBase64Len on a 4-char boundary. A
+// stale Content-Length header is dropped when truncation occurred so CDP
+// computes it from the body.
 func routeFulfillPayload(resp RouteResponse) (headers []map[string]string, body string) {
 	headers = []map[string]string{}
 	hasCT := false
@@ -668,7 +683,12 @@ func routeFulfillPayload(resp RouteResponse) (headers []map[string]string, body 
 	}
 	body = resp.Body
 	truncated := false
-	if len(body) > maxRouteBodyBytes {
+	if resp.IsBase64 {
+		if len(body) > maxRouteBase64Len {
+			body = body[:maxRouteBase64Len&^3]
+			truncated = true
+		}
+	} else if len(body) > maxRouteBodyBytes {
 		body = truncateUTF8Bytes(body, maxRouteBodyBytes)
 		truncated = true
 	}
@@ -715,12 +735,12 @@ func (b *Browser) applyRouteNow(sessionID, requestID string, resp RouteResponse)
 	if code == 0 {
 		code = 200
 	}
-	headers, body := routeFulfillPayload(resp)
+	headers, payload := routeFulfillPayload(resp)
 	bodyB64 := ""
 	if resp.IsBase64 {
-		bodyB64 = resp.Body
+		bodyB64 = payload
 	} else {
-		bodyB64 = base64.StdEncoding.EncodeToString([]byte(body))
+		bodyB64 = base64.StdEncoding.EncodeToString([]byte(payload))
 	}
 	_ = b.conn.Call(ctx, sessionID, "Fetch.fulfillRequest", map[string]any{
 		"requestId":       requestID,

@@ -11,10 +11,10 @@ import (
 )
 
 func isTextLikeBody(mimeType string, decoded []byte) bool {
-	m := strings.ToLower(strings.TrimSpace(mimeType))
-	if m == "" {
-		return utf8.Valid(decoded)
+	if utf8.Valid(decoded) {
+		return true
 	}
+	m := strings.ToLower(strings.TrimSpace(mimeType))
 	return strings.HasPrefix(m, "text/") ||
 		strings.Contains(m, "json") ||
 		strings.Contains(m, "xml") ||

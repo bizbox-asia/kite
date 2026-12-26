@@ -56,7 +56,7 @@ func sameReadCacheKey(a, b ReadOptions) bool {
 	return a == b
 }
 
-func (p *Page) tryReadCache(ctx context.Context, opt ReadOptions) (string, bool) {
+func (p *Page) tryReadCache(ctx context.Context, opt ReadOptions, frameWorld string) (string, bool) {
 	if opt.Diff || opt.WithRefs || opt.ScrollSteps > 0 || opt.WaitMs > 0 {
 		return "", false
 	}
@@ -69,7 +69,13 @@ func (p *Page) tryReadCache(ctx context.Context, opt ReadOptions) (string, bool)
 	if !has || mut < 0 {
 		return "", false
 	}
-	v, err := p.evalInternal(ctx, mutTimeProbeScript)
+	var v Value
+	var err error
+	if frameWorld != "" {
+		v, err = p.evalReadOnlyInFrame(ctx, frameWorld, mutTimeProbeScript)
+	} else {
+		v, err = p.evalInternal(ctx, mutTimeProbeScript)
+	}
 	if err != nil {
 		return "", false
 	}
@@ -122,18 +128,22 @@ func diffReadLines(prev, curr string) string {
 		}
 		return strings.Join(out, "\n")
 	}
-	// Myers O((N+M)D) diff
+	// Myers O((N+M)D) diff. The trace keeps only the reachable window
+	// (length 2d+1) of each step as int32 instead of copying the whole
+	// 2*maxD+1 vector, bounding memory to the executed distance.
 	maxD := n + m
 	if maxD > 4096 {
 		maxD = 4096
 	}
 	v := make([]int, 2*maxD+1)
 	offset := maxD
-	trace := make([][]int, 0, 64)
+	trace := make([][]int32, 0, 64)
 	foundD := -1
 	for d := 0; d <= maxD; d++ {
-		snap := make([]int, len(v))
-		copy(snap, v)
+		snap := make([]int32, 2*d+1)
+		for k := -d; k <= d; k++ {
+			snap[k+d] = int32(v[k+offset])
+		}
 		trace = append(trace, snap)
 		for k := -d; k <= d; k += 2 {
 			var x int
@@ -178,12 +188,12 @@ func diffReadLines(prev, curr string) string {
 		vp := trace[d]
 		k := x - y
 		var prevK int
-		if k == -d || (k != d && vp[k-1+offset] < vp[k+1+offset]) {
+		if k == -d || (k != d && int(vp[k-1+d]) < int(vp[k+1+d])) {
 			prevK = k + 1
 		} else {
 			prevK = k - 1
 		}
-		prevX := vp[prevK+offset]
+		prevX := int(vp[prevK+d])
 		prevY := prevX - prevK
 		for x > prevX && y > prevY {
 			x--
@@ -240,13 +250,12 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if opt.Frame != "" && opt.Frame != "main" {
-		if _, err := p.Frames(ctx); err != nil {
-			return "", err
-		}
+	frameWorld, err := p.oopifFrame(ctx, opt.Frame)
+	if err != nil {
+		return "", err
 	}
 	for i := 0; i < opt.ScrollSteps; i++ {
-		if _, err := p.evalInternal(ctx, "window.scrollBy(0, window.innerHeight || 800); window.dispatchEvent(new Event('scroll'))"); err != nil {
+		if _, err := p.evalInFrameWorld(ctx, frameWorld, "window.scrollBy(0, window.innerHeight || 800); window.dispatchEvent(new Event('scroll'))"); err != nil {
 			return "", err
 		}
 		select {
@@ -263,10 +272,11 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 		}
 	}
 	var full string
-	if cached, ok := p.tryReadCache(ctx, opt); ok {
+	if cached, ok := p.tryReadCache(ctx, opt, frameWorld); ok {
 		full = cached
 	} else {
-		v, err := p.evalInternal(ctx, readScript, map[string]any{
+		useFrameWorld := frameWorld != ""
+		readArgs := map[string]any{
 			"selector":       opt.Selector,
 			"closedDetails":  closed,
 			"includeHidden":  opt.IncludeHidden,
@@ -275,7 +285,16 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 			"metadata":       opt.Metadata,
 			"metadataFormat": opt.MetadataFormat,
 			"withRefs":       opt.WithRefs,
-		})
+			"refBase":        p.maxRefNumber(),
+		}
+		var v Value
+		var err error
+		if useFrameWorld {
+			readArgs["frame"] = ""
+			v, err = p.evalReadOnlyInFrame(ctx, opt.Frame, readScript, readArgs)
+		} else {
+			v, err = p.evalInternal(ctx, readScript, readArgs)
+		}
 		if err != nil {
 			return "", err
 		}
@@ -283,6 +302,7 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 			Markdown   string  `json:"markdown"`
 			Mut        int64   `json:"mut"`
 			TimeOrigin float64 `json:"timeOrigin"`
+			Refs       []Node  `json:"refs"`
 		}
 		if err := v.Unmarshal(&out); err != nil {
 			return "", err
@@ -292,6 +312,9 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 		}
 		full = out.Markdown
 		mut := out.Mut
+		if opt.WithRefs && len(out.Refs) > 0 {
+			p.registerReadRefs(out.Refs, frameWorld)
+		}
 		p.mu.Lock()
 		prev := p.lastReadFull
 		p.lastReadFull = full
@@ -311,6 +334,38 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 		return fmt.Sprintf("Saved read to %s (%d bytes)", opt.SaveTo, len(full)), nil
 	}
 	return paginateRead(full, opt.Offset, opt.MaxChars), nil
+}
+
+// registerReadRefs records the refs assigned by Read(WithRefs: true) in the
+// page ref-generation map and merges their cached nodes so later actions and
+// Find/GetAttribute resolve them like snapshot refs. frame is the frame ref
+// whose execution world owns the refs ("" for the main world).
+func (p *Page) registerReadRefs(nodes []Node, frame string) {
+	cache := make(map[string]int, len(nodes))
+	cachedNodes := make([]cachedNode, len(nodes))
+	valid := make([]Node, 0, len(nodes))
+	for i, n := range nodes {
+		if n.Ref == "" {
+			continue
+		}
+		cache[n.Ref] = i
+		cachedNodes[i] = cachedNode{
+			node:       n,
+			nameLower:  strings.ToLower(n.Name),
+			roleLower:  strings.ToLower(n.Role),
+			valueLower: strings.ToLower(n.Value),
+		}
+		valid = append(valid, n)
+	}
+	if len(valid) == 0 {
+		return
+	}
+	p.recordRefGens(valid, true)
+	p.registerRefFrames(valid, frame)
+	p.mu.RLock()
+	includeSensitive := p.includeSensitive
+	p.mu.RUnlock()
+	p.mergeCache(cache, cachedNodes, includeSensitive)
 }
 
 const readScript = `(opts) => {
@@ -354,7 +409,7 @@ const readScript = `(opts) => {
   const includeHidden = !!opts.includeHidden;
   const closedMode = opts.closedDetails || 'expand';
   const withRefs = !!opts.withRefs;
-  let refN = 0;
+  let refN = opts.refBase || 0;
   const refs = withRefs ? (window.__kite_refs || {}) : null;
   if (withRefs) {
     for (const k of Object.keys(refs)) {
@@ -362,14 +417,85 @@ const readScript = `(opts) => {
       if (num > refN) refN = num;
     }
   }
+  const refNodes = [];
+  const notedRefs = new Set();
+  const roleForRead = (el, tag) => {
+    const explicit = el.getAttribute && el.getAttribute('role');
+    if (explicit) return explicit;
+    if (tag === 'a') return 'link';
+    if (tag === 'button') return 'button';
+    if (tag === 'input') {
+      const t = (el.type || 'text').toLowerCase();
+      if (t === 'checkbox') return 'checkbox';
+      if (t === 'radio') return 'radio';
+      if (t === 'submit' || t === 'button' || t === 'reset') return 'button';
+      if (t === 'search') return 'searchbox';
+      if (t === 'number') return 'spinbutton';
+      if (t === 'range') return 'slider';
+      return 'textbox';
+    }
+    if (tag === 'select') return 'combobox';
+    if (tag === 'textarea') return 'textbox';
+    if (el.isContentEditable || (el.getAttribute && el.getAttribute('contenteditable') === 'true')) return 'textbox';
+    return tag;
+  };
+  const selectorForRead = (el) => {
+    if (el.id) return '#' + CSS.escape(el.id);
+    const parts = [];
+    let cur = el;
+    for (let i = 0; i < 4 && cur && cur.nodeType === 1 && cur.tagName !== 'BODY'; i++) {
+      let part = cur.tagName.toLowerCase();
+      if (cur.parentElement) {
+        const sibs = Array.from(cur.parentElement.children).filter(c => c.tagName === cur.tagName);
+        if (sibs.length > 1) part += ':nth-of-type(' + (sibs.indexOf(cur) + 1) + ')';
+      }
+      parts.unshift(part);
+      cur = cur.parentElement;
+    }
+    return parts.join(' > ') || (el.tagName || '').toLowerCase();
+  };
+  const noteRef = (k, el) => {
+    if (notedRefs.has(k) || !el) return;
+    notedRefs.add(k);
+    const tag = (el.tagName || '').toLowerCase();
+    const node = { ref: k, role: roleForRead(el, tag), tag, selector: selectorForRead(el) };
+    const isPassword = tag === 'input' && (el.type || '').toLowerCase() === 'password';
+    if (el.getAttribute) {
+      const attrs = {};
+      for (let i = 0; i < el.attributes.length; i++) {
+        const a = el.attributes[i];
+        if (isPassword && a.name.toLowerCase() === 'value') {
+          attrs[a.name] = '[redacted]';
+        } else {
+          attrs[a.name] = String(a.value).slice(0, 200);
+        }
+      }
+      if (el.attributes.length > 0) node.attrs = attrs;
+    }
+    if (isPassword) {
+      node.sensitive = true;
+    } else if (el.value !== undefined && el.value !== '') {
+      node.value = String(el.value).slice(0, 60);
+    }
+    const nm = (el.getAttribute && el.getAttribute('aria-label')) ||
+      (tag === 'input' ? (el.getAttribute('placeholder') || '') : '') ||
+      (el.textContent || '');
+    const clean = String(nm).replace(/\s+/g, ' ').trim();
+    if (clean) node.name = clean.slice(0, 80);
+    refNodes.push(node);
+  };
   const refFor = (el) => {
     if (!withRefs) return '';
     for (const [k, v] of Object.entries(refs)) {
-      if (v === el) return ' [ref=' + k + ']';
+      if (v === el) {
+        noteRef(k, el);
+        return ' [ref=' + k + ']';
+      }
     }
     refN++;
     const k = 'e' + refN;
     refs[k] = el;
+    noteRef(k, el);
     return ' [ref=' + k + ']';
   };
   const out = [];
@@ -590,7 +716,7 @@ const readScript = `(opts) => {
     res = hdr + res;
   }
   if (withRefs) window.__kite_refs = refs;
-  return { markdown: res, mut: window.__kite_mut ? window.__kite_mut.n : -1, timeOrigin: (typeof performance !== 'undefined' && performance.timeOrigin) || 0 };
+  return { markdown: res, mut: window.__kite_mut ? window.__kite_mut.n : -1, timeOrigin: (typeof performance !== 'undefined' && performance.timeOrigin) || 0, refs: withRefs ? refNodes : [] };
 }`
 
 func readFooter(start, end, total int, hasMore bool) string {

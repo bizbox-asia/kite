@@ -20,6 +20,9 @@ type DownloadEntry struct {
 	ReceivedBytes     int64  `json:"receivedBytes,omitempty"`
 	TotalBytes        int64  `json:"totalBytes,omitempty"`
 	SessionID         string `json:"sessionId,omitempty"`
+	// Seq is the terminal sequence assigned when the download completes,
+	// cancels or fails. It is 0 while the download is still in progress.
+	Seq int64 `json:"seq,omitempty"`
 }
 
 // SetDownloadDir enables browser downloads into dir (or denies downloads when
@@ -72,10 +75,35 @@ func (b *Browser) DownloadByGUID(guid string) (DownloadEntry, bool) {
 	return *d, true
 }
 
+// DownloadCursor returns the latest terminal download sequence. Pass it as
+// afterSeq to WaitDownload to ignore downloads that completed before the call.
+func (b *Browser) DownloadCursor() int64 {
+	b.downloadsMu.Lock()
+	defer b.downloadsMu.Unlock()
+	return b.downloadSeq
+}
+
 // WaitDownload waits until at least one download completes (or fails/cancels).
-func (b *Browser) WaitDownload(ctx context.Context, timeout time.Duration) (DownloadEntry, error) {
+// When afterSeq is provided, only downloads whose terminal Seq is greater than
+// afterSeq are considered (use DownloadCursor to capture the baseline).
+func (b *Browser) WaitDownload(ctx context.Context, timeout time.Duration, afterSeq ...int64) (DownloadEntry, error) {
+	return b.waitDownload(ctx, "", timeout, afterSeq...)
+}
+
+// WaitDownloadForSession is WaitDownload scoped to downloads whose CDP session
+// matches sessionID (empty matches any session).
+func (b *Browser) WaitDownloadForSession(ctx context.Context, sessionID string, timeout time.Duration, afterSeq ...int64) (DownloadEntry, error) {
+	return b.waitDownload(ctx, sessionID, timeout, afterSeq...)
+}
+
+func (b *Browser) waitDownload(ctx context.Context, sessionID string, timeout time.Duration, afterSeq ...int64) (DownloadEntry, error) {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
+	}
+	var cursor int64
+	hasCursor := len(afterSeq) > 0
+	if hasCursor {
+		cursor = afterSeq[0]
 	}
 	deadline := time.Now().Add(timeout)
 	for {
@@ -83,6 +111,12 @@ func (b *Browser) WaitDownload(ctx context.Context, timeout time.Duration) (Down
 		for i := len(b.downloadOrder) - 1; i >= 0; i-- {
 			d := b.downloads[b.downloadOrder[i]]
 			if d == nil {
+				continue
+			}
+			if hasCursor && d.Seq <= cursor {
+				continue
+			}
+			if sessionID != "" && d.SessionID != "" && d.SessionID != sessionID {
 				continue
 			}
 			if d.State == "completed" {
@@ -97,14 +131,33 @@ func (b *Browser) WaitDownload(ctx context.Context, timeout time.Duration) (Down
 			}
 		}
 		b.downloadsMu.Unlock()
-		if time.Now().After(deadline) {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
 			return DownloadEntry{}, errors.New("wait download timed out")
 		}
+		timer := time.NewTimer(remaining)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return DownloadEntry{}, ctx.Err()
-		case <-time.After(25 * time.Millisecond):
+		case <-b.dlNotifyCh():
+			timer.Stop()
+		case <-timer.C:
+			timer.Stop()
 		}
+	}
+}
+
+// recordDownloadTerminalLocked assigns a monotonic sequence the first time a
+// download reaches a terminal state.
+func (b *Browser) recordDownloadTerminalLocked(d *DownloadEntry) {
+	if d == nil || d.Seq != 0 {
+		return
+	}
+	switch d.State {
+	case "completed", "canceled":
+		b.downloadSeq++
+		d.Seq = b.downloadSeq
 	}
 }
 
@@ -161,7 +214,6 @@ func (b *Browser) recordDownloadProgress(raw json.RawMessage) {
 		return
 	}
 	b.downloadsMu.Lock()
-	defer b.downloadsMu.Unlock()
 	if b.downloads == nil {
 		b.downloads = map[string]*DownloadEntry{}
 	}
@@ -184,6 +236,9 @@ func (b *Browser) recordDownloadProgress(raw json.RawMessage) {
 	if e.FilePath != "" {
 		d.Path = e.FilePath
 	}
+	b.recordDownloadTerminalLocked(d)
+	b.downloadsMu.Unlock()
+	b.signalDownloadNotify()
 }
 
 type fileChooserEvent struct {

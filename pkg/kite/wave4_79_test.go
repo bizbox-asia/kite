@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func TestStopTraceAfterEarlyTracingCompleteAndHeapCap(t *testing.T) {
+func TestStopTraceAfterEarlyTracingComplete(t *testing.T) {
 	conn := newMockCDPConn(t, nil)
 	b := &Browser{conn: conn}
 	if err := b.StartTrace(context.Background()); err != nil {

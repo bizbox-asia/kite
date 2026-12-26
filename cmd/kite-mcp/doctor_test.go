@@ -36,7 +36,7 @@ func TestRunDoctorHelp(t *testing.T) {
 	for _, want := range []string{
 		"Usage: kite-mcp doctor", "-fix", "-json", "-strict", "-output-dir", "-upload-root",
 		"-user-data-dir", "-bin", "-cdp", "-no-sandbox", "-pipe", "-proxy", "-timezone",
-		"-locale", "-user-agent", "-extra-args", "-smoke", "-timeout", "-stale-profile-age",
+		"-locale", "-accept-language", "-user-agent", "-extra-args", "-smoke", "-timeout", "-stale-profile-age",
 	} {
 		if !strings.Contains(stderr.String(), want) {
 			t.Errorf("help missing %q:\n%s", want, stderr.String())

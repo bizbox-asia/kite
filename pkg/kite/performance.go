@@ -390,9 +390,18 @@ func PackageTrace(trace json.RawMessage, meta TraceMeta) (json.RawMessage, error
 	return json.Marshal(doc)
 }
 
+// heapCap returns the maximum heap snapshot size for this page. It is 128 MiB
+// unless a test sets a smaller heapMaxBytes.
+func (p *Page) heapCap() int {
+	if p.heapMaxBytes > 0 {
+		return p.heapMaxBytes
+	}
+	return maxHeapSnapshotBytes
+}
+
 // HeapSnapshot captures the JavaScript heap of the page as a V8 heap
-// snapshot JSON document. It returns only when the snapshot is complete or
-// the context ends.
+// snapshot JSON document. It returns only when the snapshot is complete, the
+// context ends, the connection drops, or the page closes.
 func (p *Page) HeapSnapshot(ctx context.Context) (json.RawMessage, error) {
 	if p.closed.Load() {
 		return nil, ErrPageClosed
@@ -433,11 +442,18 @@ func (p *Page) HeapSnapshot(ctx context.Context) (json.RawMessage, error) {
 		reset()
 		return nil, err
 	}
+	closedCh := p.closeSignal()
 	select {
 	case <-done:
 	case <-ctx.Done():
 		reset()
 		return nil, ctx.Err()
+	case <-p.b.conn.Done():
+		reset()
+		return nil, p.b.conn.Err()
+	case <-closedCh:
+		reset()
+		return nil, ErrPageClosed
 	}
 
 	p.heapMu.Lock()
@@ -452,7 +468,7 @@ func (p *Page) HeapSnapshot(ctx context.Context) (json.RawMessage, error) {
 	p.heapMu.Unlock()
 
 	if truncated {
-		return nil, fmt.Errorf("heap snapshot exceeded %d byte cap", maxHeapSnapshotBytes)
+		return nil, fmt.Errorf("heap snapshot exceeded %d byte cap", p.heapCap())
 	}
 	var buf bytes.Buffer
 	buf.Grow(totalBytes)
@@ -481,7 +497,7 @@ func (b *Browser) collectHeapChunk(sessionID string, raw json.RawMessage) {
 	}
 	pg.heapMu.Lock()
 	if pg.heapOn && !pg.heapTruncated {
-		if pg.heapBytes+len(e.Chunk) > maxHeapSnapshotBytes {
+		if pg.heapBytes+len(e.Chunk) > pg.heapCap() {
 			pg.heapTruncated = true
 		} else {
 			pg.heapChunks = append(pg.heapChunks, e.Chunk)

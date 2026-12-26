@@ -195,7 +195,11 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return jsonText(cks), true, nil
+		cb, err := json.Marshal(cks)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("cookies/cookies-%d.json", time.Now().UnixNano()), string(cb)), true, nil
 
 	case "set_cookies":
 		dtos, err := decodeArg[[]kite.Cookie](args, "cookies")
@@ -244,10 +248,15 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
+		ts := time.Now().UnixNano()
 		if key != "" {
-			return toolText(all[key]), true, nil
+			return s.deliverTextOutput(args, fmt.Sprintf("storage/local-storage-%d.txt", ts), all[key]), true, nil
 		}
-		return jsonText(all), true, nil
+		lsb, err := json.Marshal(all)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("storage/local-storage-%d.json", ts), string(lsb)), true, nil
 
 	case "session_storage":
 		p, err := s.currentPage(ctx)
@@ -267,10 +276,15 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
+		ts := time.Now().UnixNano()
 		if key != "" {
-			return toolText(all[key]), true, nil
+			return s.deliverTextOutput(args, fmt.Sprintf("storage/session-storage-%d.txt", ts), all[key]), true, nil
 		}
-		return jsonText(all), true, nil
+		ssb, err := json.Marshal(all)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("storage/session-storage-%d.json", ts), string(ssb)), true, nil
 
 	case "save_state":
 		path, err := argString(args, "path")

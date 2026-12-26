@@ -90,6 +90,10 @@ type Server struct {
 	// It is kite.Launch in production and replaceable in tests.
 	launchBrowser func(ctx context.Context, opts ...kite.Option) (*kite.Browser, error)
 
+	// sessionToolLock (capacity 1) serializes tools that mutate shared
+	// browser/session/tab state: session, tabs and close_browser.
+	sessionToolLock chan struct{}
+
 	logMu         sync.Mutex
 	mu            sync.Mutex
 	browser       *kite.Browser
@@ -109,11 +113,12 @@ func New(opts Options) *Server {
 		opts.ServerVersion = kite.Version
 	}
 	s := &Server{
-		opts:          opts,
-		tools:         toolDefs(),
-		pages:         map[string]*kite.Page{},
-		sessions:      map[string]*browserSession{},
-		activeSession: "default",
+		opts:            opts,
+		tools:           toolDefs(),
+		sessionToolLock: make(chan struct{}, 1),
+		pages:           map[string]*kite.Page{},
+		sessions:        map[string]*browserSession{},
+		activeSession:   "default",
 	}
 	// With auto-bypass enabled, check_challenge may click/run a strategy, so it
 	// is no longer a read-only tool for this server instance.

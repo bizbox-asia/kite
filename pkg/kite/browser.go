@@ -46,6 +46,8 @@ type Browser struct {
 	priorityEvents chan cdp.Event
 	droppedEvents  atomic.Uint64
 	stopEvents     chan struct{}
+	lifeCtx        context.Context
+	lifeCancel     context.CancelFunc
 	eventLoopWG    sync.WaitGroup
 	workerWG       sync.WaitGroup
 	routeJobs      chan routeJob
@@ -87,6 +89,11 @@ type Browser struct {
 	downloads     map[string]*DownloadEntry
 	downloadOrder []string
 	downloadDir   string
+	downloadSeq   int64
+
+	notifyMu  sync.Mutex
+	netNotify chan struct{}
+	dlNotify  chan struct{}
 
 	fileChooserMu sync.Mutex
 	fileChoosers  map[string]chan fileChooserEvent
@@ -348,10 +355,13 @@ func newBrowser(conn *cdp.Conn) *Browser {
 		routeDelaySem:  make(chan struct{}, 64),
 		routeJobs:      make(chan routeJob, 128),
 		stopEvents:     make(chan struct{}),
+		netNotify:      make(chan struct{}, 1),
+		dlNotify:       make(chan struct{}, 1),
 		log:            NewEventLog(),
 		navigateSettle: true,
 	}
 	b.dialog.Store(&DialogPolicy{Accept: false})
+	b.lifeCtx, b.lifeCancel = context.WithCancel(context.Background())
 	if conn != nil {
 		conn.OnEvent(b.dispatchEvent)
 	}
@@ -368,6 +378,61 @@ func newBrowser(conn *cdp.Conn) *Browser {
 		}()
 	}
 	return b
+}
+
+// netNotifyCh returns the channel signaled whenever the captured network log
+// changes, so waiters wake immediately instead of polling.
+func (b *Browser) netNotifyCh() chan struct{} {
+	b.notifyMu.Lock()
+	defer b.notifyMu.Unlock()
+	if b.netNotify == nil {
+		b.netNotify = make(chan struct{}, 1)
+	}
+	return b.netNotify
+}
+
+// signalNetNotify wakes any waiter blocked on netNotifyCh.
+func (b *Browser) signalNetNotify() {
+	if b == nil {
+		return
+	}
+	b.notifyMu.Lock()
+	ch := b.netNotify
+	b.notifyMu.Unlock()
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+// dlNotifyCh returns the channel signaled whenever download state changes.
+func (b *Browser) dlNotifyCh() chan struct{} {
+	b.notifyMu.Lock()
+	defer b.notifyMu.Unlock()
+	if b.dlNotify == nil {
+		b.dlNotify = make(chan struct{}, 1)
+	}
+	return b.dlNotify
+}
+
+// signalDownloadNotify wakes any waiter blocked on dlNotifyCh.
+func (b *Browser) signalDownloadNotify() {
+	if b == nil {
+		return
+	}
+	b.notifyMu.Lock()
+	ch := b.dlNotify
+	b.notifyMu.Unlock()
+	if ch == nil {
+		return
+	}
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
 }
 
 // DroppedEvents returns the number of non-critical CDP events dropped due to
@@ -586,8 +651,18 @@ func (b *Browser) PagesForSession(ownerSession string) []*Page {
 	return out
 }
 
-// Close closes the browser (only when this process started it), waits for
-// eventLoop and route workers to drain, and returns any joined errors.
+// lifeContext returns the browser lifetime context, canceled by Close. It
+// falls back to Background for Browsers constructed directly in tests.
+func (b *Browser) lifeContext() context.Context {
+	if b.lifeCtx != nil {
+		return b.lifeCtx
+	}
+	return context.Background()
+}
+
+// Close closes the browser (only when this process started it), cancels
+// in-flight workers, waits for eventLoop and workers to drain, and returns any
+// joined errors.
 func (b *Browser) Close() error {
 	b.closeOnce.Do(func() {
 		close(b.stopEvents)
@@ -599,11 +674,16 @@ func (b *Browser) Close() error {
 			}
 			cancel()
 		}
+		if b.lifeCancel != nil {
+			b.lifeCancel()
+		}
 		if err := b.conn.Close(); err != nil {
 			errs = append(errs, err)
 		}
 		done := make(chan struct{})
 		go func() {
+			// Wait for eventLoop first so no new workerWG.Add can race with
+			// the workerWG.Wait below.
 			b.eventLoopWG.Wait()
 			b.workerWG.Wait()
 			close(done)
@@ -637,7 +717,7 @@ func (b *Browser) pruneTarget(targetID, sessionID string) {
 	var prunedChildren []string
 	b.mu.Lock()
 	if p, ok := b.pages[targetID]; ok {
-		p.closed.Store(true)
+		p.setClosed()
 		if sessionID == "" {
 			sessionID = p.SessionID
 		}
@@ -890,7 +970,10 @@ func (b *Browser) adoptPopupTarget(targetID string) {
 	if targetID == "" || b == nil || b.conn == nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	if b.lifeContext().Err() != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(b.lifeContext(), 10*time.Second)
 	defer cancel()
 	if _, err := b.attach(ctx, targetID); err != nil {
 		return
@@ -977,7 +1060,7 @@ func (b *Browser) initializeChildSession(childSessionID, targetType string, wait
 	if childSessionID == "" {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(b.lifeContext(), 5*time.Second)
 	defer cancel()
 
 	type childCmd struct {
@@ -1099,7 +1182,11 @@ func (b *Browser) eventLoop() {
 			if json.Unmarshal(e.Params, &created) == nil && created.TargetInfo.Type == "page" &&
 				created.TargetInfo.TargetID != "" && created.TargetInfo.OpenerID != "" &&
 				b.IsOwned(created.TargetInfo.OpenerID) {
-				go b.adoptPopupTarget(created.TargetInfo.TargetID)
+				b.workerWG.Add(1)
+				go func(targetID string) {
+					defer b.workerWG.Done()
+					b.adoptPopupTarget(targetID)
+				}(created.TargetInfo.TargetID)
 			}
 		case "Target.attachedToTarget":
 			var att struct {
@@ -1125,8 +1212,10 @@ func (b *Browser) eventLoop() {
 			_ = json.Unmarshal(e.Params, &d)
 			pol := b.resolveDialogPolicy(d.Type)
 			b.recordDialogEvent(e.SessionID, b.targetForSession(e.SessionID), e.Params, pol)
+			b.workerWG.Add(1)
 			go func(sessID string, policy DialogPolicy) {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer b.workerWG.Done()
+				ctx, cancel := context.WithTimeout(b.lifeContext(), 5*time.Second)
 				defer cancel()
 				params := map[string]any{"accept": policy.Accept}
 				if policy.PromptText != "" {
@@ -1155,17 +1244,20 @@ func (b *Browser) eventLoop() {
 			req.TargetID = b.targetForSession(e.SessionID)
 			b.log.UpsertRequest(req)
 			b.log.TrackRequestSession(req.ID, e.SessionID)
+			b.signalNetNotify()
 		case "Network.responseReceived":
 			resp := parseResponseReceived(e.Params)
 			resp.SessionID = e.SessionID
 			resp.TargetID = b.targetForSession(e.SessionID)
 			b.log.UpsertRequest(resp)
+			b.signalNetNotify()
 		case "Network.loadingFailed":
 			failed := parseLoadingFailed(e.Params)
 			failed.SessionID = e.SessionID
 			failed.TargetID = b.targetForSession(e.SessionID)
 			b.log.UpsertRequest(failed)
 			b.log.FinishRequest(failed.ID)
+			b.signalNetNotify()
 		case "Network.loadingFinished":
 			var done struct {
 				RequestID         string  `json:"requestId"`
@@ -1179,6 +1271,7 @@ func (b *Browser) eventLoop() {
 					EncodedDataLength: done.EncodedDataLength,
 				})
 				b.log.FinishRequest(done.RequestID)
+				b.signalNetNotify()
 				if b.maxBodyBytes > 0 {
 					if entry, ok := b.log.NetworkByID(done.RequestID); ok && entry.Body == "" {
 						if isTextLikeMIME(entry.MimeType) {
@@ -1251,8 +1344,18 @@ func (b *Browser) eventLoop() {
 				} `json:"frame"`
 			}
 			if json.Unmarshal(e.Params, &fr) == nil {
-				if p := b.pageForSession(e.SessionID); p != nil {
-					if fr.Frame.ParentID == "" {
+				p := b.pageForSession(e.SessionID)
+				isChild := false
+				if p == nil {
+					b.mu.Lock()
+					if parentTarget := b.childSessions[e.SessionID]; parentTarget != "" {
+						p = b.pages[parentTarget]
+						isChild = true
+					}
+					b.mu.Unlock()
+				}
+				if p != nil {
+					if !isChild && fr.Frame.ParentID == "" {
 						p.setMainFrameURL(fr.Frame.URL)
 						p.invalidateFrameWorlds("")
 					} else {

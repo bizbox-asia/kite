@@ -174,6 +174,9 @@ type SnapshotOptions struct {
 	Compact bool
 	// Diff compares the new snapshot against the previous cached snapshot.
 	Diff bool
+	// IncludeAllAttrs keeps every DOM attribute in Node.Attrs. By default only
+	// semantic attributes (value, type, href, aria-*, data-test*, ...) are kept.
+	IncludeAllAttrs bool
 }
 
 // Snapshot walks the DOM, records refs in the page, caches the nodes in Go and
@@ -203,24 +206,26 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 	if opt.Frame != "" && (opt.Ref != "" || opt.Selector != "") {
 		return Snapshot{}, errors.New("snapshot: frame and ref/selector are mutually exclusive")
 	}
-	if opt.Frame != "" && opt.Frame != "main" {
-		if _, err := p.Frames(ctx); err != nil {
-			return Snapshot{}, err
-		}
-	}
 	var closedErr error
 	opt.ClosedDetails, closedErr = normalizeClosedDetails(opt.ClosedDetails)
 	if closedErr != nil {
 		return Snapshot{}, closedErr
 	}
+	frameWorld, frameErr := p.oopifFrame(ctx, opt.Frame)
+	if frameErr != nil {
+		return Snapshot{}, frameErr
+	}
 
-	if cached, mut, ok := p.trySnapshotCache(ctx, opt); ok {
+	if cached, mut, ok := p.trySnapshotCache(ctx, opt, frameWorld); ok {
 		return cached, nil
 	} else {
 		_ = mut
 	}
 	prevNodes, hasPrev := p.lastNodesForDiff()
-	v, err := p.evalInternal(ctx, snapshotScript, map[string]any{
+	useFrameWorld := frameWorld != ""
+	evalOpts := map[string]any{
+		"includeAllAttrs":        opt.IncludeAllAttrs,
+		"refBase":                p.maxRefNumber(),
 		"mode":                   opt.Mode,
 		"depth":                  opt.Depth,
 		"maxNodes":               opt.MaxNodes,
@@ -230,7 +235,18 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 		"closedDetails":          opt.ClosedDetails,
 		"includeHidden":          opt.IncludeHidden,
 		"includeSensitiveValues": opt.IncludeSensitiveValues,
-	})
+	}
+	var v Value
+	var err error
+	if useFrameWorld {
+		// Evaluate inside the frame's own execution world so cross-origin
+		// (OOPIF) frames are readable. The script then treats that document as
+		// its main document.
+		evalOpts["frame"] = ""
+		v, err = p.evalReadOnlyInFrame(ctx, opt.Frame, snapshotScript, evalOpts)
+	} else {
+		v, err = p.evalInternal(ctx, snapshotScript, evalOpts)
+	}
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -278,8 +294,9 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 		}
 		b.WriteByte('\n')
 	}
-	isScoped := opt.Selector != "" || opt.Ref != "" || (opt.Frame != "" && opt.Frame != "main")
+	isScoped := opt.Selector != "" || opt.Ref != "" || useFrameWorld
 	gen := p.recordRefGens(raw.Nodes, isScoped)
+	p.registerRefFrames(raw.Nodes, frameWorld)
 	if isScoped {
 		p.mergeCache(cache, cachedNodes, opt.IncludeSensitiveValues)
 	} else {
@@ -363,7 +380,9 @@ func (p *Page) cachedAttribute(ref, name string) (string, bool) {
 	if v, ok := n.Attrs[name]; ok {
 		return v, true
 	}
-	return "null", true
+	// Not captured in the snapshot cache (default snapshots keep only semantic
+	// attributes): fall back to a live CDP read.
+	return "", false
 }
 
 func (p *Page) liveGetAttribute(ctx context.Context, ref, name string) (string, error) {
@@ -481,7 +500,7 @@ func sameSnapshotCacheKey(a, b SnapshotOptions) bool {
 	return a == b
 }
 
-func (p *Page) trySnapshotCache(ctx context.Context, opt SnapshotOptions) (Snapshot, int64, bool) {
+func (p *Page) trySnapshotCache(ctx context.Context, opt SnapshotOptions, frameWorld string) (Snapshot, int64, bool) {
 	if opt.Diff {
 		return Snapshot{}, 0, false
 	}
@@ -494,7 +513,13 @@ func (p *Page) trySnapshotCache(ctx context.Context, opt SnapshotOptions) (Snaps
 	if !has || mut < 0 {
 		return Snapshot{}, 0, false
 	}
-	v, err := p.evalInternal(ctx, mutTimeProbeScript)
+	var v Value
+	var err error
+	if frameWorld != "" {
+		v, err = p.evalReadOnlyInFrame(ctx, frameWorld, mutTimeProbeScript)
+	} else {
+		v, err = p.evalInternal(ctx, mutTimeProbeScript)
+	}
 	if err != nil {
 		return Snapshot{}, 0, false
 	}
@@ -554,6 +579,7 @@ func (p *Page) recordRefGens(nodes []Node, scoped bool) uint64 {
 		for k, g := range p.refGen {
 			if g+1 < p.snapGen {
 				delete(p.refGen, k)
+				delete(p.refFrames, k)
 			}
 		}
 	}
@@ -591,12 +617,49 @@ const snapshotScript = `(opts) => {
       if (num > n) n = num;
     }
   }
+  if (isScoped && opts.refBase && opts.refBase > n) n = opts.refBase;
   const baseCount = n;
   let skippedHidden = 0;
   let truncated = false;
   const includeHidden = !!opts.includeHidden;
   const includeSensitive = !!opts.includeSensitiveValues;
+  const includeAllAttrs = !!opts.includeAllAttrs;
   const closedMode = opts.closedDetails || 'expand';
+
+  // Pre-index <label for> per document once instead of querying it for every
+  // candidate element.
+  const labelIndexByDoc = new WeakMap();
+  const labelForText = (doc, id) => {
+    if (!doc || !id) return '';
+    let idx = labelIndexByDoc.get(doc);
+    if (!idx) {
+      idx = new Map();
+      try {
+        for (const lbl of doc.querySelectorAll('label[for]')) {
+          const key = lbl.getAttribute('for');
+          if (!key || idx.has(key)) continue;
+          const t = (lbl.textContent || '').replace(/\s+/g, ' ').trim();
+          if (t) idx.set(key, t.slice(0, 80));
+        }
+      } catch (e) {}
+      labelIndexByDoc.set(doc, idx);
+    }
+    return idx.get(id) || '';
+  };
+
+  const semanticAttrs = new Set([
+    'value', 'type', 'name', 'href', 'src', 'alt', 'title', 'placeholder', 'disabled',
+    'readonly', 'required', 'checked', 'selected', 'multiple', 'min', 'max', 'step',
+    'pattern', 'maxlength', 'minlength', 'for', 'role', 'accept', 'tabindex',
+    'contenteditable', 'target', 'rel', 'data-testid', 'data-test', 'data-cy', 'data-qa'
+  ]);
+  const isSemanticAttr = (name) => {
+    const lower = String(name).toLowerCase();
+    if (semanticAttrs.has(lower)) return true;
+    if (lower.startsWith('aria-')) return true;
+    if (lower.startsWith('data-test') || lower === 'data-cy' || lower === 'data-qa') return true;
+    return false;
+  };
 
   const isHidden = (el) => {
     const cs = getComputedStyle(el);
@@ -663,17 +726,25 @@ const snapshotScript = `(opts) => {
     const aria = el.getAttribute('aria-label');
     if (aria) return aria;
     if (el.id) {
-      const lbl = el.ownerDocument.querySelector('label[for="' + CSS.escape(el.id) + '"]');
-      if (lbl) {
-        const t = (lbl.textContent || '').replace(/\s+/g, ' ').trim();
-        if (t) return t.slice(0, 80);
-      }
+      const t = labelForText(el.ownerDocument, el.id);
+      if (t) return t;
     }
     const wrap = el.closest && el.closest('label');
     if (wrap) {
-      const clone = wrap.cloneNode(true);
-      clone.querySelectorAll('input,select,textarea').forEach(c => c.remove());
-      const t = (clone.textContent || '').replace(/\s+/g, ' ').trim();
+      let text = '';
+      const gather = (node) => {
+        for (const c of node.childNodes || []) {
+          if (c.nodeType === 3) {
+            text += c.nodeValue || '';
+          } else if (c.nodeType === 1) {
+            const tag = (c.tagName || '').toLowerCase();
+            if (tag === 'input' || tag === 'select' || tag === 'textarea' || tag === 'script' || tag === 'style') continue;
+            gather(c);
+          }
+        }
+      };
+      gather(wrap);
+      const t = text.replace(/\s+/g, ' ').trim();
       if (t) return t.slice(0, 80);
     }
     return '';
@@ -758,13 +829,14 @@ const snapshotScript = `(opts) => {
         const attrs = {};
         for (let i = 0; i < elAttrs.length; i++) {
           const a = elAttrs[i];
+          if (!includeAllAttrs && !isSemanticAttr(a.name)) continue;
           if (isPassword && a.name.toLowerCase() === 'value') {
             attrs[a.name] = includeSensitive ? String(a.value).slice(0, 200) : '[redacted]';
           } else {
             attrs[a.name] = String(a.value).slice(0, 200);
           }
         }
-        node.attrs = attrs;
+        if (Object.keys(attrs).length > 0) node.attrs = attrs;
       }
       nodes.push(node);
       next = depth + 1;

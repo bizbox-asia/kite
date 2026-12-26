@@ -194,7 +194,7 @@ kite-mcp doctor --output-dir ./tmp --upload-root ./uploads
 Checks:
 - Chromium-family browser discovery (`--bin`, `KITE_BROWSER`, then auto-detect). In attach mode (`--cdp`) the local browser binary check is skipped and `--bin` is reported as ignored.
 - Optional CDP endpoint reachability (`--cdp ws://...`).
-- Browser configuration flags: `--proxy` (`http`/`https`/`socks4`/`socks5` URL), `--timezone` (IANA name), `--locale`, `--user-agent`, `--extra-args`, `--pipe`.
+- Browser configuration flags: `--proxy` (`http`/`https`/`socks4`/`socks5` URL), `--timezone` (IANA name), `--locale`, `--accept-language`, `--user-agent`, `--extra-args`, `--pipe`.
 - Output root (`--output-dir`, default `<cwd>/tmp/`) and upload roots (`--upload-root`, default `<cwd>/uploads`).
 - Persistent profile (`--user-data-dir`): validates `kite-profile.json`, repairs missing metadata, backs up corrupt/invalid files to `kite-profile.json.corrupt-<timestamp>` and writes a fresh identity, removes leftover `.kite-profile-*.tmp` files, and applies the same fail-closed conflict check as `Launch` against `--proxy`, `--timezone`, `--locale`, `--user-agent` (conflicts are reported as errors and never overwritten). When a profile is missing and identity flags are provided, the new `kite-profile.json` is created from those flags.
 - Stale `kite-profile-*` temporary browser profiles under the OS temp directory (older than `--stale-profile-age`, default `24h`, and not answering on their DevTools port).
@@ -212,12 +212,13 @@ Safe auto-fixes (`--fix`, default `true`): create missing output/upload/profile 
 | `--upload-root` | `<cwd>/uploads/` | Upload root to check (repeatable or comma-separated) |
 | `--user-data-dir` | `""` | Persistent browser profile directory to validate/repair |
 | `--bin` | `""` | Browser executable to check (default: auto-detect) |
-| `--cdp` | `""` | DevTools WebSocket URL to check (attach mode) |
+| `--cdp` | `""` | DevTools endpoint to check (attach mode): `ws://` URL or `http://`/`https://` for `/json/version` discovery |
 | `--no-sandbox` | `false` | Pass `--no-sandbox` to the smoke-test browser |
 | `--pipe` | `false` | Use CDP pipe transport for the smoke-test browser |
 | `--proxy` | `""` | Browser proxy URL to validate and conflict-check |
 | `--timezone` | `""` | IANA time zone to validate and conflict-check |
 | `--locale` | `""` | Browser locale to validate and conflict-check |
+| `--accept-language` | `""` | Accept-Language value to validate and conflict-check |
 | `--user-agent` | `""` | User-Agent override to validate and conflict-check |
 | `--extra-args` | `""` | Comma-separated extra browser flags for the smoke test |
 | `--smoke` | `true` | Launch a headless browser and evaluate `1 + 1` |
@@ -409,7 +410,7 @@ By default Kite **never auto-bypasses** challenges: `bypass_attempted=false`, `b
 | :--- | :--- | :--- |
 | `--headless` | `false` | Run browser in headless mode. |
 | `--bin` | `""` | Path to browser executable (auto-detected if empty). |
-| `--cdp` | `""` | Attach to a running browser at this DevTools WebSocket URL. |
+| `--cdp` | `""` | Attach to a running browser at this DevTools endpoint (`ws://` URL, or `http://`/`https://` for `/json/version` discovery). |
 | `--pipe` | `false` | Use CDP pipe transport instead of WebSocket (note: pipe may expose `navigator.webdriver`). |
 | `--no-sandbox` | `false` | Disable browser sandbox. |
 | `--runtime-events` | `false` | Enable CDP `Runtime` + `Log` domains for console/exception capture (off by default to reduce anti-bot footprint). |
@@ -418,11 +419,14 @@ By default Kite **never auto-bypasses** challenges: `bypass_attempted=false`, `b
 | `--keep-profile` | `false` | Keep profile directory after browser closes. |
 | `--timezone` | `""` | Override browser timezone (e.g. `Asia/Ho_Chi_Minh`). |
 | `--locale` | `""` | Override browser locale (e.g. `vi-VN`). |
+| `--accept-language` | `""` | Accept-Language header sent to pages (e.g. `vi-VN,vi;q=0.9`). |
 | `--proxy` | `""` | Proxy URL (`http://host:port` or `socks5://host:port`), automatically adds WebRTC leak policy. |
+| `--proxy-bypass` | `""` | Comma-separated hostnames or wildcards that bypass `--proxy` (e.g. `localhost,.internal`). |
 | `--user-agent` | `""` | Override User-Agent with coherent Client Hints metadata and `navigator.platform`. |
 | `--extra-args` | `""` | Comma-separated extra Chromium flags. |
 | `--output-dir` | `<cwd>/tmp/` | Root directory confining all MCP file reads and writes. |
 | `--profile-root` | `<output-dir>/profiles` | Root directory confining `profile_*` and `session.profile_dir`. |
+| `--max-sessions` | `0` | Maximum concurrent browser sessions (`0` = default `8`, capped at `32`). |
 | `--allow-absolute-paths` | `false` | Allow absolute paths that still resolve inside `--output-dir`. |
 | `--overwrite` | `false` | Allow overwriting existing output files. |
 | `--upload-root` | `<cwd>/uploads` | Allowed root(s) for `upload_file` and `drop` (repeatable or comma-separated). |

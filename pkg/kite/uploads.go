@@ -171,7 +171,7 @@ func (p *Page) SetFiles(ctx context.Context, ref string, paths []string) error {
 			Text string `json:"text"`
 		} `json:"exceptionDetails"`
 	}
-	worldID, err := p.ensureIsolatedWorld(ctx)
+	targetSession, worldID, err := p.refEvalTarget(ctx, ref)
 	if err != nil {
 		return err
 	}
@@ -180,14 +180,14 @@ func (p *Page) SetFiles(ctx context.Context, ref string, paths []string) error {
 		"contextId":     worldID,
 		"returnByValue": false,
 	}
-	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", params, &res); err != nil {
+	if err := p.b.conn.Call(ctx, targetSession, "Runtime.evaluate", params, &res); err != nil {
 		return err
 	}
 	if res.ExceptionDetails != nil || res.Result.ObjectID == "" {
 		return ErrUnknownRef
 	}
-	defer p.releaseObject(res.Result.ObjectID)
-	return p.b.conn.Call(ctx, p.SessionID, "DOM.setFileInputFiles", map[string]any{
+	defer p.releaseObjectInSession(targetSession, res.Result.ObjectID)
+	return p.b.conn.Call(ctx, targetSession, "DOM.setFileInputFiles", map[string]any{
 		"objectId": res.Result.ObjectID,
 		"files":    paths,
 	}, nil)
@@ -236,6 +236,8 @@ func (p *Page) SetFilesBySelector(ctx context.Context, selector string, paths []
 // SetFilesViaChooser intercepts the native file chooser dialog, clicks
 // triggerRef, and supplies paths to the opened chooser.
 func (p *Page) SetFilesViaChooser(ctx context.Context, triggerRef string, paths []string) error {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	if !refPattern.MatchString(triggerRef) {
 		return ErrUnknownRef
 	}
@@ -269,7 +271,7 @@ drained:
 		}, nil)
 	}()
 
-	if err := p.Click(ctx, triggerRef); err != nil {
+	if err := p.clickWithLocked(ctx, triggerRef, ClickOptions{}); err != nil {
 		return err
 	}
 	select {

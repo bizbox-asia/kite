@@ -68,17 +68,16 @@ func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
-	if opts.Frame != "" && opts.Frame != "main" {
-		if _, err := p.Frames(ctx); err != nil {
-			return err
-		}
+	frameWorld, err := p.oopifFrame(ctx, opts.Frame)
+	if err != nil {
+		return err
 	}
 	deadline := time.Now().Add(timeout)
 	var lastRect []float64
 	var stableSince time.Time
 	for {
 		if opts.Selector != "" || opts.State != "" || opts.Text != "" || opts.TextHidden || opts.URL != "" || opts.Frame != "" || opts.MinCount > 0 || opts.HasJSONLD {
-			v, err := p.evalInternal(ctx, waitScript, map[string]any{
+			waitArgs := map[string]any{
 				"selector":   opts.Selector,
 				"state":      opts.State,
 				"text":       opts.Text,
@@ -87,7 +86,11 @@ func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 				"frame":      opts.Frame,
 				"minCount":   opts.MinCount,
 				"hasJsonld":  opts.HasJSONLD,
-			})
+			}
+			if frameWorld != "" {
+				waitArgs["frame"] = ""
+			}
+			v, err := p.evalInFrameWorld(ctx, frameWorld, waitScript, waitArgs)
 			if err != nil {
 				return err
 			}
@@ -367,21 +370,36 @@ func (b *Browser) waitNetworkIdleSession(ctx context.Context, sessionID string, 
 	deadline := time.Now().Add(timeout)
 	quietSince := time.Now()
 	for {
+		now := time.Now()
 		inflight := b.log.InflightForSession(sessionID)
 		if inflight == 0 {
-			if time.Since(quietSince) >= idle {
+			if now.Sub(quietSince) >= idle {
 				return nil
 			}
 		} else {
-			quietSince = time.Now()
+			quietSince = now
 		}
-		if time.Now().After(deadline) {
+		if now.After(deadline) {
 			return fmt.Errorf("network idle timeout after %s (%d in flight)", timeout, inflight)
 		}
+		waitDur := time.Until(deadline)
+		if inflight == 0 {
+			if rem := idle - now.Sub(quietSince); rem < waitDur {
+				waitDur = rem
+			}
+		}
+		if waitDur <= 0 {
+			continue
+		}
+		timer := time.NewTimer(waitDur)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return ctx.Err()
-		case <-time.After(25 * time.Millisecond):
+		case <-b.netNotifyCh():
+			timer.Stop()
+		case <-timer.C:
+			timer.Stop()
 		}
 	}
 }
@@ -413,7 +431,8 @@ func matchNetworkEntry(e NetworkEntry, sessionID string, opts NetworkMatchOption
 	return true
 }
 
-// WaitForNetwork waits until a captured network request on this page matches opts.
+// WaitForNetwork waits until a captured network request on this page matches
+// opts. It is woken by network events instead of polling.
 func (p *Page) WaitForNetwork(ctx context.Context, opts NetworkMatchOptions, timeout time.Duration) (NetworkEntry, error) {
 	if timeout <= 0 {
 		timeout = 30 * time.Second
@@ -425,13 +444,19 @@ func (p *Page) WaitForNetwork(ctx context.Context, opts NetworkMatchOptions, tim
 				return e, nil
 			}
 		}
-		if time.Now().After(deadline) {
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
 			return NetworkEntry{}, fmt.Errorf("wait for network timed out after %s", timeout)
 		}
+		timer := time.NewTimer(remaining)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			return NetworkEntry{}, ctx.Err()
-		case <-time.After(25 * time.Millisecond):
+		case <-p.b.netNotifyCh():
+			timer.Stop()
+		case <-timer.C:
+			timer.Stop()
 		}
 	}
 }

@@ -108,7 +108,7 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 		if err := p.checkRefGen(opts.Ref); err != nil {
 			return res, fmt.Errorf("act %s: %w", action, err)
 		}
-		v, err := p.evalInternal(ctx, `(ref) => {
+		v, err := p.evalForRef(ctx, opts.Ref, `(ref) => {
 			const el = window.__kite_refs && window.__kite_refs[ref];
 			if (!el) return { found: false };
 			const checked = Boolean(el.checked || el.getAttribute('aria-checked') === 'true');

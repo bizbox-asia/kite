@@ -91,7 +91,42 @@ func challengeTextSuffix(ch kite.ChallengeReport) string {
 	return suffix
 }
 
+// isSessionManagementTool reports whether name mutates shared browser,
+// session or tab state and must be serialized against other management tools.
+func isSessionManagementTool(name string) bool {
+	switch name {
+	case "session", "tabs", "close_browser":
+		return true
+	}
+	return false
+}
+
+// acquireSessionToolLock acquires the serialization lock for session/tabs/
+// browser management tools. It is context-cancellable and returns the release
+// function on success.
+func (s *Server) acquireSessionToolLock(ctx context.Context) (func(), error) {
+	s.mu.Lock()
+	if s.sessionToolLock == nil {
+		s.sessionToolLock = make(chan struct{}, 1)
+	}
+	ch := s.sessionToolLock
+	s.mu.Unlock()
+	select {
+	case ch <- struct{}{}:
+		return func() { <-ch }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
 func (s *Server) callTool(ctx context.Context, name string, args map[string]any) (ToolResult, *rpcError) {
+	if isSessionManagementTool(name) {
+		release, err := s.acquireSessionToolLock(ctx)
+		if err != nil {
+			return toolError(err), nil
+		}
+		defer release()
+	}
 	switch name {
 	case "navigate":
 		url, err := argString(args, "url")
@@ -535,7 +570,7 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if err != nil {
 			return toolError(err), nil
 		}
-		return toolText(string(b)), nil
+		return s.deliverTextOutput(args, fmt.Sprintf("find/find-%d.json", time.Now().UnixNano()), string(b)), nil
 
 	case "expect":
 		p, err := s.currentPage(ctx)

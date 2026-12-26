@@ -570,8 +570,28 @@ Input schema:
 ```json
 {
   "properties": {
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
     "pattern": {
       "description": "Substring to search for",
+      "type": "string"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
       "type": "string"
     }
   },
@@ -1312,8 +1332,28 @@ Input schema:
       "description": "Filter cookies matching this domain",
       "type": "string"
     },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
     "name": {
       "description": "Filter cookies with this exact name",
+      "type": "string"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
       "type": "string"
     },
     "url": {
@@ -1366,6 +1406,26 @@ Input schema:
       "description": "localStorage key",
       "type": "string"
     },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    },
     "value": {
       "description": "Value to set (omit to get)",
       "type": "string"
@@ -1388,6 +1448,26 @@ Input schema:
   "properties": {
     "key": {
       "description": "sessionStorage key",
+      "type": "string"
+    },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
       "type": "string"
     },
     "value": {
@@ -3203,6 +3283,10 @@ Input schema:
         "get"
       ],
       "type": "string"
+    },
+    "after_seq": {
+      "description": "For action=wait: ignore downloads whose terminal seq is \u003c= this cursor",
+      "type": "number"
     },
     "dir": {
       "description": "Download directory inside --output-dir for action=enable (default downloads)",

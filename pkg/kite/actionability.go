@@ -157,11 +157,13 @@ func (p *Page) waitRef(ctx context.Context, ref string, timeout time.Duration) e
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return 'missing';
 		if (el.disabled) return 'disabled';
+		if (el.getAttribute && el.getAttribute('aria-disabled') === 'true') return 'aria-disabled';
+		if (el.closest && el.closest('[inert]') !== null) return 'inert';
 		if (el.checkVisibility && !el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true })) return 'hidden';
 		return '';
 	}`
 	for {
-		v, err := p.evalInternal(ctx, script, ref)
+		v, err := p.evalForRef(ctx, ref, script, ref)
 		if err != nil {
 			return err
 		}
@@ -190,7 +192,7 @@ func firstTimeout(timeouts []time.Duration) time.Duration {
 // elementCenter resolves ref's center in top-level viewport coordinates,
 // accumulating iframe offsets, and reports why it is not actionable instead.
 func (p *Page) elementCenter(ctx context.Context, ref string, force bool) (float64, float64, string, error) {
-	v, err := p.evalInternal(ctx, `(ref, force) => {
+	v, err := p.evalForRef(ctx, ref, `(ref, force) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return { reason: 'missing' };
 		if (el.disabled) return { reason: 'disabled' };
@@ -281,6 +283,26 @@ func (p *Page) elementCenter(ctx context.Context, ref string, force bool) (float
 	}
 	if err := v.Unmarshal(&box); err != nil {
 		return 0, 0, "", err
+	}
+	if frame := p.refFrame(ref); frame != "" {
+		if box.Reason != "" {
+			return 0, 0, box.Reason, nil
+		}
+		off, oerr := p.frameOffset(ctx, frame, false)
+		if oerr != nil {
+			return 0, 0, "", oerr
+		}
+		box.X += off.X
+		box.Y += off.Y
+		if !force {
+			reason, cerr := p.checkFramePoint(ctx, frame, box.X, box.Y)
+			if cerr != nil {
+				return 0, 0, "", cerr
+			}
+			if reason != "" {
+				return 0, 0, reason, nil
+			}
+		}
 	}
 	return box.X, box.Y, box.Reason, nil
 }

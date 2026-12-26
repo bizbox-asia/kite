@@ -35,12 +35,13 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 	})
 	userDataDir := fs.String("user-data-dir", "", "persistent browser profile directory to validate/repair")
 	bin := fs.String("bin", "", "browser executable to check (default: auto-detect)")
-	cdp := fs.String("cdp", "", "DevTools WebSocket URL to check (attach mode)")
+	cdp := fs.String("cdp", "", "DevTools endpoint to check (attach mode): ws:// URL, or http:// / https:// for /json/version discovery")
 	noSandbox := fs.Bool("no-sandbox", false, "pass --no-sandbox to the smoke-test browser")
 	pipe := fs.Bool("pipe", false, "use CDP pipe transport for the smoke-test browser")
 	proxy := fs.String("proxy", "", "browser proxy URL to validate, e.g. http://host:port or socks5://host:port")
 	timezone := fs.String("timezone", "", "page time zone to validate, e.g. Asia/Ho_Chi_Minh")
 	locale := fs.String("locale", "", "browser language to validate, e.g. vi-VN")
+	acceptLanguage := fs.String("accept-language", "", "Accept-Language value to validate, e.g. vi-VN,vi;q=0.9")
 	userAgent := fs.String("user-agent", "", "User-Agent override to validate")
 	extraArgs := fs.String("extra-args", "", "comma-separated extra browser flags for the smoke test")
 	smoke := fs.Bool("smoke", true, "launch a headless browser and evaluate 1 + 1")
@@ -84,6 +85,7 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 		Proxy:           *proxy,
 		Timezone:        *timezone,
 		Locale:          *locale,
+		AcceptLanguage:  *acceptLanguage,
 		UserAgent:       *userAgent,
 		ExtraArgs:       extra,
 		Timeout:         *timeout,
