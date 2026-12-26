@@ -510,29 +510,53 @@ func (p *Page) FillForm(ctx context.Context, opts FillFormOptions) (FillFormResu
 	return res, nil
 }
 
+// SelectOptions configures SelectWith.
+type SelectOptions struct {
+	Values          []string
+	CaseInsensitive bool
+	Timeout         time.Duration
+}
+
 // Select selects options of a native <select> by option value or visible text.
 func (p *Page) Select(ctx context.Context, ref string, values ...string) ([]string, error) {
-	if err := p.waitRef(ctx, ref, 0); err != nil {
+	return p.SelectWith(ctx, ref, SelectOptions{Values: values})
+}
+
+// SelectWith selects options of a native <select> with multi-select clearing,
+// optional case-insensitive matching, disabled option checks, and timeout.
+func (p *Page) SelectWith(ctx context.Context, ref string, opts SelectOptions) ([]string, error) {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
+	if err := p.waitRef(ctx, ref, opts.Timeout); err != nil {
 		return nil, err
 	}
-	v, err := p.Eval(ctx, `(ref, values) => {
+	v, err := p.Eval(ctx, `(ref, values, ci) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return { error: 'unknown ref' };
 		if (el.tagName.toLowerCase() !== 'select') return { error: 'not a select element' };
-		const wanted = new Set(values);
+		const norm = (s) => ci ? String(s).trim().toLowerCase() : String(s).trim();
+		const wanted = new Set(values.map(norm));
+		if (el.multiple) {
+			for (const opt of el.options) opt.selected = false;
+		}
 		let matched = 0;
+		const available = [];
 		for (const opt of el.options) {
 			const text = (opt.textContent || '').trim();
-			if (wanted.has(opt.value) || wanted.has(text)) {
+			available.push(opt.value + ' (' + text + ')');
+			if (wanted.has(norm(opt.value)) || wanted.has(norm(text))) {
+				const optDisabled = opt.disabled || (opt.parentElement && opt.parentElement.tagName === 'OPTGROUP' && opt.parentElement.disabled);
+				if (optDisabled) return { error: 'option ' + JSON.stringify(opt.value) + ' is disabled' };
 				opt.selected = true;
 				matched++;
+				if (!el.multiple) break;
 			}
 		}
-		if (matched === 0) return { error: 'no option matched' };
+		if (matched === 0) return { error: 'no option matched; available: ' + available.slice(0, 20).join(', ') };
 		el.dispatchEvent(new Event('input', { bubbles: true }));
 		el.dispatchEvent(new Event('change', { bubbles: true }));
 		return { values: [...el.selectedOptions].map(o => o.value) };
-	}`, ref, values)
+	}`, ref, opts.Values, opts.CaseInsensitive)
 	if err != nil {
 		return nil, err
 	}

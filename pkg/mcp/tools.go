@@ -108,6 +108,7 @@ func toolDefs() []Tool {
 				"visible":    boolProp("Assert ref/selector visibility"),
 				"enabled":    boolProp("Assert ref/selector enabled state"),
 				"checked":    boolProp("Assert ref/selector checked state"),
+				"frame":      stringProp("Frame ref from list_frames (main, f1, ...)"),
 				"timeout_ms": numberProp("Poll/retry timeout in ms (default 2000)"),
 			}),
 		},
@@ -444,8 +445,10 @@ func toolDefs() []Tool {
 			Name:        "select_option",
 			Description: "Select options of a native <select> by value or visible text.",
 			InputSchema: objectSchema(map[string]any{
-				"ref":    stringProp("Ref of the select element"),
-				"values": stringsArrayProp("Option values or texts to select"),
+				"ref":              stringProp("Ref of the select element"),
+				"values":           stringsArrayProp("Option values or texts to select"),
+				"case_insensitive": boolProp("Match option values/texts case-insensitively"),
+				"timeout_ms":       numberProp("Max time to wait for the ref to be actionable (default 5000)"),
 			}, "ref", "values"),
 		},
 		{

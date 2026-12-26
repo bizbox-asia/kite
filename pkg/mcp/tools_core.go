@@ -416,6 +416,7 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		opts.Text, _ = args["text"].(string)
 		opts.Ref, _ = args["ref"].(string)
 		opts.Value, _ = args["value"].(string)
+		opts.Frame, _ = args["frame"].(string)
 		if c, ok := numberArg(args, "count"); ok {
 			opts.Count = int(c)
 			opts.HasCount = true

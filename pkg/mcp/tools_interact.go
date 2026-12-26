@@ -203,11 +203,16 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if err != nil {
 			return toolError(err), true, nil
 		}
+		ci, _ := args["case_insensitive"].(bool)
+		var timeout time.Duration
+		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
+			timeout = time.Duration(ms) * time.Millisecond
+		}
 		p, err := s.currentPage(ctx)
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		selected, err := p.Select(ctx, ref, values...)
+		selected, err := p.SelectWith(ctx, ref, kite.SelectOptions{Values: values, CaseInsensitive: ci, Timeout: timeout})
 		if err != nil {
 			return toolError(err), true, nil
 		}

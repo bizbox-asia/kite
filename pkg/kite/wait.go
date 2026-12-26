@@ -410,6 +410,8 @@ type ExpectOptions struct {
 	Checked *bool
 	// Timeout enables polling auto-retry until assertions pass or timeout expires.
 	Timeout time.Duration
+	// Frame optionally scopes selector/text checks to a frame ref (main, f1, ...).
+	Frame string
 }
 
 // Expect checks assertions and returns a descriptive error when one fails.
@@ -439,8 +441,19 @@ func (p *Page) Expect(ctx context.Context, opts ExpectOptions) error {
 }
 
 func (p *Page) expectOnce(ctx context.Context, opts ExpectOptions) error {
+	if opts.Frame != "" && opts.Frame != "main" {
+		if _, err := p.Frames(ctx); err != nil {
+			return err
+		}
+	}
 	v, err := p.Eval(ctx, `(o) => {
 		const problems = [];
+		let doc = document;
+		if (o.Frame && o.Frame !== 'main') {
+			const fe = window.__kite_frames && window.__kite_frames[o.Frame];
+			if (!fe || !fe.contentDocument) return ['frame not found: ' + o.Frame];
+			doc = fe.contentDocument;
+		}
 		const checkState = (el, label) => {
 			if (!el) return;
 			if (o.Visible !== null && o.Visible !== undefined) {
@@ -457,7 +470,7 @@ func (p *Page) expectOnce(ctx context.Context, opts ExpectOptions) error {
 			}
 		};
 		if (o.Selector) {
-			const list = document.querySelectorAll(o.Selector);
+			const list = doc.querySelectorAll(o.Selector);
 			if (o.HasCount) {
 				if (list.length !== o.Count) problems.push('count ' + list.length + ' != ' + o.Count + ' for ' + o.Selector);
 			} else if (o.Count > 0) {
@@ -467,7 +480,7 @@ func (p *Page) expectOnce(ctx context.Context, opts ExpectOptions) error {
 			}
 			if (list.length > 0) checkState(list[0], o.Selector);
 		}
-		if (o.Text && !(document.body && document.body.innerText.includes(o.Text))) problems.push('text not found: ' + o.Text);
+		if (o.Text && !(doc.body && doc.body.innerText.includes(o.Text))) problems.push('text not found: ' + o.Text);
 		if (o.Ref) {
 			const el = window.__kite_refs && window.__kite_refs[o.Ref];
 			if (!el) problems.push('ref not found: ' + o.Ref);
@@ -487,6 +500,7 @@ func (p *Page) expectOnce(ctx context.Context, opts ExpectOptions) error {
 		"Visible":  opts.Visible,
 		"Enabled":  opts.Enabled,
 		"Checked":  opts.Checked,
+		"Frame":    opts.Frame,
 	})
 	if err != nil {
 		return err

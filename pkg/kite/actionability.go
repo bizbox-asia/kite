@@ -2,10 +2,53 @@ package kite
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 )
+
+var (
+	ErrElementDisabled        = errors.New("element disabled")
+	ErrElementHidden          = errors.New("element hidden")
+	ErrElementObscured        = errors.New("element obscured")
+	ErrElementOutsideViewport = errors.New("element outside viewport")
+	ErrElementInert           = errors.New("element inert")
+	ErrElementReadOnly        = errors.New("element readonly")
+	ErrElementPointerEvents   = errors.New("element pointer-events none")
+)
+
+func actionabilityError(ref, reason string, timeout time.Duration) error {
+	switch {
+	case reason == "missing":
+		return fmt.Errorf("%w: %s is missing after %s", ErrUnknownRef, ref, timeout)
+	case reason == "disabled" || reason == "aria-disabled":
+		return fmt.Errorf("%w: %s is %s after %s", ErrElementDisabled, ref, reason, timeout)
+	case reason == "readonly":
+		return fmt.Errorf("%w: %s is readonly after %s", ErrElementReadOnly, ref, timeout)
+	case reason == "hidden" || reason == "zero-size":
+		return fmt.Errorf("%w: %s is %s after %s", ErrElementHidden, ref, reason, timeout)
+	case reason == "inert":
+		return fmt.Errorf("%w: %s is inert after %s", ErrElementInert, ref, timeout)
+	case reason == "pointer-events":
+		return fmt.Errorf("%w: %s has pointer-events:none after %s", ErrElementPointerEvents, ref, timeout)
+	case reason == "outside-viewport":
+		return fmt.Errorf("%w: %s is outside-viewport after %s", ErrElementOutsideViewport, ref, timeout)
+	case strings.HasPrefix(reason, "obscured"):
+		return fmt.Errorf("%w: %s is %s after %s", ErrElementObscured, ref, reason, timeout)
+	default:
+		return fmt.Errorf("%w: %s is %s after %s", ErrElementHidden, ref, reason, timeout)
+	}
+}
+
+func isTransientCDPError(err error) bool {
+	if err == nil {
+		return false
+	}
+	s := err.Error()
+	return strings.Contains(s, "Execution context was destroyed") || strings.Contains(s, "Cannot find context with specified id")
+}
 
 // actionCenter returns the viewport center of ref, waiting until the element
 // is actionable: present, visible, enabled and non-empty.
@@ -26,6 +69,14 @@ func (p *Page) actionCenterForce(ctx context.Context, ref string, timeout time.D
 	for {
 		x, y, reason, err := p.elementCenter(ctx, ref, force)
 		if err != nil {
+			if isTransientCDPError(err) && !time.Now().After(deadline) {
+				select {
+				case <-ctx.Done():
+					return 0, 0, ctx.Err()
+				case <-time.After(50 * time.Millisecond):
+				}
+				continue
+			}
 			return 0, 0, err
 		}
 		if reason == "" {
@@ -45,7 +96,7 @@ func (p *Page) actionCenterForce(ctx context.Context, ref string, timeout time.D
 		}
 		havePrev = false
 		if time.Now().After(deadline) {
-			return 0, 0, fmt.Errorf("%w: %s is %s after %s", ErrUnknownRef, ref, reason, timeout)
+			return 0, 0, actionabilityError(ref, reason, timeout)
 		}
 		select {
 		case <-ctx.Done():
@@ -58,6 +109,9 @@ func (p *Page) actionCenterForce(ctx context.Context, ref string, timeout time.D
 // actionFocus focuses ref (and selects its content), waiting until it is
 // actionable.
 func (p *Page) actionFocus(ctx context.Context, ref string, selectAll bool, timeout time.Duration) error {
+	if err := p.checkRefGen(ref); err != nil {
+		return err
+	}
 	if timeout <= 0 {
 		timeout = DefaultActionTimeout
 	}
@@ -65,13 +119,21 @@ func (p *Page) actionFocus(ctx context.Context, ref string, selectAll bool, time
 	for {
 		reason, err := p.focusRef(ctx, ref, selectAll)
 		if err != nil {
+			if isTransientCDPError(err) && !time.Now().After(deadline) {
+				select {
+				case <-ctx.Done():
+					return ctx.Err()
+				case <-time.After(50 * time.Millisecond):
+				}
+				continue
+			}
 			return err
 		}
 		if reason == "" {
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%w: %s is %s after %s", ErrUnknownRef, ref, reason, timeout)
+			return actionabilityError(ref, reason, timeout)
 		}
 		select {
 		case <-ctx.Done():
@@ -84,6 +146,9 @@ func (p *Page) actionFocus(ctx context.Context, ref string, selectAll bool, time
 // waitRef polls until ref exists and is actionable without performing an
 // action (used by Select, whose checks live in its own script).
 func (p *Page) waitRef(ctx context.Context, ref string, timeout time.Duration) error {
+	if err := p.checkRefGen(ref); err != nil {
+		return err
+	}
 	if timeout <= 0 {
 		timeout = DefaultActionTimeout
 	}
@@ -105,7 +170,7 @@ func (p *Page) waitRef(ctx context.Context, ref string, timeout time.Duration) e
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("%w: %s is %s after %s", ErrUnknownRef, ref, reason, timeout)
+			return actionabilityError(ref, reason, timeout)
 		}
 		select {
 		case <-ctx.Done():

@@ -75,8 +75,10 @@ func ClassifyError(err error) *KiteError {
 		return &KiteError{Code: ErrCodeStaleRef, Message: msg, Retryable: true, Hint: "Take a fresh snapshot and retry", Err: err}
 	case strings.Contains(lower, "target destroyed") || strings.Contains(lower, "session closed"):
 		return &KiteError{Code: ErrCodeTargetDestroyed, Message: msg, Retryable: true, Hint: "Re-open page or retry", Err: err}
-	case strings.Contains(lower, "obscured") || strings.Contains(lower, "pointer-events") || strings.Contains(lower, "outside-viewport") || strings.Contains(lower, "hidden"):
+	case errors.Is(err, ErrElementHidden) || errors.Is(err, ErrElementObscured) || errors.Is(err, ErrElementOutsideViewport) || errors.Is(err, ErrElementPointerEvents):
 		return &KiteError{Code: ErrCodeElementNotActionable, Message: msg, Retryable: true, Hint: "Wait for element stability/visibility or pass force: true", Err: err}
+	case errors.Is(err, ErrElementDisabled) || errors.Is(err, ErrElementInert) || errors.Is(err, ErrElementReadOnly):
+		return &KiteError{Code: ErrCodeElementNotActionable, Message: msg, Retryable: false, Err: err}
 	case strings.Contains(lower, "readonly") || strings.Contains(lower, "aria-disabled") || strings.Contains(lower, "inert") || strings.Contains(lower, "disabled"):
 		return &KiteError{Code: ErrCodeElementNotActionable, Message: msg, Retryable: false, Err: err}
 	case strings.Contains(lower, "human_handoff_required") || strings.Contains(lower, "challenge"):
