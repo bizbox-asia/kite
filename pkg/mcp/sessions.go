@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
 
 type browserSession struct {
+	mu         sync.Mutex
 	id         string
 	profileDir string
 	opts       []kite.Option

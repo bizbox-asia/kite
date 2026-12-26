@@ -53,6 +53,8 @@ type Browser struct {
 	closeErr       error
 
 	userAgent           string
+	uaOnce              sync.Once
+	defaultUA           string
 	viewportW           int
 	viewportH           int
 	dpr                 float64
@@ -690,12 +692,15 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 	}
 	ua := b.userAgent
 	if ua == "" {
-		var ver struct {
-			UserAgent string `json:"userAgent"`
-		}
-		if err := b.conn.Call(ctx, "", "Browser.getVersion", nil, &ver); err == nil && strings.Contains(ver.UserAgent, "HeadlessChrome") {
-			ua = strings.ReplaceAll(ver.UserAgent, "HeadlessChrome", "Chrome")
-		}
+		b.uaOnce.Do(func() {
+			var ver struct {
+				UserAgent string `json:"userAgent"`
+			}
+			if err := b.conn.Call(ctx, "", "Browser.getVersion", nil, &ver); err == nil && strings.Contains(ver.UserAgent, "HeadlessChrome") {
+				b.defaultUA = strings.ReplaceAll(ver.UserAgent, "HeadlessChrome", "Chrome")
+			}
+		})
+		ua = b.defaultUA
 	}
 	if ua != "" || acceptLang != "" {
 		if err := p.setUserAgentOverride(ctx, ua, acceptLang); err != nil {

@@ -235,10 +235,9 @@ func (p *Page) elementCenter(ctx context.Context, ref string, force bool) (float
 			let py = r.top + r.height / 2;
 			let expected = el;
 			while (true) {
-				const list = doc.elementsFromPoint ? doc.elementsFromPoint(px, py) : [];
 				const top = doc.elementFromPoint
 					? doc.elementFromPoint(px, py)
-					: (list.length ? list[0] : null);
+					: (doc.elementsFromPoint ? doc.elementsFromPoint(px, py)[0] : null);
 				if (!top) return { reason: 'obscured by unknown' };
 				const ok = top === expected ||
 					(expected.contains && expected.contains(top)) ||

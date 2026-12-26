@@ -177,7 +177,7 @@ Input schema:
 ### `click`
 
 - Title: Click element
-- Description: Click the element with a ref from the latest snapshot.
+- Description: Click an element by ref, CSS selector, or visible text.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -227,14 +227,19 @@ Input schema:
       "description": "Ref from snapshot, e.g. e12",
       "type": "string"
     },
+    "selector": {
+      "description": "CSS selector fallback when ref is omitted",
+      "type": "string"
+    },
+    "text": {
+      "description": "Visible text fallback when ref and selector are omitted",
+      "type": "string"
+    },
     "timeout_ms": {
-      "description": "Max time to wait for the ref to be actionable (default 5000)",
+      "description": "Max time to wait for the element to be actionable (default 5000)",
       "type": "number"
     }
   },
-  "required": [
-    "ref"
-  ],
   "type": "object"
 }
 ```
@@ -242,7 +247,7 @@ Input schema:
 ### `fill`
 
 - Title: Fill input
-- Description: Focus an input by ref, select its content and insert text.
+- Description: Focus an input by ref, CSS selector, or visible text, select its content and insert text.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -254,8 +259,16 @@ Input schema:
       "description": "Ref from snapshot",
       "type": "string"
     },
+    "selector": {
+      "description": "CSS selector fallback when ref is omitted",
+      "type": "string"
+    },
+    "text": {
+      "description": "Visible text/label fallback when ref and selector are omitted",
+      "type": "string"
+    },
     "timeout_ms": {
-      "description": "Max time to wait for the ref to be actionable (default 5000)",
+      "description": "Max time to wait for the element to be actionable (default 5000)",
       "type": "number"
     },
     "value": {
@@ -264,7 +277,6 @@ Input schema:
     }
   },
   "required": [
-    "ref",
     "value"
   ],
   "type": "object"
@@ -1912,7 +1924,7 @@ Input schema:
 ### `fill_form`
 
 - Title: Fill form
-- Description: Fill several refs in one call. fields: [{ref, value}].
+- Description: Fill several form fields (by ref, name, label, or selector) in one call.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -1921,25 +1933,40 @@ Input schema:
 {
   "properties": {
     "fields": {
-      "description": "Array of {ref, value}",
+      "description": "Array of {ref|name|label|selector, value}",
       "items": {
         "properties": {
+          "label": {
+            "description": "Associated \u003clabel\u003e text",
+            "type": "string"
+          },
+          "name": {
+            "description": "Form field name attribute",
+            "type": "string"
+          },
           "ref": {
-            "description": "Ref",
+            "description": "Ref from snapshot",
+            "type": "string"
+          },
+          "selector": {
+            "description": "CSS selector",
             "type": "string"
           },
           "value": {
-            "description": "Value",
+            "description": "Value to fill/select/toggle",
             "type": "string"
           }
         },
         "required": [
-          "ref",
           "value"
         ],
         "type": "object"
       },
       "type": "array"
+    },
+    "submit": {
+      "description": "Submit the enclosing form after filling",
+      "type": "boolean"
     }
   },
   "required": [
@@ -2212,9 +2239,21 @@ Input schema:
     "expect": {
       "description": "Expectation to poll after the action",
       "properties": {
+        "checked": {
+          "description": "Expected checked state",
+          "type": "boolean"
+        },
         "count": {
           "description": "Exact selector count",
           "type": "number"
+        },
+        "enabled": {
+          "description": "Expected enabled state",
+          "type": "boolean"
+        },
+        "frame": {
+          "description": "Frame ref (main, f1, ...)",
+          "type": "string"
         },
         "selector": {
           "description": "CSS selector that must match",
@@ -2224,12 +2263,24 @@ Input schema:
           "description": "Substring that must appear in body innerText",
           "type": "string"
         },
+        "timeout_ms": {
+          "description": "Expectation polling timeout in ms",
+          "type": "number"
+        },
         "value": {
           "description": "Expected value of ref",
           "type": "string"
+        },
+        "visible": {
+          "description": "Expected visibility state",
+          "type": "boolean"
         }
       },
       "type": "object"
+    },
+    "force": {
+      "description": "Skip occlusion hit-test for click actions",
+      "type": "boolean"
     },
     "max_chars": {
       "description": "Truncate the returned snapshot to this many runes",
@@ -2280,6 +2331,10 @@ Input schema:
     },
     "locale": {
       "description": "Browser locale, e.g. en-US",
+      "type": "string"
+    },
+    "profile_id": {
+      "description": "Optional custom profileId",
       "type": "string"
     },
     "proxy": {
