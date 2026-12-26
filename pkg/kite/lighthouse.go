@@ -182,7 +182,7 @@ func LighthouseAudit(ctx context.Context, url, outPath string, opts ...Lighthous
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
+		msg := RedactSecrets(strings.TrimSpace(stderr.String()))
 		if len(msg) > 500 {
 			msg = msg[len(msg)-500:]
 		}
@@ -240,6 +240,7 @@ func fileExists(path string) bool {
 }
 
 func lighthouseCommand(ctx context.Context, bin string, args ...string) (*exec.Cmd, error) {
+	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
 		switch strings.ToLower(filepath.Ext(bin)) {
 		case ".cmd", ".bat":
@@ -247,10 +248,14 @@ func lighthouseCommand(ctx context.Context, bin string, args ...string) (*exec.C
 			if err != nil {
 				return nil, err
 			}
-			return exec.CommandContext(ctx, node, append([]string{script}, args...)...), nil
+			cmd = exec.CommandContext(ctx, node, append([]string{script}, args...)...)
 		}
 	}
-	return exec.CommandContext(ctx, bin, args...), nil
+	if cmd == nil {
+		cmd = exec.CommandContext(ctx, bin, args...)
+	}
+	cmd.Env = scrubChildEnv(os.Environ())
+	return cmd, nil
 }
 
 // commandContext builds a command without ever routing arguments through

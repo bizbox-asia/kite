@@ -46,6 +46,25 @@ type routeRule struct {
 	resp    RouteResponse
 }
 
+const (
+	maxRouteRules    = 128
+	maxGlobLen       = 512
+	maxGlobWildcards = 8
+)
+
+func normalizeGlobPattern(pattern string) (string, error) {
+	if len(pattern) > maxGlobLen {
+		return "", fmt.Errorf("route: glob pattern too long (%d > %d)", len(pattern), maxGlobLen)
+	}
+	for strings.Contains(pattern, "**") {
+		pattern = strings.ReplaceAll(pattern, "**", "*")
+	}
+	if strings.Count(pattern, "*") > maxGlobWildcards {
+		return "", fmt.Errorf("route: too many wildcards in pattern (%d > %d)", strings.Count(pattern, "*"), maxGlobWildcards)
+	}
+	return pattern, nil
+}
+
 // patternToRegexp turns a glob (* = any run of characters) into a regexp.
 func patternToRegexp(pattern string) (*regexp.Regexp, error) {
 	var b strings.Builder
@@ -69,6 +88,11 @@ func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse)
 	default:
 		return fmt.Errorf("route: unknown action %q", resp.Action)
 	}
+	var err error
+	pattern, err = normalizeGlobPattern(pattern)
+	if err != nil {
+		return err
+	}
 	re, err := patternToRegexp(pattern)
 	if err != nil {
 		return err
@@ -84,6 +108,10 @@ func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse)
 		}
 	}
 	if !replaced {
+		if len(b.routes) >= maxRouteRules {
+			b.routeMu.Unlock()
+			return fmt.Errorf("route: max route limit (%d) reached", maxRouteRules)
+		}
 		b.routes = append(b.routes, routeRule{pattern: pattern, re: re, resp: resp})
 	}
 	snap := make([]routeRule, len(b.routes))

@@ -167,6 +167,9 @@ func FramesToMP4(ctx context.Context, frames []string, out string, fps int) erro
 
 	encoders := []string{"libx264", "libopenh264", "h264_mf", "mpeg4"}
 	if pinned := os.Getenv("KITE_FFMPEG_ENCODER"); pinned != "" {
+		if err := validateFFmpegEncoder(pinned); err != nil {
+			return fmt.Errorf("frames to mp4: %w", err)
+		}
 		encoders = []string{pinned}
 	}
 	var lastErr error
@@ -189,10 +192,11 @@ func runFFmpeg(ctx context.Context, bin, pattern, out string, fps int, encoder s
 		"-i", pattern,
 		"-c:v", encoder, "-pix_fmt", "yuv420p",
 		out)
+	cmd.Env = scrubChildEnv(os.Environ())
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("ffmpeg (%s): %w: %s", encoder, err, strings.TrimSpace(stderr.String()))
+		return fmt.Errorf("ffmpeg (%s): %w: %s", encoder, err, RedactSecrets(strings.TrimSpace(stderr.String())))
 	}
 	return nil
 }

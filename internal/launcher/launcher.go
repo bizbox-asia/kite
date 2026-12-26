@@ -125,8 +125,41 @@ func ValidateExtraArgs(args []string, allowUnsafe bool) error {
 				return fmt.Errorf("unsafe browser flag %q rejected (pass --allow-unsafe-args to override)", raw)
 			}
 		}
+		if strings.HasPrefix(lower, "--proxy-server=") {
+			val := strings.TrimPrefix(a, a[:len("--proxy-server=")])
+			if strings.Contains(val, "@") {
+				return fmt.Errorf("unsafe --proxy-server with embedded credentials rejected (use Kite proxy option instead)")
+			}
+		}
 	}
 	return nil
+}
+
+// ScrubEnv filters environ to a minimal allowlist of OS/browser variables so
+// host API keys and tokens are not inherited by child processes.
+func ScrubEnv(environ []string) []string {
+	allowExact := map[string]bool{
+		"PATH": true, "HOME": true, "USERPROFILE": true, "HOMEDRIVE": true, "HOMEPATH": true,
+		"SYSTEMROOT": true, "WINDIR": true, "COMSPEC": true, "PATHEXT": true,
+		"TEMP": true, "TMP": true, "TMPDIR": true,
+		"LOCALAPPDATA": true, "APPDATA": true, "PROGRAMFILES": true, "PROGRAMFILES(X86)": true,
+		"PROGRAMDATA": true, "COMMONPROGRAMFILES": true,
+		"DISPLAY": true, "WAYLAND_DISPLAY": true, "XAUTHORITY": true, "DBUS_SESSION_BUS_ADDRESS": true,
+		"LANG": true, "TZ": true, "SSL_CERT_FILE": true, "SSL_CERT_DIR": true,
+		"KITE_BROWSER": true, "FONTCONFIG_PATH": true, "FONTCONFIG_FILE": true,
+	}
+	out := make([]string, 0, len(environ))
+	for _, kv := range environ {
+		idx := strings.IndexByte(kv, '=')
+		if idx <= 0 {
+			continue
+		}
+		upper := strings.ToUpper(kv[:idx])
+		if allowExact[upper] || strings.HasPrefix(upper, "XDG_") || strings.HasPrefix(upper, "LC_") {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // Launch starts a browser and waits until its DevTools endpoint is ready.
@@ -184,6 +217,7 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 	}
 
 	cmd := exec.Command(bin, args...)
+	cmd.Env = ScrubEnv(os.Environ())
 	stderr := &cappedBuffer{max: 64 << 10}
 	cmd.Stderr = stderr
 	if opts.Pipe {

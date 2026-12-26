@@ -193,7 +193,9 @@ func newBrowser(conn *cdp.Conn) *Browser {
 		navigateSettle: true,
 	}
 	b.dialog.Store(&DialogPolicy{Accept: true})
-	conn.OnEvent(b.dispatchEvent)
+	if conn != nil {
+		conn.OnEvent(b.dispatchEvent)
+	}
 	b.eventLoopWG.Add(1)
 	go func() {
 		defer b.eventLoopWG.Done()

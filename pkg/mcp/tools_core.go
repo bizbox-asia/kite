@@ -10,7 +10,7 @@ import (
 )
 
 func scrubErrorText(s string) string {
-	return kite.RedactCredentials(s)
+	return kite.RedactSecrets(kite.RedactCredentials(s))
 }
 
 func toolText(text string) ToolResult {

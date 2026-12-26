@@ -92,6 +92,9 @@ func TestValidateExtraArgs(t *testing.T) {
 			t.Errorf("ValidateExtraArgs(%q, true) = %v, want nil", flag, err)
 		}
 	}
+	if err := ValidateExtraArgs([]string{"--proxy-server=http://alice:pw@127.0.0.1:8080"}, false); err == nil {
+		t.Fatal("expected --proxy-server with embedded credentials to be rejected")
+	}
 	if err := ValidateExtraArgs([]string{"--fingerprint=1234", "--window-size=1280,720"}, false); err != nil {
 		t.Fatalf("safe extra args failed: %v", err)
 	}
