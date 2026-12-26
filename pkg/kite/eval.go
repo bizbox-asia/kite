@@ -161,6 +161,9 @@ func (r BatchResult) Result() Value { return Value{raw: r.Value} }
 // EvalBatch runs many scripts in one protocol roundtrip. Each task is isolated
 // with try/catch, so one failure does not abort the rest.
 func (p *Page) EvalBatch(ctx context.Context, tasks ...EvalTask) ([]BatchResult, error) {
+	if p.closed.Load() {
+		return nil, ErrPageClosed
+	}
 	if len(tasks) == 0 {
 		return nil, nil
 	}
@@ -180,7 +183,10 @@ func (p *Page) EvalBatch(ctx context.Context, tasks ...EvalTask) ([]BatchResult,
 	var res struct {
 		Result           rawObject `json:"result"`
 		ExceptionDetails *struct {
-			Text string `json:"text"`
+			Text      string `json:"text"`
+			Exception *struct {
+				Description string `json:"description"`
+			} `json:"exception"`
 		} `json:"exceptionDetails"`
 	}
 	params := evalParams{Expression: expr.String(), ReturnByValue: true, AwaitPromise: true}
@@ -193,7 +199,11 @@ func (p *Page) EvalBatch(ctx context.Context, tasks ...EvalTask) ([]BatchResult,
 		return nil, err
 	}
 	if res.ExceptionDetails != nil {
-		return nil, fmt.Errorf("eval batch exception: %s", res.ExceptionDetails.Text)
+		msg := res.ExceptionDetails.Text
+		if res.ExceptionDetails.Exception != nil && res.ExceptionDetails.Exception.Description != "" {
+			msg = res.ExceptionDetails.Exception.Description
+		}
+		return nil, fmt.Errorf("eval batch exception: %s", msg)
 	}
 	var out []BatchResult
 	if err := json.Unmarshal(res.Result.Value, &out); err != nil {
@@ -275,7 +285,7 @@ func (p *Page) EvalWithRef(ctx context.Context, ref, script string, args ...any)
 		} `json:"exceptionDetails"`
 	}
 	fn := strings.TrimSpace(script)
-	if !strings.HasPrefix(fn, "function") && !strings.Contains(fn, "=>") {
+	if !isFuncExpr(fn) {
 		fn = "function() { return (" + fn + "); }"
 	} else {
 		fn = "function(...args) { return (" + fn + ")(this, ...args); }"
@@ -287,6 +297,11 @@ func (p *Page) EvalWithRef(ctx context.Context, ref, script string, args ...any)
 		"returnByValue":       true,
 		"awaitPromise":        true,
 	}, &callRes); err != nil {
+		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+			termCtx, termCancel := context.WithTimeout(context.Background(), time.Second)
+			_ = p.b.conn.Call(termCtx, p.SessionID, "Runtime.terminateExecution", nil, nil)
+			termCancel()
+		}
 		return Value{}, err
 	}
 	if callRes.ExceptionDetails != nil {
@@ -426,7 +441,7 @@ func buildExpr(script string, args []any) (string, error) {
 	b.Grow(len(script) + len(args)*16 + 4)
 	b.WriteByte('(')
 	b.WriteString(script)
-	b.WriteString(")(")
+	b.WriteString("\n)(")
 	for i, a := range args {
 		if i > 0 {
 			b.WriteByte(',')

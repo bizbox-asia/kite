@@ -31,7 +31,7 @@ func actionabilityError(ref, reason string, timeout time.Duration) error {
 		return fmt.Errorf("%w: %s is %s after %s", ErrElementHidden, ref, reason, timeout)
 	case reason == "inert":
 		return fmt.Errorf("%w: %s is inert after %s", ErrElementInert, ref, timeout)
-	case reason == "pointer-events":
+	case strings.HasPrefix(reason, "pointer-events"):
 		return fmt.Errorf("%w: %s has pointer-events:none after %s", ErrElementPointerEvents, ref, timeout)
 	case reason == "outside-viewport":
 		return fmt.Errorf("%w: %s is outside-viewport after %s", ErrElementOutsideViewport, ref, timeout)
@@ -194,14 +194,16 @@ func (p *Page) elementCenter(ctx context.Context, ref string, force bool) (float
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return { reason: 'missing' };
 		if (el.disabled) return { reason: 'disabled' };
+		if (el.getAttribute && el.getAttribute('aria-disabled') === 'true') return { reason: 'aria-disabled' };
 		if (el.checkVisibility && !el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true })) return { reason: 'hidden' };
-		el.scrollIntoView({ block: 'center', inline: 'center' });
-		const r = el.getBoundingClientRect();
-		if (r.width === 0 && r.height === 0) return { reason: 'zero-size' };
 		const cs = getComputedStyle(el);
 		if (cs.pointerEvents === 'none') return { reason: 'pointer-events:none' };
 		if (el.closest && el.closest('[inert]')) return { reason: 'inert' };
 		if (el.closest && el.closest('[aria-hidden="true"]')) return { reason: 'aria-hidden' };
+		let r = el.getBoundingClientRect();
+		if (r.width === 0 && r.height === 0) return { reason: 'zero-size' };
+		el.scrollIntoView({ block: 'center', inline: 'center' });
+		r = el.getBoundingClientRect();
 		let x = r.left + r.width / 2;
 		let y = r.top + r.height / 2;
 		let win = el.ownerDocument && el.ownerDocument.defaultView;

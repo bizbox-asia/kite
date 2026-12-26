@@ -264,7 +264,11 @@ func (p *Page) humanType(ctx context.Context, text string) error {
 			key, txt = "Enter", "\r"
 		}
 		down := map[string]any{"type": "keyDown", "key": key, "text": txt, "unmodifiedText": txt}
-		if r == '\n' {
+		if def, ok := keyDefForE(key); ok == nil {
+			down["code"] = def.code
+			down["windowsVirtualKeyCode"] = def.vk
+			down["nativeVirtualKeyCode"] = def.vk
+		} else if r == '\n' {
 			down["windowsVirtualKeyCode"] = 13
 		}
 		if err := p.b.conn.Call(ctx, p.SessionID, "Input.dispatchKeyEvent", down, nil); err != nil {
@@ -273,7 +277,9 @@ func (p *Page) humanType(ctx context.Context, text string) error {
 		if err := p.b.conn.Call(ctx, p.SessionID, "Input.dispatchKeyEvent", map[string]any{"type": "keyUp", "key": key}, nil); err != nil {
 			return err
 		}
-		time.Sleep(time.Duration(30+rand.IntN(90)) * time.Millisecond)
+		if err := Sleep(ctx, time.Duration(30+rand.IntN(90))*time.Millisecond); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -320,6 +326,9 @@ func (p *Page) Clear(ctx context.Context, ref string, timeout ...time.Duration) 
 
 // Focus focuses ref without clicking or modifying its value.
 func (p *Page) Focus(ctx context.Context, ref string) error {
+	if err := p.checkRefGen(ref); err != nil {
+		return err
+	}
 	v, err := p.evalInternal(ctx, `(ref) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return false;
@@ -341,6 +350,9 @@ func (p *Page) Focus(ctx context.Context, ref string) error {
 
 // Blur removes focus from ref.
 func (p *Page) Blur(ctx context.Context, ref string) error {
+	if err := p.checkRefGen(ref); err != nil {
+		return err
+	}
 	v, err := p.evalInternal(ctx, `(ref) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return false;
@@ -484,9 +496,52 @@ func (p *Page) FillForm(ctx context.Context, opts FillFormOptions) (FillFormResu
 				return res, err
 			}
 		}
-		if err := p.Fill(ctx, target, f.Value); err != nil {
-			res.Results = append(res.Results, FillFieldResult{Target: label, OK: false, Error: err.Error()})
-			return res, err
+		var fillErr error
+		ctrlV, ctrlErr := p.evalInternal(ctx, `(ref) => {
+			const el = window.__kite_refs && window.__kite_refs[ref];
+			if (!el) return { kind: 'missing' };
+			const tag = (el.tagName || '').toLowerCase();
+			if (tag === 'select') return { kind: 'select' };
+			if (tag === 'input' && (el.type === 'checkbox' || el.type === 'radio')) return { kind: el.type };
+			return { kind: 'text' };
+		}`, target)
+		kind := "text"
+		if ctrlErr == nil {
+			var info struct {
+				Kind string `json:"kind"`
+			}
+			if ctrlV.Unmarshal(&info) == nil && info.Kind != "" {
+				kind = info.Kind
+			}
+		}
+		switch kind {
+		case "select":
+			_, fillErr = p.Select(ctx, target, f.Value)
+		case "checkbox", "radio":
+			checked := strings.EqualFold(strings.TrimSpace(f.Value), "true") || strings.TrimSpace(f.Value) == "1" || strings.EqualFold(strings.TrimSpace(f.Value), "on")
+			if err := p.waitRef(ctx, target, 0); err != nil {
+				fillErr = err
+			} else {
+				_, fillErr = p.evalInternal(ctx, `(ref, checked) => {
+					const el = window.__kite_refs && window.__kite_refs[ref];
+					if (!el) return false;
+					if (el.checked !== checked) {
+						el.checked = checked;
+						el.dispatchEvent(new Event('input', { bubbles: true }));
+						el.dispatchEvent(new Event('change', { bubbles: true }));
+					}
+					return true;
+				}`, target, checked)
+				if fillErr == nil {
+					p.invalidateCache()
+				}
+			}
+		default:
+			fillErr = p.Fill(ctx, target, f.Value)
+		}
+		if fillErr != nil {
+			res.Results = append(res.Results, FillFieldResult{Target: label, OK: false, Error: fillErr.Error()})
+			return res, fillErr
 		}
 		lastRef = target
 		valid := true
@@ -570,7 +625,10 @@ func (p *Page) SelectWith(ctx context.Context, ref string, opts SelectOptions) (
 		return nil, err
 	}
 	if res.Error != "" {
-		return nil, errors.New(res.Error)
+		if strings.Contains(res.Error, "disabled") {
+			return nil, &KiteError{Code: ErrCodeElementNotActionable, Message: res.Error, Err: ErrElementDisabled}
+		}
+		return nil, &KiteError{Code: ErrCodeInvalidArg, Message: res.Error}
 	}
 	p.invalidateCache()
 	return res.Values, nil
@@ -612,6 +670,9 @@ func (p *Page) Drag(ctx context.Context, fromRef, toRef string, timeout ...time.
 
 // ScrollIntoView scrolls ref into the viewport.
 func (p *Page) ScrollIntoView(ctx context.Context, ref string) error {
+	if err := p.checkRefGen(ref); err != nil {
+		return err
+	}
 	v, err := p.evalInternal(ctx, `ref => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return false;

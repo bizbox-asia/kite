@@ -137,6 +137,9 @@ func ResolveUploadFiles(roots []string, paths []string) ([]string, error) {
 
 // SetFiles sets the files of an <input type=file> identified by ref.
 func (p *Page) SetFiles(ctx context.Context, ref string, paths []string) error {
+	if err := p.checkRefGen(ref); err != nil {
+		return err
+	}
 	if !refPattern.MatchString(ref) {
 		return ErrUnknownRef
 	}

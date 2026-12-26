@@ -750,6 +750,9 @@ func (p *Page) GetHTML(ctx context.Context, ref string) (string, error) {
 		}
 		return v.String(), nil
 	}
+	if err := p.checkRefGen(ref); err != nil {
+		return "", err
+	}
 	v, err := p.evalInternal(ctx, `ref => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		return el ? el.outerHTML : null;

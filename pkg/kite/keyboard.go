@@ -163,14 +163,29 @@ func (p *Page) pressSequence(ctx context.Context, key string, opts KeyOptions) e
 		}
 	}
 	dispatched := append([]string(nil), held...)
+	var pressedTransient []string
+	defer func() {
+		if len(pressedTransient) == 0 {
+			return
+		}
+		rCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		for i := len(pressedTransient) - 1; i >= 0; i-- {
+			md, _ := keyDefForE(pressedTransient[i])
+			_ = p.dispatchKey(rCtx, "keyUp", md, allMask, "")
+		}
+	}()
 	for _, m := range transient {
 		dispatched = appendUniqueModifier(dispatched, m)
 		md, _ := keyDefForE(m)
 		if err := p.dispatchKey(ctx, "keyDown", md, modifiersMask(dispatched), ""); err != nil {
 			return err
 		}
+		pressedTransient = append(pressedTransient, m)
 		if opts.Delay > 0 {
-			time.Sleep(opts.Delay)
+			if err := Sleep(ctx, opts.Delay); err != nil {
+				return err
+			}
 		}
 	}
 	text := opts.Text
@@ -184,19 +199,24 @@ func (p *Page) pressSequence(ctx context.Context, key string, opts KeyOptions) e
 		return err
 	}
 	if opts.Delay > 0 {
-		time.Sleep(opts.Delay)
+		if err := Sleep(ctx, opts.Delay); err != nil {
+			return err
+		}
 	}
 	if err := p.dispatchKey(ctx, "keyUp", def, allMask, ""); err != nil {
 		return err
 	}
-	for i := len(transient) - 1; i >= 0; i-- {
-		m := transient[i]
+	for i := len(pressedTransient) - 1; i >= 0; i-- {
+		m := pressedTransient[i]
 		md, _ := keyDefForE(m)
 		if err := p.dispatchKey(ctx, "keyUp", md, allMask, ""); err != nil {
 			return err
 		}
+		pressedTransient = pressedTransient[:i]
 		if opts.Delay > 0 {
-			time.Sleep(opts.Delay)
+			if err := Sleep(ctx, opts.Delay); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
