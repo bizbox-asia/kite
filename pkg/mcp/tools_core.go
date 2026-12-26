@@ -4,16 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"regexp"
 	"time"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
 
-var urlCredRE = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@\s:]+):([^/@\s]+)@`)
-
 func scrubErrorText(s string) string {
-	return urlCredRE.ReplaceAllString(s, "${1}[redacted]:[redacted]@")
+	return kite.RedactCredentials(s)
 }
 
 func toolText(text string) ToolResult {
@@ -45,12 +42,37 @@ func toolError(err error) ToolResult {
 }
 
 // navigateResult is the structuredContent of the navigate tool. Challenge is
-// present only when a CAPTCHA/anti-bot challenge was detected; Kite never
-// attempts to bypass it.
+// present only when a CAPTCHA/anti-bot challenge was detected. Bypass fields
+// mirror the challenge outcome: without --auto-bypass they report
+// bypass_attempted=false + bypass_status="not_attempted".
 type navigateResult struct {
 	URL                  string                `json:"url"`
 	HumanHandoffRequired bool                  `json:"human_handoff_required"`
+	BypassAttempted      bool                  `json:"bypass_attempted"`
+	BypassStatus         string                `json:"bypass_status,omitempty"`
+	BypassProvider       string                `json:"bypass_provider,omitempty"`
+	BypassAttempts       int                   `json:"bypass_attempts,omitempty"`
+	BypassLatencyMs      int64                 `json:"bypass_latency_ms,omitempty"`
+	BypassError          string                `json:"bypass_error,omitempty"`
 	Challenge            *kite.ChallengeReport `json:"challenge,omitempty"`
+}
+
+// challengeTextSuffix renders the human-facing hint appended to navigate and
+// act text when a challenge was detected.
+func challengeTextSuffix(ch kite.ChallengeReport) string {
+	if !ch.Detected {
+		return ""
+	}
+	if ch.BypassStatus == kite.BypassStatusSucceeded {
+		return fmt.Sprintf(" [challenge bypassed: %s via %s]", ch.Provider, ch.BypassProvider)
+	}
+	suffix := fmt.Sprintf(" [human_handoff_required: %s (%s)]", ch.Provider, ch.Reason)
+	if ch.BypassStatus == kite.BypassStatusFailed || ch.BypassStatus == kite.BypassStatusUnsupported {
+		if ch.BypassError != "" {
+			suffix += fmt.Sprintf(" [bypass_%s: %s]", ch.BypassStatus, ch.BypassError)
+		}
+	}
+	return suffix
 }
 
 func (s *Server) callTool(ctx context.Context, name string, args map[string]any) (ToolResult, *rpcError) {
@@ -72,14 +94,18 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		}
 		msg := "Navigated to " + url
 		res := ToolResult{Content: []Content{{Type: "text", Text: msg}}}
-		if ch, cErr := p.DetectChallenge(ctx); cErr == nil {
-			if ch.Detected {
-				msg += fmt.Sprintf(" [human_handoff_required: %s (%s)]", ch.Provider, ch.Reason)
-				res.Content[0].Text = msg
-			}
+		if ch, cErr := p.HandleChallenge(ctx); cErr == nil {
+			msg += challengeTextSuffix(ch)
+			res.Content[0].Text = msg
 			nav := navigateResult{
 				URL:                  url,
 				HumanHandoffRequired: ch.HumanHandoffRequired,
+				BypassAttempted:      ch.BypassAttempted,
+				BypassStatus:         ch.BypassStatus,
+				BypassProvider:       ch.BypassProvider,
+				BypassAttempts:       ch.BypassAttempts,
+				BypassLatencyMs:      ch.BypassLatencyMs,
+				BypassError:          ch.BypassError,
 			}
 			if ch.Detected {
 				nav.Challenge = &ch

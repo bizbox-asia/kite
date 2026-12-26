@@ -549,7 +549,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		rep, err := p.DetectChallenge(ctx)
+		rep, err := p.HandleChallenge(ctx)
 		if err != nil {
 			return toolError(err), true, nil
 		}

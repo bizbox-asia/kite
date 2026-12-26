@@ -49,6 +49,9 @@ func main() {
 	allowPrivateNet := flag.Bool("allow-private-net", false, "allow navigation to loopback, private, and link-local addresses")
 	navigateSettle := flag.Bool("navigate-settle", true, "wait for adaptive DOM quiet after Navigate completes (false = return at readyState complete)")
 	callTimeout := flag.Duration("call-timeout", 0, "default per-call timeout for MCP tools/call (0 = 30s default; negative disables)")
+	autoBypass := flag.Bool("auto-bypass", false, "opt in to automatic handling of detected CAPTCHA/anti-bot challenges via a registered bypass strategy (off by default = detect + human handoff only)")
+	bypassTimeout := flag.Duration("bypass-timeout", 0, "strict per-attempt timeout for --auto-bypass (0 = 5s default)")
+	bypassMaxAttempts := flag.Int("bypass-max-attempts", 0, "maximum --auto-bypass attempts per challenge (0 = 1 default, capped at 3)")
 	flag.Parse()
 
 	var opts []kite.Option
@@ -107,6 +110,9 @@ func main() {
 		AllowPrivateNet:    *allowPrivateNet,
 		NavigateSettle:     navigateSettle,
 		CallTimeout:        *callTimeout,
+		AutoBypass:         *autoBypass,
+		BypassTimeout:      *bypassTimeout,
+		BypassMaxAttempts:  *bypassMaxAttempts,
 	}
 	server := kitemcp.New(mcpOpts)
 	if err := server.Serve(context.Background(), os.Stdin, os.Stdout); err != nil {

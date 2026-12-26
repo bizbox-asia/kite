@@ -26,7 +26,7 @@ If you hit a crash, hang, or unexpected output, please open an issue with:
 
 Pull requests are welcome for:
 - Fixing typos, clarifying examples, or improving [`README.md`](../README.md), [`docs/TOOLS.md`](TOOLS.md), [`docs/BENCHMARK.md`](BENCHMARK.md), and the cross-platform [`Makefile`](../Makefile).
-- Updating or adding localized docs (`README.vi.md`, `docs/BENCHMARK.vi.md`, `docs/CONTRIBUTING.vi.md`, ...) while keeping command flags, the tool count (`61 tool`), and benchmark numbers consistent with the English files.
+- Updating or adding localized docs (`README.vi.md`, `docs/BENCHMARK.vi.md`, `docs/CONTRIBUTING.vi.md`, ...) while keeping command flags, the tool count (`71 tool`), and benchmark numbers consistent with the English files.
 
 ---
 
@@ -39,7 +39,7 @@ Clone the repository and make sure you have the Go toolchain installed:
 - **Requirements for integration tests:** a Chromium-based browser (Chrome, Brave, Edge, or Chromium; auto-detected or set via `KITE_BROWSER`), plus optional `lighthouse` (for `lighthouse_audit`) and `ffmpeg` (for MP4 screencasts; see `KITE_FFMPEG` / `KITE_FFMPEG_ENCODER`).
 - **Packages:**
   - `pkg/kite/` — public Go browser automation core (`Browser`, `Page`, `Snapshot`, `Read`, `Wait`, `Act`, input, events, routing, storage, profile, media, trace, Lighthouse).
-  - `pkg/mcp/` — MCP stdio server: 61 tools, annotations, path confinement, tool docs generator.
+  - `pkg/mcp/` — MCP stdio server: 71 tools, annotations, path confinement, tool docs generator.
   - `internal/cdp/` — low-level CDP client (WebSocket/pipe, request multiplexing, session routing).
   - `internal/launcher/` — cross-platform Chromium discovery, launch, and profile lifecycle.
   - `cmd/kite-mcp/` — the MCP server binary; `cmd/gendocs/` — generates and checks `docs/TOOLS.md`.
@@ -88,7 +88,8 @@ make clean        # remove bin/ and dist/
 PR notes:
 - Keep each PR focused. Update [`docs/CHANGELOG.md`](CHANGELOG.md) when user-facing behavior changes.
 - `docs/TOOLS.md` is generated from tool definitions: run `make docs` (do not edit it by hand). `TestToolDocsUpToDate` fails on drift.
-- `pkg/mcp/tool_docs_test.go` verifies that [`README.md`](../README.md) documents every `kite-mcp` flag, the install command, the current tool count (`61 tool`), and each MCP client config snippet. Update the README when you add or remove flags/tools.
+- `pkg/mcp/tool_docs_test.go` verifies that [`README.md`](../README.md) documents every `kite-mcp` flag, the install command, the current tool count (`71 tool`), and each MCP client config snippet. Update the README when you add or remove flags/tools.
+- Auto-bypass tests (`pkg/kite/challenge_bypass_test.go`, `pkg/mcp/challenge_bypass_test.go`) must use mock `BypassStrategy` implementations only — never real CAPTCHA solving or external network calls in CI — and must keep covering the off-by-default contract (zero strategy calls, zero clicks, `human_handoff_required=true`).
 - Benchmark or performance claims must include exact commands and raw output; compare same-machine runs and keep vendor-published numbers separate.
 - CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) runs gofmt/vet/tidy checks, `go test ./...` on Windows/Ubuntu/macOS, `go test -race ./...` on Ubuntu, and builds `kite-mcp` for `linux`, `darwin`, and `windows`.
 - Tests launch real browser processes; make sure no stray Chrome/Chromium processes remain after a failure and remove test scratch files under `tmp/` (already gitignored).

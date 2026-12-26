@@ -1,6 +1,10 @@
 package kite
 
-import "github.com/bizbox-asia/kite/internal/proxyfwd"
+import (
+	"time"
+
+	"github.com/bizbox-asia/kite/internal/proxyfwd"
+)
 
 // Option configures Launch.
 type Option func(*config)
@@ -30,6 +34,12 @@ type config struct {
 	navigateSettle   bool
 	identityOverride bool
 	maxBodyBytes     int
+
+	autoBypass        bool
+	bypassStrategies  []BypassStrategy
+	bypassTimeout     time.Duration
+	bypassMaxAttempts int
+	bypassAudit       func(BypassAuditEvent)
 }
 
 // WithBinary sets the browser executable.
@@ -149,4 +159,38 @@ func WithCaptureBodies(maxBodyBytes int) Option {
 		}
 		c.maxBodyBytes = maxBodyBytes
 	}
+}
+
+// WithAutoBypass enables opt-in automatic handling of detected CAPTCHA and
+// anti-bot challenges on Page.HandleChallenge (and MCP navigate/act/
+// check_challenge). It is off by default: when false, challenges are only
+// reported with human_handoff_required=true and never interacted with. When
+// enabled without WithBypassStrategy, the built-in ClickCheckboxBypass
+// strategy is used.
+func WithAutoBypass(v bool) Option { return func(c *config) { c.autoBypass = v } }
+
+// WithBypassStrategy registers pluggable challenge bypass handlers. It has no
+// effect unless WithAutoBypass(true) is also set. Strategies are consulted in
+// order and the last one that Supports the detected provider wins.
+func WithBypassStrategy(strategies ...BypassStrategy) Option {
+	return func(c *config) { c.bypassStrategies = append(c.bypassStrategies, strategies...) }
+}
+
+// WithBypassTimeout sets the strict per-attempt timeout for auto-bypass
+// (default DefaultBypassTimeout = 5s).
+func WithBypassTimeout(d time.Duration) Option {
+	return func(c *config) { c.bypassTimeout = d }
+}
+
+// WithBypassMaxAttempts sets the bounded number of bypass attempts per
+// challenge (default 1, capped at MaxBypassAttempts = 3).
+func WithBypassMaxAttempts(n int) Option {
+	return func(c *config) { c.bypassMaxAttempts = n }
+}
+
+// WithBypassAudit registers a callback for every auto-bypass attempt (and for
+// unsupported providers when auto-bypass is enabled). It is never called when
+// auto-bypass is off.
+func WithBypassAudit(fn func(BypassAuditEvent)) Option {
+	return func(c *config) { c.bypassAudit = fn }
 }

@@ -651,7 +651,7 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "check_challenge",
-			Description: "Check whether the current page presents a CAPTCHA or anti-bot challenge requiring human handoff (never auto-bypasses).",
+			Description: "Check whether the current page presents a CAPTCHA or anti-bot challenge. Requires human handoff by default; with --auto-bypass enabled, runs the configured bypass strategy and reports the bypass outcome.",
 			InputSchema: objectSchema(map[string]any{}),
 		},
 		{

@@ -26,7 +26,7 @@ Nếu gặp lỗi crash, treo hoặc kết quả sai lệch, vui lòng mở issu
 
 Chào đón các Pull Request cho:
 - Sửa lỗi chính tả, làm rõ ví dụ hoặc cải thiện [`README.md`](../README.md), [`docs/TOOLS.md`](TOOLS.md), [`docs/BENCHMARK.md`](BENCHMARK.md) và [`Makefile`](../Makefile) đa nền tảng.
-- Cập nhật hoặc bổ sung tài liệu đa ngôn ngữ (`README.vi.md`, `docs/BENCHMARK.vi.md`, `docs/CONTRIBUTING.vi.md`, ...), đảm bảo giữ nguyên cờ lệnh, số lượng tool (`61 tool`) và số liệu benchmark đồng nhất với bản tiếng Anh.
+- Cập nhật hoặc bổ sung tài liệu đa ngôn ngữ (`README.vi.md`, `docs/BENCHMARK.vi.md`, `docs/CONTRIBUTING.vi.md`, ...), đảm bảo giữ nguyên cờ lệnh, số lượng tool (`71 tool`) và số liệu benchmark đồng nhất với bản tiếng Anh.
 
 ---
 
@@ -39,7 +39,7 @@ Clone kho mã nguồn và đảm bảo đã cài đặt Go toolchain:
 - **Yêu cầu cho integration test:** trình duyệt họ Chromium (Chrome, Brave, Edge hoặc Chromium; tự nhận diện hoặc đặt `KITE_BROWSER`), kèm tùy chọn `lighthouse` (cho `lighthouse_audit`) và `ffmpeg` (cho MP4 screencast; xem `KITE_FFMPEG` / `KITE_FFMPEG_ENCODER`).
 - **Các package:**
   - `pkg/kite/` — thư viện Go public: core tự động hóa trình duyệt (`Browser`, `Page`, `Snapshot`, `Read`, `Wait`, `Act`, input, events, routing, storage, profile, media, trace, Lighthouse).
-  - `pkg/mcp/` — MCP stdio server: 61 tool, annotations, path confinement, bộ sinh tài liệu tool.
+  - `pkg/mcp/` — MCP stdio server: 71 tool, annotations, path confinement, bộ sinh tài liệu tool.
   - `internal/cdp/` — CDP client tầng thấp (WebSocket/pipe, multiplex request, session routing).
   - `internal/launcher/` — tự tìm Chromium, launch và quản lý vòng đời profile đa nền tảng.
   - `cmd/kite-mcp/` — binary MCP server; `cmd/gendocs/` — sinh và kiểm tra `docs/TOOLS.md`.
@@ -88,7 +88,8 @@ make clean        # xóa bin/ và dist/
 Lưu ý khi mở PR:
 - Giữ mỗi PR tập trung vào một mục tiêu rõ ràng. Cập nhật [`docs/CHANGELOG.md`](CHANGELOG.md) khi có thay đổi hành vi người dùng.
 - `docs/TOOLS.md` được sinh từ định nghĩa tool: chạy `make docs` (không sửa tay). `TestToolDocsUpToDate` sẽ fail nếu tài liệu lệch.
-- `pkg/mcp/tool_docs_test.go` kiểm tra [`README.md`](../README.md) có đủ mọi cờ của `kite-mcp`, lệnh cài đặt, số lượng tool hiện tại (`61 tool`) và từng đoạn cấu hình MCP client. Hãy cập nhật README khi thêm/bớt cờ hoặc tool.
+- `pkg/mcp/tool_docs_test.go` kiểm tra [`README.md`](../README.md) có đủ mọi cờ của `kite-mcp`, lệnh cài đặt, số lượng tool hiện tại (`71 tool`) và từng đoạn cấu hình MCP client. Hãy cập nhật README khi thêm/bớt cờ hoặc tool.
+- Test auto-bypass (`pkg/kite/challenge_bypass_test.go`, `pkg/mcp/challenge_bypass_test.go`) chỉ được dùng `BypassStrategy` mock — không gọi dịch vụ giải CAPTCHA thật hoặc mạng ngoài trong CI — và phải luôn giữ test cho hợp đồng mặc định tắt (không gọi strategy, không click, `human_handoff_required=true`).
 - Mọi tuyên bố về benchmark/hiệu năng phải kèm lệnh chính xác và output thô; so sánh trên cùng một máy và tách riêng số liệu do nhà cung cấp công bố.
 - CI ([`.github/workflows/ci.yml`](../.github/workflows/ci.yml)) chạy kiểm tra gofmt/vet/tidy, `go test ./...` trên Windows/Ubuntu/macOS, `go test -race ./...` trên Ubuntu, và build `kite-mcp` cho `linux`, `darwin`, `windows`.
 - Test sẽ khởi chạy tiến trình trình duyệt thật; hãy chắc chắn không còn tiến trình Chrome/Chromium mồ côi sau khi test lỗi và dọn file tạm trong `tmp/` (đã nằm trong `.gitignore`).

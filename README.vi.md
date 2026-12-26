@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite — Go Browser Automation & 61-Tool MCP Server" width="760" />
+<img src="docs/assets/kite-hero.jpg" alt="Kite — Go Browser Automation & 71-Tool MCP Server" width="760" />
 
 # Kite
 
-**Lõi tự động hóa trình duyệt viết bằng Go hiệu năng cao và MCP server 61 tool giao tiếp trực tiếp qua Chrome DevTools Protocol (CDP).**
+**Lõi tự động hóa trình duyệt viết bằng Go hiệu năng cao và MCP server 71 tool giao tiếp trực tiếp qua Chrome DevTools Protocol (CDP).**
 
 *Bay theo tín hiệu của trang — không Node.js runtime, không chờ mù.*
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#tổng-quan-61-mcp-tool) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#yêu-cầu-hệ-thống) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#yêu-cầu-hệ-thống)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#tổng-quan-71-mcp-tool) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#yêu-cầu-hệ-thống) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#yêu-cầu-hệ-thống)
 
-[Tại sao chọn Kite](#-tại-sao-chọn-kite) · [Benchmark](#-benchmark) · [Năng lực lõi](#-năng-lực-lõi) · [Cài đặt nhanh](#-cài-đặt-nhanh) · [Doctor](#doctor) · [Cấu hình MCP](#-cấu-hình-mcp-client) · [Go SDK](#-dùng-từ-go) · [61 MCP Tool](#-tổng-quan-61-mcp-tool)
+[Tại sao chọn Kite](#-tại-sao-chọn-kite) · [Benchmark](#-benchmark) · [Năng lực lõi](#-năng-lực-lõi) · [Cài đặt nhanh](#-cài-đặt-nhanh) · [Doctor](#doctor) · [Cấu hình MCP](#-cấu-hình-mcp-client) · [Go SDK](#-dùng-từ-go) · [71 MCP Tool](#-tổng-quan-71-mcp-tool)
 
 [English](README.md) · **Tiếng Việt** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
@@ -25,7 +25,7 @@ Một binary Go tĩnh duy nhất nói chuyện **WebSocket hoặc Pipe CDP** tr�
 - **Tích hợp sẵn Anti-detect & `--human-input`** — tắt `Runtime` domain mặc định (không lộ `Runtime.enable`), đồng bộ UA-CH & `navigator.platform`, chặn rò rỉ WebRTC qua proxy, profile `kite-profile.json` fail-closed, cùng tùy chọn quỹ đạo chuột cubic-eased và nhịp gõ phím giống người.
 - **Nhanh hơn cả stack Rust & Node.js** — nhanh hơn **3,99×** toàn trình (**37,30×** ở bước đọc trang) so với BrowserOS neo (Rust) trên trang thật, nhờ snapshot cache phía Go và `EvalBatch` gom nhiều script trong 1 roundtrip.
 - **Chờ DOM ổn định không đoán mò** — theo dõi mutation counter ngay trong trang thay cho `sleep()` cố định, kết hợp `act` một call (hành động → chờ ổn định → kiểm tra → diff).
-- **Thiết kế cho AI agent & tối ưu token** — `read`/`snapshot` hỗ trợ phân trang, lọc phần tử ẩn và 61 MCP tool dùng chung một lõi Go.
+- **Thiết kế cho AI agent & tối ưu token** — `read`/`snapshot` hỗ trợ phân trang, lọc phần tử ẩn và 71 MCP tool dùng chung một lõi Go.
 - **Không phình Node.js** — chỉ 1 dependency ngoài (`gorilla/websocket`), cô lập file chặt chẽ bằng `os.Root`, và attach mode không phá tab người dùng.
 
 ---
@@ -341,11 +341,30 @@ b, err := kite.Connect(ctx, "ws://127.0.0.1:9222/devtools/browser/<id>")
 
 Ở attach mode, Kite không nhận quản lý hay đóng các tab sẵn có; `close_browser` chỉ detach và để trình duyệt tiếp tục chạy.
 
+Mặc định hành vi với challenge là phát hiện và nhờ người thật (human handoff). Muốn bật auto-bypass phải opt-in rõ ràng bằng `WithAutoBypass(true)` kèm một `BypassStrategy` (nếu không đăng ký strategy nào, Kite dùng strategy có sẵn `ClickCheckboxBypass`):
+
+```go
+b, err := kite.Launch(ctx,
+	kite.WithHeadless(true),
+	kite.WithAutoBypass(true),                           // opt-in rõ ràng; mặc định false
+	kite.WithBypassStrategy(kite.ClickCheckboxBypass{}), // tùy chọn: mặc định dùng bản có sẵn khi bỏ trống
+	kite.WithBypassTimeout(5*time.Second),              // timeout cứng cho mỗi lần thử
+	kite.WithBypassMaxAttempts(1),                      // số lần thử có giới hạn (tối đa 3)
+)
+
+p, err := b.Page(ctx, "https://example.com")
+rep, err := p.HandleChallenge(ctx)
+fmt.Printf("detected=%v provider=%s bypass=%s handoff=%v\n",
+	rep.Detected, rep.Provider, rep.BypassStatus, rep.HumanHandoffRequired)
+```
+
+`DetectChallenge` luôn chỉ phát hiện (không bao giờ bypass). `HandleChallenge` khi chưa opt-in trả `bypass_attempted=false`, `bypass_status="not_attempted"`, `human_handoff_required=true` và không click, không điều hướng, không gọi solver. Detection coi widget CAPTCHA đã có response token (`cf-turnstile-response`, `g-recaptcha-response`, `h-captcha-response`) là đã solved, không phải challenge đang hoạt động. Strategy trả `nil` vẫn được xác minh bằng cách phát hiện lại trên trang (dấu hiệu challenge đã mất hoặc response token đã có giá trị); nếu challenge vẫn còn thì lần thử đó bị tính là thất bại và `human_handoff_required=true`.
+
 ---
 
-## Tổng quan 61 MCP Tool
+## Tổng quan 71 MCP Tool
 
-Kite cung cấp **61 MCP tool** kèm đầy đủ JSON schema và annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). Xem tài liệu chi tiết tại [`docs/TOOLS.md`](docs/TOOLS.md).
+Kite cung cấp **71 MCP tool** kèm đầy đủ JSON schema và annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). Xem tài liệu chi tiết tại [`docs/TOOLS.md`](docs/TOOLS.md).
 
 | Nhóm | Công cụ |
 | :--- | :--- |
@@ -358,7 +377,9 @@ Kite cung cấp **61 MCP tool** kèm đầy đủ JSON schema và annotations (`
 | **Media & Chụp trang** | `screenshot`, `pdf`, `screencast_start`, `screencast_stop` |
 | **Giả lập & Profile** | `emulate`, `profile_create`, `profile_show`, `profile_export`, `profile_list` |
 
-`check_challenge` cho biết trang hiện tại có phải trang CAPTCHA/chống bot hay không (Cloudflare Turnstile, reCAPTCHA, hCaptcha, DataDome, PerimeterX, Cloudflare block, HTTP 403) và `human_handoff_required` có `true` hay không. `navigate` và `act` cũng trả `structuredContent.human_handoff_required` + `structuredContent.challenge` (đồng thời nối `[human_handoff_required: provider (reason)]` vào text). Kite **không bao giờ tự động vượt challenge**; tool dừng lại và nhờ người thật hoàn tất. Hạng mục opt-in auto-bypass được theo dõi riêng tại [issue #24](https://github.com/bizbox-asia/kite/issues/24).
+`check_challenge` cho biết trang hiện tại có phải trang CAPTCHA/chống bot hay không (Cloudflare Turnstile, reCAPTCHA, hCaptcha, DataDome, PerimeterX, Cloudflare block, HTTP 403) và `human_handoff_required` có `true` hay không. `navigate` và `act` cũng trả `structuredContent.human_handoff_required` + `structuredContent.challenge` (đồng thời nối `[human_handoff_required: provider (reason)]` vào text). `navigate`, `act` và `check_challenge` đều trả kết quả bypass (`bypass_attempted`, `bypass_status`, `bypass_provider`, `bypass_attempts`, `bypass_latency_ms`, `bypass_error`) ở cả cấp cao nhất của `structuredContent` lẫn trong object `challenge`.
+
+Mặc định Kite **không bao giờ tự động vượt challenge**: `bypass_attempted=false`, `bypass_status="not_attempted"`, `human_handoff_required=true`, không click, không điều hướng, không gọi solver. Truyền `--auto-bypass` để opt-in (issue [#24](https://github.com/bizbox-asia/kite/issues/24)): Kite chạy `BypassStrategy` đã đăng ký, mặc định dùng strategy có sẵn `click-checkbox` cho Turnstile/hCaptcha/reCAPTCHA khi chưa đăng ký strategy nào, giới hạn bởi `--bypass-timeout` (mặc định `5s`) và `--bypass-max-attempts` (mặc định `1`, tối đa `3`). Strategy có sẵn chờ widget hiển thị trong phạm vi timeout của lần thử trước khi click. Bypass thành công được xác minh bằng cách phát hiện lại (dấu hiệu challenge đã mất hoặc response token đã có giá trị) và trả `human_handoff_required=false` + `bypass_status="succeeded"`; thất bại, timeout hoặc provider không hỗ trợ vẫn giữ `human_handoff_required=true` kèm lý do đã che bí mật trong `bypass_error`. Lưu ý CAPTCHA tương tác có thể nâng từ checkbox lên thử thách chọn ảnh; khi đó strategy có sẵn sẽ thất bại an toàn và giữ nguyên human handoff. Các trang WAF block/access denied (`cloudflare`, `http-403`, `datadome`, `perimeterx`) không được strategy có sẵn xử lý và vẫn nhờ người thật trừ khi có custom strategy hỗ trợ. Mọi lần thử đều được ghi audit log ra stderr (`challenge_bypass: ...`) với thông tin nhạy cảm được che bởi `RedactCredentials`.
 
 ---
 
@@ -373,7 +394,7 @@ Kite cung cấp **61 MCP tool** kèm đầy đủ JSON schema và annotations (`
 - **Cô lập filesystem (`os.Root`)**: Mọi thao tác đọc/ghi file của MCP đều bị giam trong `--output-dir` (mặc định `<cwd>/tmp`). Đường dẫn tuyệt đối (trừ khi bật `--allow-absolute-paths`), `..` traversal, UNC/device path, tên dành riêng trên Windows, ký tự điều khiển, dấu chấm/khoảng trắng cuối tên và symlink thoát khỏi root đều bị từ chối.
 - **Quyền file tối thiểu**: File tạo mới có mode `0600`; thư mục tạo mới có mode `0700`.
 - **Kiểm soát upload**: `upload_file` và `drop` chỉ chấp nhận file thường trong `--upload-root` (tối đa 20 file, tối đa 10 MiB/file) và chặn các tên nhạy cảm (`id_rsa`, `.env`, `Login Data`, `Cookies`, `*.pem`...).
-- **Che dữ liệu nhạy cảm**: Input password được mask thành `[redacted]` trong `snapshot` và `get_attribute` (trừ khi truyền `--include-secrets`).
+- **Che dữ liệu nhạy cảm**: Input password được mask thành `[redacted]` trong `snapshot` và `get_attribute` (trừ khi truyền `--include-secrets`). Dòng audit log auto-bypass và `bypass_error` được làm sạch bằng `kite.RedactCredentials` (userinfo trong URL, tham số bí mật dạng query/form, bearer token).
 - **Ẩn danh & vệ sinh runtime**: Domain `Runtime` và `Log` tắt mặc định (`--runtime-events` để bật); chính sách chống rò rỉ WebRTC được tự động áp dụng khi dùng `--proxy`.
 
 ---
@@ -405,6 +426,9 @@ Kite cung cấp **61 MCP tool** kèm đầy đủ JSON schema và annotations (`
 | `--upload-root` | `<cwd>/uploads` | Thư mục gốc được phép cho `upload_file` và `drop` (lặp flag hoặc phân cách dấu phẩy). |
 | `--include-secrets` | `false` | Trả giá trị plaintext của input password trong `snapshot`/`get_attribute` (không khuyến nghị). |
 | `--navigate-settle` | `true` | Chờ DOM quiet (`100 ms` idle / `300 ms` mutating) sau `readyState=complete`. |
+| `--auto-bypass` | `false` | Opt-in tự động xử lý CAPTCHA/challenge đã phát hiện qua `BypassStrategy` đã đăng ký (mặc định tắt = chỉ phát hiện + nhờ người thật; không bao giờ bypass khi flag này tắt). |
+| `--bypass-timeout` | `0` | Timeout cứng cho mỗi lần thử `--auto-bypass` (`0` = mặc định `5s`). |
+| `--bypass-max-attempts` | `0` | Số lần thử `--auto-bypass` tối đa cho một challenge (`0` = mặc định `1`, tối đa `3`). |
 
 </details>
 
@@ -426,7 +450,7 @@ kite/
 │   └── gendocs/           # Tự động sinh docs/TOOLS.md từ tool definitions
 ├── pkg/
 │   ├── kite/              # Thư viện Go public (Browser, Page, Snapshot, Read, Wait, Act...)
-│   └── mcp/               # MCP server 61 tool public, path confinement, annotations, doc generator
+│   └── mcp/               # MCP server 71 tool public, path confinement, annotations, doc generator
 ├── internal/
 │   ├── cdp/               # CDP client tầng thấp (WebSocket/pipe, multiplex, session routing)
 │   └── launcher/          # Tự tìm Chromium, launch và quản lý vòng đời profile đa nền tảng
@@ -441,7 +465,7 @@ kite/
 ## Tài liệu
 
 - [`docs/BENCHMARK.vi.md`](docs/BENCHMARK.vi.md) ([English](docs/BENCHMARK.md)) — bộ benchmark đầy đủ, phương pháp đo và lệnh tái lập
-- [`docs/TOOLS.md`](docs/TOOLS.md) — tham chiếu 61 MCP tool sinh tự động (`go run ./cmd/gendocs`)
+- [`docs/TOOLS.md`](docs/TOOLS.md) — tham chiếu 71 MCP tool sinh tự động (`go run ./cmd/gendocs`)
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — lịch sử phiên bản
 - [`docs/CONTRIBUTING.vi.md`](docs/CONTRIBUTING.vi.md) ([English](docs/CONTRIBUTING.md)) — hướng dẫn báo lỗi, đóng góp, build và chạy kiểm tra trước khi mở PR
 - [`examples/README.vi.md`](examples/README.vi.md) ([English](examples/README.md)) — demo Go SDK chạy được: thông tin sách, thông tin phim và tin tức

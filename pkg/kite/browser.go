@@ -56,6 +56,7 @@ type Browser struct {
 	uploadRoots    []string
 	navigateSettle bool
 	maxBodyBytes   int
+	bypass         atomic.Pointer[autoBypassSettings]
 
 	dialog atomic.Pointer[DialogPolicy]
 
@@ -150,6 +151,13 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	b.uploadRoots = append([]string(nil), cfg.uploadRoots...)
 	b.navigateSettle = cfg.navigateSettle
 	b.maxBodyBytes = cfg.maxBodyBytes
+	b.ConfigureAutoBypass(AutoBypassConfig{
+		Enabled:     cfg.autoBypass,
+		Strategies:  append([]BypassStrategy(nil), cfg.bypassStrategies...),
+		Timeout:     cfg.bypassTimeout,
+		MaxAttempts: cfg.bypassMaxAttempts,
+		Audit:       cfg.bypassAudit,
+	})
 	if profile != nil && cfg.userDataDir != "" {
 		updated := *profile
 		updated.LastUsed = time.Now().UTC().Format(time.RFC3339Nano)

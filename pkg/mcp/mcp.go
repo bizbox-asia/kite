@@ -52,6 +52,19 @@ type Options struct {
 	// navigate, wait, lighthouse_audit, screencast_stop, and trace_stop use at
 	// least 3m.
 	CallTimeout time.Duration
+	// AutoBypass enables opt-in automatic handling of detected CAPTCHA and
+	// anti-bot challenges for navigate, act, and check_challenge. Off by
+	// default: challenges require human handoff and are never interacted with.
+	AutoBypass bool
+	// BypassStrategies are the handlers used when AutoBypass is enabled. When
+	// empty and AutoBypass is true, the built-in ClickCheckboxBypass strategy
+	// is used.
+	BypassStrategies []kite.BypassStrategy
+	// BypassTimeout bounds each bypass attempt (0 uses the Kite default 5s).
+	BypassTimeout time.Duration
+	// BypassMaxAttempts bounds attempts per challenge (0 uses the Kite default
+	// 1, capped at 3).
+	BypassMaxAttempts int
 }
 
 // Server is a minimal MCP stdio server backed by Kite.
@@ -59,6 +72,7 @@ type Server struct {
 	opts  Options
 	tools []Tool
 
+	logMu         sync.Mutex
 	mu            sync.Mutex
 	browser       *kite.Browser
 	page          *kite.Page
@@ -76,13 +90,25 @@ func New(opts Options) *Server {
 	if opts.ServerVersion == "" {
 		opts.ServerVersion = "0.1.0"
 	}
-	return &Server{
+	s := &Server{
 		opts:          opts,
 		tools:         toolDefs(),
 		pages:         map[string]*kite.Page{},
 		sessions:      map[string]*browserSession{},
 		activeSession: "default",
 	}
+	// With auto-bypass enabled, check_challenge may click/run a strategy, so it
+	// is no longer a read-only tool for this server instance.
+	if opts.AutoBypass {
+		for i := range s.tools {
+			if s.tools[i].Name == "check_challenge" && s.tools[i].Annotations != nil {
+				ann := *s.tools[i].Annotations
+				ann.ReadOnlyHint = false
+				s.tools[i].Annotations = &ann
+			}
+		}
+	}
+	return s
 }
 
 func (s *Server) pathPolicy() PathPolicy {
@@ -98,6 +124,8 @@ func (s *Server) logStderr(format string, args ...any) {
 	if w == nil {
 		w = os.Stderr
 	}
+	s.logMu.Lock()
+	defer s.logMu.Unlock()
 	_, _ = fmt.Fprintf(w, format+"\n", args...)
 }
 

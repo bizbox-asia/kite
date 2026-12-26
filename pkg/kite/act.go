@@ -24,7 +24,13 @@ type ActResult struct {
 	Action               string           `json:"action"`
 	Result               string           `json:"result"`
 	ExpectOK             bool             `json:"expectOk"`
-	HumanHandoffRequired bool             `json:"human_handoff_required,omitempty"`
+	HumanHandoffRequired bool             `json:"human_handoff_required"`
+	BypassAttempted      bool             `json:"bypass_attempted"`
+	BypassStatus         string           `json:"bypass_status,omitempty"`
+	BypassProvider       string           `json:"bypass_provider,omitempty"`
+	BypassAttempts       int              `json:"bypass_attempts,omitempty"`
+	BypassLatencyMs      int64            `json:"bypass_latency_ms,omitempty"`
+	BypassError          string           `json:"bypass_error,omitempty"`
 	Challenge            *ChallengeReport `json:"challenge,omitempty"`
 	Snapshot             string           `json:"snapshot,omitempty"`
 	Diff                 string           `json:"diff,omitempty"`
@@ -128,9 +134,17 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 
 	p.waitActReady(ctx, timeout)
 
-	if ch, err := p.DetectChallenge(ctx); err == nil && ch.Detected {
+	if ch, err := p.HandleChallenge(ctx); err == nil {
 		res.HumanHandoffRequired = ch.HumanHandoffRequired
-		res.Challenge = &ch
+		res.BypassAttempted = ch.BypassAttempted
+		res.BypassStatus = ch.BypassStatus
+		res.BypassProvider = ch.BypassProvider
+		res.BypassAttempts = ch.BypassAttempts
+		res.BypassLatencyMs = ch.BypassLatencyMs
+		res.BypassError = ch.BypassError
+		if ch.Detected {
+			res.Challenge = &ch
+		}
 	}
 
 	var expectErr error

@@ -71,6 +71,7 @@ func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.configureAutoBypass(b)
 	s.browser = b
 	s.syncActiveSessionLocked()
 	if s.opts.DownloadDir != "" {
@@ -80,6 +81,31 @@ func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
 		}
 	}
 	return b, nil
+}
+
+// configureAutoBypass applies the MCP server's opt-in auto-bypass settings and
+// audit log hook to a browser, for both launched and attached browsers.
+func (s *Server) configureAutoBypass(b *kite.Browser) {
+	if b == nil {
+		return
+	}
+	if s.opts.AutoBypass || len(s.opts.BypassStrategies) > 0 ||
+		s.opts.BypassTimeout > 0 || s.opts.BypassMaxAttempts > 0 {
+		b.ConfigureAutoBypass(kite.AutoBypassConfig{
+			Enabled:     s.opts.AutoBypass,
+			Strategies:  s.opts.BypassStrategies,
+			Timeout:     s.opts.BypassTimeout,
+			MaxAttempts: s.opts.BypassMaxAttempts,
+		})
+	}
+	b.SetBypassAudit(s.auditBypass)
+}
+
+func (s *Server) auditBypass(ev kite.BypassAuditEvent) {
+	url := kite.RedactCredentials(ev.URL)
+	errText := kite.RedactCredentials(ev.Error)
+	s.logStderr("challenge_bypass: provider=%s kind=%s strategy=%s status=%s attempt=%d latency_ms=%d url=%q error=%q",
+		ev.Provider, ev.Kind, ev.Strategy, ev.Status, ev.Attempt, ev.LatencyMs, url, errText)
 }
 
 func pageInfo(ctx context.Context, p *kite.Page) (url, title string, err error) {

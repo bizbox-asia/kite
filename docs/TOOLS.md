@@ -2326,7 +2326,7 @@ Input schema:
 ### `check_challenge`
 
 - Title: Check bot challenge
-- Description: Check whether the current page presents a CAPTCHA or anti-bot challenge requiring human handoff (never auto-bypasses).
+- Description: Check whether the current page presents a CAPTCHA or anti-bot challenge. Requires human handoff by default; with --auto-bypass enabled, runs the configured bypass strategy and reports the bypass outcome.
 - Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
 
 Input schema:

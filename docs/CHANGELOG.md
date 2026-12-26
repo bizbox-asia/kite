@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-12-26
+
+- Triển khai #24: opt-in auto-bypass cho trang challenge (mặc định vẫn tắt và không auto-bypass):
+  - `pkg/kite/bypass.go`: thêm interface `BypassStrategy` (`Name`, `Supports`, `Bypass`),
+    `BypassRegistry`, `AutoBypassConfig`, `BypassAuditEvent`, strategy có sẵn
+    `ClickCheckboxBypass` (chỉ hỗ trợ `cloudflare-turnstile`, `hcaptcha`, `recaptcha`),
+    `Browser.ConfigureAutoBypass`, `Browser.SetBypassAudit`, `RedactCredentials`, và
+    `Page.HandleChallenge`.
+  - `Page.HandleChallenge` mặc định giống `DetectChallenge` (không tương tác, không click,
+    không điều hướng, không gọi strategy); chỉ khi opt-in mới chạy strategy khớp provider,
+    timeout cứng mỗi lần thử (`DefaultBypassTimeout = 5s`), số lần thử có giới hạn
+    (`DefaultBypassMaxAttempts = 1`, tối đa `MaxBypassAttempts = 3`), và xác minh lại bằng
+    `DetectChallenge` sau khi strategy trả `nil`.
+  - `ChallengeReport` thêm `bypass_attempted`, `bypass_status`
+    (`not_attempted` / `succeeded` / `failed` / `unsupported`), `bypass_provider`,
+    `bypass_attempts`, `bypass_latency_ms`, `bypass_error`; `ActResult` và
+    `navigateResult` phơi các field tương ứng.
+  - Go options: `WithAutoBypass`, `WithBypassStrategy`, `WithBypassTimeout`,
+    `WithBypassMaxAttempts`, `WithBypassAudit`. CLI: `--auto-bypass`,
+    `--bypass-timeout`, `--bypass-max-attempts`. MCP `Options`: `AutoBypass`,
+    `BypassStrategies`, `BypassTimeout`, `BypassMaxAttempts`.
+  - MCP `navigate`, `act`, và `check_challenge` dùng `HandleChallenge`;
+    `structuredContent` trả kết quả bypass; text thêm
+    `[challenge bypassed: provider via strategy]` khi thành công hoặc
+    `[human_handoff_required: provider (reason)] [bypass_failed|bypass_unsupported: ...]`;
+    mọi lần thử đều ghi audit log ra stderr (`challenge_bypass: ...`) với credentials đã che.
+  - `DetectChallenge` vẫn thuần phát hiện và không bao giờ gọi bypass; widget đã có response token
+    (`cf-turnstile-response`, `g-recaptcha-response`, `h-captcha-response`) được coi là đã solved,
+    nhận diện hCaptcha trước wrapper `.g-recaptcha`; `ClickCheckboxBypass` chờ widget hiển thị trong
+    timeout và click đúng vùng checkbox Turnstile; verify sau bypass chấp nhận token đã được điền.
+  - Test mới: `pkg/kite/challenge_bypass_test.go` và `pkg/mcp/challenge_bypass_test.go`
+    (off-by-default, mock success, failure + redaction, timeout không treo, retry + cap,
+    unsupported provider, 403 Cloudflare/HTTP 403, built-in click-checkbox, solved widget,
+    token/offset verification, audit log, verify failure).
+  - Cập nhật `README.md`, `README.vi.md` (đồng bộ 71 tool), `docs/TOOLS.md`,
+    `docs/CONTRIBUTING.md`, `docs/CONTRIBUTING.vi.md`.
+
 ## 2026-12-25
 
 - Hoàn thiện S19 (Challenge Detection & Human-Handoff, không auto-bypass):

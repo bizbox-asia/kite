@@ -376,7 +376,7 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 				msg = "act " + action + ": " + msg
 			}
 			if res.Challenge != nil {
-				msg += fmt.Sprintf(" [human_handoff_required: %s (%s)]", res.Challenge.Provider, res.Challenge.Reason)
+				msg += challengeTextSuffix(*res.Challenge)
 			}
 			return toolError(errors.New(msg)), true, nil
 		}

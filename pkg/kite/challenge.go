@@ -4,9 +4,10 @@ import (
 	"context"
 )
 
-// ChallengeReport describes a detected anti-bot or CAPTCHA challenge on a page.
-// Kite never solves or bypasses challenges; HumanHandoffRequired signals that
-// the caller should stop and ask a human to complete the check.
+// ChallengeReport describes a detected anti-bot or CAPTCHA challenge on a page
+// and, when auto-bypass was explicitly enabled, the outcome of the bypass
+// attempt. By default Kite never interacts with a challenge: HumanHandoffRequired
+// is true and BypassStatus is BypassStatusNotAttempted.
 type ChallengeReport struct {
 	Detected             bool   `json:"detected"`
 	Kind                 string `json:"kind,omitempty"`
@@ -15,6 +16,22 @@ type ChallengeReport struct {
 	StatusCode           int    `json:"status_code,omitempty"`
 	HumanHandoffRequired bool   `json:"human_handoff_required"`
 	URL                  string `json:"url,omitempty"`
+
+	// BypassAttempted is true only when a BypassStrategy actually ran
+	// (auto-bypass opted in and a strategy supported the provider).
+	BypassAttempted bool `json:"bypass_attempted"`
+	// BypassStatus is one of not_attempted, succeeded, failed, unsupported.
+	BypassStatus string `json:"bypass_status"`
+	// BypassProvider is the Name of the strategy that handled the challenge.
+	BypassProvider string `json:"bypass_provider,omitempty"`
+	// BypassAttempts is the number of attempts made (bounded by
+	// MaxBypassAttempts).
+	BypassAttempts int `json:"bypass_attempts,omitempty"`
+	// BypassLatencyMs is the total time spent across bypass attempts.
+	BypassLatencyMs int64 `json:"bypass_latency_ms,omitempty"`
+	// BypassError is the redacted failure reason when BypassStatus is failed
+	// or unsupported.
+	BypassError string `json:"bypass_error,omitempty"`
 }
 
 // Challenge kinds reported by DetectChallenge.
@@ -32,19 +49,46 @@ const detectChallengeScript = `() => {
   const url = location.href || '';
   const title = (document.title || '').toLowerCase();
   const q = (sel) => document.querySelector(sel) !== null;
+  // A CAPTCHA widget whose response token is already populated is solved, not
+  // an active challenge.
+  const tokenPresent = (names, idPrefix) => {
+    for (const name of names) {
+      const els = document.querySelectorAll('[name="' + name + '"]');
+      for (const el of els) {
+        if (el && typeof el.value === 'string' && el.value.trim().length > 0) return true;
+      }
+    }
+    if (idPrefix) {
+      const els = document.querySelectorAll('[id^="' + idPrefix + '"]');
+      for (const el of els) {
+        if (el && typeof el.value === 'string' && el.value.trim().length > 0) return true;
+      }
+    }
+    return false;
+  };
+  const turnstileSolved = tokenPresent(['cf-turnstile-response'], 'cf-chl-widget-');
+  const recaptchaSolved = tokenPresent(['g-recaptcha-response']);
+  const hcaptchaSolved = tokenPresent(['h-captcha-response']);
   let status = 0;
   try {
     const nav = performance.getEntriesByType('navigation')[0];
     if (nav && typeof nav.responseStatus === 'number') status = nav.responseStatus;
   } catch (e) {}
-  if (q('.cf-turnstile, #challenge-running, #cf-challenge-running, iframe[src*="challenges.cloudflare.com"]') || title.includes('just a moment')) {
+  if (title.includes('just a moment')) {
     return { detected: true, kind: 'captcha', provider: 'cloudflare-turnstile', reason: 'Cloudflare Turnstile/interstitial detected', status_code: status, url };
   }
-  if (q('.g-recaptcha, iframe[src*="google.com/recaptcha"], iframe[src*="recaptcha.net"]')) {
-    return { detected: true, kind: 'captcha', provider: 'recaptcha', reason: 'reCAPTCHA widget detected', status_code: status, url };
+  if (!turnstileSolved && q('.cf-turnstile, #challenge-running, #cf-challenge-running, iframe[src*="challenges.cloudflare.com"]')) {
+    return { detected: true, kind: 'captcha', provider: 'cloudflare-turnstile', reason: 'Cloudflare Turnstile/interstitial detected', status_code: status, url };
   }
-  if (q('.h-captcha, iframe[src*="hcaptcha.com"]')) {
-    return { detected: true, kind: 'captcha', provider: 'hcaptcha', reason: 'hCaptcha widget detected', status_code: status, url };
+  const hcaptchaFrame = q('iframe[src*="hcaptcha.com"]');
+  if (q('.h-captcha') || hcaptchaFrame) {
+    if (!hcaptchaSolved) {
+      return { detected: true, kind: 'captcha', provider: 'hcaptcha', reason: 'hCaptcha widget detected', status_code: status, url };
+    }
+  }
+  if (!recaptchaSolved && (q('iframe[src*="google.com/recaptcha"], iframe[src*="recaptcha.net"], iframe[title*="reCAPTCHA"]') ||
+      (q('.g-recaptcha') && !hcaptchaFrame))) {
+    return { detected: true, kind: 'captcha', provider: 'recaptcha', reason: 'reCAPTCHA widget detected', status_code: status, url };
   }
   if (q('iframe[src*="captcha-delivery.com"], #ddv1-captcha-container')) {
     return { detected: true, kind: 'captcha', provider: 'datadome', reason: 'DataDome challenge detected', status_code: status, url };
@@ -78,7 +122,8 @@ const detectChallengeScript = `() => {
 // DetectChallenge inspects the current page for known CAPTCHA or bot-challenge
 // interstitials (Cloudflare Turnstile, reCAPTCHA, hCaptcha, DataDome,
 // PerimeterX) and for HTTP 403 challenge/access-denied pages. It only
-// reports; it never interacts with, solves or bypasses a challenge.
+// reports; it never interacts with, solves or bypasses a challenge, even when
+// auto-bypass is enabled. Use HandleChallenge to run opt-in auto-bypass.
 func (p *Page) DetectChallenge(ctx context.Context) (ChallengeReport, error) {
 	v, err := p.Eval(ctx, detectChallengeScript)
 	if err != nil {
@@ -107,5 +152,6 @@ func (p *Page) DetectChallenge(ctx context.Context) (ChallengeReport, error) {
 		rep.Kind = ChallengeKindCaptcha
 	}
 	rep.HumanHandoffRequired = rep.Detected
+	rep.BypassStatus = BypassStatusNotAttempted
 	return rep, nil
 }
