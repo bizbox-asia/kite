@@ -1017,6 +1017,20 @@ func (b *Browser) targetForSession(sessionID string) string {
 	return b.childSessions[sessionID]
 }
 
+func (b *Browser) sessionForTarget(targetID string) string {
+	if targetID == "" {
+		return ""
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for childSess, tid := range b.childTargets {
+		if tid == targetID {
+			return childSess
+		}
+	}
+	return ""
+}
+
 // pageForSession resolves the attached page for a CDP session.
 func (b *Browser) pageForSession(sessionID string) *Page {
 	b.mu.Lock()

@@ -38,10 +38,15 @@ type Page struct {
 	lastReadMut  int64
 	lastReadOpts ReadOptions
 	lastReadFull string
+	hasLastLoad  bool
+	lastLoadMut  int64
+	lastLoadKey  string
+	lastLoadRes  PageLoadResult
 
 	worldMu         sync.Mutex
 	mainFrameID     string
 	isolatedWorldID int
+	frameWorlds     map[string]int
 
 	mouseX, mouseY   float64
 	mouseInit        bool

@@ -5,7 +5,7 @@ Total: 74 tools.
 ### `navigate`
 
 - Title: Navigate to URL
-- Description: Navigate the current tab to an http(s) URL.
+- Description: Navigate the current tab to an http(s) URL, optionally returning parsed page content or structured data in the same call.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -13,6 +13,36 @@ Input schema:
 ```json
 {
   "properties": {
+    "extract": {
+      "description": "ExtractOptions when return=extract",
+      "type": "object"
+    },
+    "max_chars": {
+      "description": "Max runes for inline return=read/snapshot text",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "read_mode": {
+      "description": "Read mode when return=read: full (default), main, or article",
+      "enum": [
+        "full",
+        "main",
+        "article"
+      ],
+      "type": "string"
+    },
+    "return": {
+      "description": "Optional on-load content to return: none (default), metadata, read, snapshot, extract, or auto",
+      "enum": [
+        "none",
+        "metadata",
+        "read",
+        "snapshot",
+        "extract",
+        "auto"
+      ],
+      "type": "string"
+    },
     "url": {
       "description": "URL to open",
       "type": "string"
@@ -98,6 +128,40 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "properties": {
+    "bytes": {
+      "description": "Byte size if saved",
+      "type": "number"
+    },
+    "ref_count": {
+      "description": "Number of refs in snapshot",
+      "type": "number"
+    },
+    "saved_to": {
+      "description": "File path if saved",
+      "type": "string"
+    },
+    "title": {
+      "description": "Current page title",
+      "type": "string"
+    },
+    "tree": {
+      "description": "Rendered snapshot text",
+      "type": "string"
+    },
+    "url": {
+      "description": "Current page URL",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
 ### `list_frames`
 
 - Title: List frames
@@ -132,8 +196,28 @@ Input schema:
       "description": "Optional frame ref from list_frames (main, f1, ...) to evaluate inside",
       "type": "string"
     },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
     "ref": {
       "description": "Optional snapshot ref; passes the resolved DOM element as first argument",
+      "type": "string"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
       "type": "string"
     },
     "script": {
@@ -144,6 +228,15 @@ Input schema:
   "required": [
     "script"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "JavaScript evaluation result or saved file envelope",
   "type": "object"
 }
 ```
@@ -159,6 +252,26 @@ Input schema:
 ```json
 {
   "properties": {
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    },
     "scripts": {
       "description": "JavaScript expressions to evaluate in order",
       "items": {
@@ -170,6 +283,15 @@ Input schema:
   "required": [
     "scripts"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Batch evaluation results or saved file envelope",
   "type": "object"
 }
 ```
@@ -495,6 +617,14 @@ Input schema:
       "description": "Prepend YAML frontmatter with title and url",
       "type": "boolean"
     },
+    "metadata_format": {
+      "description": "YAML frontmatter richness: minimal (default) or rich",
+      "enum": [
+        "minimal",
+        "rich"
+      ],
+      "type": "string"
+    },
     "mode": {
       "description": "Extraction mode: full (default), main, or article",
       "enum": [
@@ -520,6 +650,10 @@ Input schema:
       "description": "CSS selector to scope the read",
       "type": "string"
     },
+    "structured": {
+      "description": "Also include metadata, jsonld, tables, links, and pagination in structuredContent",
+      "type": "boolean"
+    },
     "wait_ms": {
       "description": "Milliseconds to wait before extracting",
       "type": "number"
@@ -533,10 +667,40 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "properties": {
+    "bytes": {
+      "description": "Byte size if saved",
+      "type": "number"
+    },
+    "markdown": {
+      "description": "Extracted markdown chunk",
+      "type": "string"
+    },
+    "preview": {
+      "description": "Preview chunk when auto-saved",
+      "type": "string"
+    },
+    "saved_to": {
+      "description": "File path if saved",
+      "type": "string"
+    },
+    "truncated": {
+      "description": "True when auto-saved due to max_inline",
+      "type": "boolean"
+    }
+  },
+  "type": "object"
+}
+```
+
 ### `extract`
 
 - Title: Extract structured data
-- Description: Extract structured HTML tables or schema-mapped fields as JSON without writing custom JavaScript.
+- Description: Extract structured HTML tables, metadata, key-value groups, repeating cards, links, forms, embedded JSON, or schema-mapped fields as JSON/JSONL/CSV without writing custom JavaScript.
 - Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -544,27 +708,372 @@ Input schema:
 ```json
 {
   "properties": {
+    "auto_fields": {
+      "description": "Canonical fields to auto-map (e.g. title, price, sku, author)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "csv_safe": {
+      "description": "Neutralize spreadsheet formula prefixes in CSV output (default true)",
+      "type": "boolean"
+    },
+    "dedupe_by": {
+      "description": "Field names to deduplicate items by (or ['*'] for full item hash)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "exclude_empty": {
+      "description": "Omit empty/null fields from extracted items",
+      "type": "boolean"
+    },
     "fields": {
-      "properties": {},
+      "additionalProperties": {
+        "properties": {
+          "all": {
+            "description": "Return all matching values as an array",
+            "type": "boolean"
+          },
+          "attr": {
+            "description": "Attribute name to read instead of text",
+            "type": "string"
+          },
+          "default": {
+            "description": "Fallback value when element is missing or empty"
+          },
+          "enum": {
+            "description": "Allowed enum values",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "object"
+            },
+            "description": "Nested field definitions",
+            "type": "object"
+          },
+          "itemSelector": {
+            "description": "CSS selector for nested repeating sub-items",
+            "type": "string"
+          },
+          "max": {
+            "description": "Maximum numeric value",
+            "type": "number"
+          },
+          "min": {
+            "description": "Minimum numeric value",
+            "type": "number"
+          },
+          "nullOnMiss": {
+            "description": "Return null instead of empty string when missing",
+            "type": "boolean"
+          },
+          "pattern": {
+            "description": "Validation regexp",
+            "type": "string"
+          },
+          "ref": {
+            "description": "Bind matched element in window.__kite_refs and return eN ref",
+            "type": "boolean"
+          },
+          "regex": {
+            "description": "Go regexp to extract value before type coercion",
+            "type": "string"
+          },
+          "regexGroup": {
+            "description": "Capture group index (default 1 if present)",
+            "type": "number"
+          },
+          "required": {
+            "description": "Mark field as required",
+            "type": "boolean"
+          },
+          "resolveUrl": {
+            "description": "Resolve relative URLs against document baseURI",
+            "type": "boolean"
+          },
+          "selector": {
+            "description": "CSS selector relative to container",
+            "type": "string"
+          },
+          "selectors": {
+            "description": "Ordered fallback CSS selectors",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "textMode": {
+            "description": "Text extraction mode",
+            "enum": [
+              "inner_text",
+              "text_content",
+              "inner_html",
+              "outer_html",
+              "src_lazy"
+            ],
+            "type": "string"
+          },
+          "transforms": {
+            "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "trim": {
+            "description": "Trim whitespace (default true)",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "Coerce extracted value type",
+            "enum": [
+              "string",
+              "int",
+              "number",
+              "bool",
+              "money",
+              "date",
+              "url",
+              "html",
+              "json"
+            ],
+            "type": "string"
+          },
+          "xpath": {
+            "description": "Relative XPath expression",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Map of output field names to extraction rules",
       "type": "object"
+    },
+    "format": {
+      "description": "Output serialization format: json (default), compact, jsonl, or csv",
+      "enum": [
+        "json",
+        "compact",
+        "jsonl",
+        "csv"
+      ],
+      "type": "string"
+    },
+    "frame": {
+      "description": "Frame ref from list_frames (main, f1, ...)",
+      "type": "string"
+    },
+    "include_diagnostics": {
+      "description": "Include field-level match and warning diagnostics (default true)",
+      "type": "boolean"
     },
     "include_hidden": {
       "description": "Include display:none/visibility:hidden/content-visibility:hidden elements",
       "type": "boolean"
     },
+    "include_network_json": {
+      "description": "Correlate captured XHR JSON bodies in mode=json",
+      "type": "boolean"
+    },
+    "include_pagination": {
+      "description": "Detect pagination links, page numbers, and load-more refs",
+      "type": "boolean"
+    },
+    "item_offset": {
+      "description": "Skip the first N extracted items",
+      "type": "number"
+    },
+    "json_path": {
+      "description": "Dot/bracket JSONPath filter in mode=json",
+      "type": "string"
+    },
+    "limit": {
+      "description": "Max items to return (0 = unlimited)",
+      "type": "number"
+    },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "max_items": {
+      "description": "Maximum expected items",
+      "type": "number"
+    },
+    "max_json_bytes": {
+      "description": "Max bytes per embedded JSON source (default 1048576)",
+      "type": "number"
+    },
+    "min_items": {
+      "description": "Minimum expected items",
+      "type": "number"
+    },
     "mode": {
-      "description": "Extraction mode: tables or schema (auto-detected from fields/selector if omitted)",
+      "description": "Extraction mode: tables, schema, metadata, kv, cards, links, forms, json, state, or auto",
       "enum": [
         "tables",
-        "schema"
+        "schema",
+        "metadata",
+        "kv",
+        "cards",
+        "links",
+        "forms",
+        "json",
+        "state",
+        "auto"
       ],
       "type": "string"
+    },
+    "network_url_contains": {
+      "description": "Filter correlated network JSON by URL substring",
+      "type": "string"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "output_schema": {
+      "description": "JSON Schema to validate extracted items against",
+      "type": "object"
+    },
+    "pagination": {
+      "description": "Multi-page extraction options",
+      "properties": {
+        "max_pages": {
+          "description": "Max pages to crawl (1..20)",
+          "type": "number"
+        },
+        "next_selector": {
+          "description": "CSS selector for next page button/link",
+          "type": "string"
+        },
+        "rel_next": {
+          "description": "Follow rel=next links automatically",
+          "type": "boolean"
+        },
+        "scroll_steps": {
+          "description": "Scroll steps per page",
+          "type": "number"
+        },
+        "stop_on_no_new_items": {
+          "description": "Stop when a page adds no new items (default true)",
+          "type": "boolean"
+        },
+        "stop_on_same_url": {
+          "description": "Stop when URL repeats (default true)",
+          "type": "boolean"
+        },
+        "stop_when_empty": {
+          "description": "Stop when a page returns 0 items (default true)",
+          "type": "boolean"
+        },
+        "wait_ms": {
+          "description": "Wait ms per page",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "same_origin_only": {
+      "description": "Filter discovered links to same-origin URLs in links/auto mode",
+      "type": "boolean"
+    },
+    "save_schema_as": {
+      "description": "Save this extraction template under extract-schemas/\u003cname\u003e.json",
+      "type": "string"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    },
+    "schema_ref": {
+      "description": "Load a previously saved extraction template by name",
+      "type": "string"
+    },
+    "scroll_steps": {
+      "description": "Scroll down N viewport heights before extracting",
+      "type": "number"
+    },
+    "select_fields": {
+      "description": "Project only these field names from extracted items",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     },
     "selector": {
       "description": "CSS selector for container elements (schema) or table elements (tables)",
       "type": "string"
+    },
+    "shadow_dom": {
+      "description": "Open shadow DOM traversal: open (default) or none",
+      "enum": [
+        "open",
+        "none"
+      ],
+      "type": "string"
+    },
+    "strict_schema": {
+      "description": "Return schema_mismatch error when output_schema validation fails",
+      "type": "boolean"
+    },
+    "table_format": {
+      "description": "Table row format: rows (default), records, or both",
+      "enum": [
+        "rows",
+        "records",
+        "both"
+      ],
+      "type": "string"
+    },
+    "text_clean": {
+      "description": "Cell/text cleaning: default or raw",
+      "enum": [
+        "default",
+        "raw"
+      ],
+      "type": "string"
+    },
+    "validation_mode": {
+      "description": "Field validation mode: partial (default) or strict",
+      "enum": [
+        "partial",
+        "strict"
+      ],
+      "type": "string"
+    },
+    "wait_ms": {
+      "description": "Milliseconds to wait before extracting",
+      "type": "number"
+    },
+    "with_refs": {
+      "description": "Bind matched elements for fields with ref=true into window.__kite_refs",
+      "type": "boolean"
     }
   },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Extracted structured data or saved file envelope",
   "type": "object"
 }
 ```
@@ -596,9 +1105,25 @@ Input schema:
       "description": "Max matching lines (default 50)",
       "type": "number"
     },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
     "metadata": {
       "description": "Return structured {line, offset, text} metadata for each match",
       "type": "boolean"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
     },
     "over": {
       "description": "Where to search",
@@ -617,6 +1142,10 @@ Input schema:
       "description": "Treat pattern as a regular expression",
       "type": "boolean"
     },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    },
     "with_line_numbers": {
       "description": "Alias for metadata: return structured line and offset metadata",
       "type": "boolean"
@@ -625,6 +1154,15 @@ Input schema:
   "required": [
     "pattern"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Grep matches or saved file envelope",
   "type": "object"
 }
 ```
@@ -1318,12 +1856,32 @@ Input schema:
       "description": "Max entries to return",
       "type": "number"
     },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
     "method": {
       "description": "Filter by HTTP method (HTTP only)",
       "type": "string"
     },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
     "resource_type": {
       "description": "Filter by CDP resourceType (HTTP only)",
+      "type": "string"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
       "type": "string"
     },
     "since_seq": {
@@ -1374,6 +1932,26 @@ Input schema:
     "id": {
       "description": "Request id from list_network_requests",
       "type": "string"
+    },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
     }
   },
   "required": [
@@ -1408,6 +1986,26 @@ Input schema:
     "limit": {
       "description": "Max messages to return",
       "type": "number"
+    },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
     }
   },
   "type": "object"
@@ -1884,8 +2482,28 @@ Input schema:
 ```json
 {
   "properties": {
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
     "ref": {
       "description": "Ref from snapshot",
+      "type": "string"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
       "type": "string"
     }
   },
@@ -2157,9 +2775,25 @@ Input schema:
       ],
       "type": "string"
     },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
     "max_inline": {
-      "description": "Auto-save clipboard text when it exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
       "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
     },
     "text": {
       "description": "Text to write when action=write",
@@ -2188,11 +2822,40 @@ Input schema:
       "description": "Clear captured logs after reading",
       "type": "boolean"
     },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    },
     "since_seq": {
       "description": "Only include events with seq \u003e since_seq",
       "type": "number"
     }
   },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Unified telemetry bundle or saved file envelope",
   "type": "object"
 }
 ```
@@ -2520,7 +3183,28 @@ Input schema:
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    }
+  },
   "type": "object"
 }
 ```

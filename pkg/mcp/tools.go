@@ -4,14 +4,19 @@ func toolDefs() []Tool {
 	defs := []Tool{
 		{
 			Name:        "navigate",
-			Description: "Navigate the current tab to an http(s) URL.",
+			Description: "Navigate the current tab to an http(s) URL, optionally returning parsed page content or structured data in the same call.",
 			InputSchema: objectSchema(map[string]any{
-				"url": stringProp("URL to open"),
+				"url":       stringProp("URL to open"),
+				"return":    enumProp("Optional on-load content to return: none (default), metadata, read, snapshot, extract, or auto", "none", "metadata", "read", "snapshot", "extract", "auto"),
+				"read_mode": enumProp("Read mode when return=read: full (default), main, or article", "full", "main", "article"),
+				"extract":   map[string]any{"type": "object", "description": "ExtractOptions when return=extract"},
+				"max_chars": map[string]any{"type": "integer", "minimum": 0, "description": "Max runes for inline return=read/snapshot text"},
 			}, "url"),
 		},
 		{
-			Name:        "snapshot",
-			Description: "Capture a compact accessibility snapshot of the page. Interactive nodes carry [ref=eN] handles used by click/fill.",
+			Name:         "snapshot",
+			Description:  "Capture a compact accessibility snapshot of the page. Interactive nodes carry [ref=eN] handles used by click/fill.",
+			OutputSchema: snapshotOutputSchema(),
 			InputSchema: objectSchema(map[string]any{
 				"mode":           enumProp("Node set: full (default) or interactive only", "full", "interactive"),
 				"depth":          numberProp("Max tree depth (default 14)"),
@@ -33,21 +38,23 @@ func toolDefs() []Tool {
 			InputSchema: objectSchema(map[string]any{}),
 		},
 		{
-			Name:        "evaluate",
-			Description: "Evaluate a JavaScript expression in the page (or against a snapshot ref or frame ref). A function expression is invoked with optional args, e.g. \"k => k + 1\".",
-			InputSchema: objectSchema(map[string]any{
+			Name:         "evaluate",
+			Description:  "Evaluate a JavaScript expression in the page (or against a snapshot ref or frame ref). A function expression is invoked with optional args, e.g. \"k => k + 1\".",
+			OutputSchema: genericOutputSchema("JavaScript evaluation result or saved file envelope"),
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"script": stringProp("JavaScript expression or function"),
 				"ref":    stringProp("Optional snapshot ref; passes the resolved DOM element as first argument"),
 				"frame":  stringProp("Optional frame ref from list_frames (main, f1, ...) to evaluate inside"),
 				"args":   map[string]any{"type": "array", "description": "Optional arguments passed to a function script"},
-			}, "script"),
+			}, outputDeliveryProps()), "script"),
 		},
 		{
-			Name:        "evaluate_batch",
-			Description: "Evaluate multiple JavaScript expressions in a single CDP roundtrip and return an array of results.",
-			InputSchema: objectSchema(map[string]any{
+			Name:         "evaluate_batch",
+			Description:  "Evaluate multiple JavaScript expressions in a single CDP roundtrip and return an array of results.",
+			OutputSchema: genericOutputSchema("Batch evaluation results or saved file envelope"),
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"scripts": stringsArrayProp("JavaScript expressions to evaluate in order"),
-			}, "scripts"),
+			}, outputDeliveryProps()), "scripts"),
 		},
 		{
 			Name:        "click",
@@ -125,39 +132,87 @@ func toolDefs() []Tool {
 			}, "pattern"),
 		},
 		{
-			Name:        "read",
-			Description: "Extract the visible page (or a subtree) as compact markdown with rune-safe pagination and auto-save.",
+			Name:         "read",
+			Description:  "Extract the visible page (or a subtree) as compact markdown with rune-safe pagination and auto-save.",
+			OutputSchema: readOutputSchema(),
 			InputSchema: objectSchema(map[string]any{
-				"selector":       stringProp("CSS selector to scope the read"),
-				"offset":         numberProp("Rune offset into the markdown (default 0)"),
-				"max_chars":      numberProp("Max runes in this chunk (0 = no limit)"),
-				"save_to":        stringProp("Write the full markdown to this path (relative to --output-dir)"),
-				"max_inline":     numberProp("Auto-save full markdown to reads/ when it exceeds this many bytes (default 65536)"),
-				"closed_details": enumProp("Content of closed <details>: expand (default), mark or omit", "expand", "mark", "omit"),
-				"include_hidden": boolProp("Include display:none/visibility:hidden/content-visibility:hidden elements"),
-				"frame":          stringProp("Frame ref from list_frames (main, f1, ...)"),
-				"mode":           enumProp("Extraction mode: full (default), main, or article", "full", "main", "article"),
-				"metadata":       boolProp("Prepend YAML frontmatter with title and url"),
-				"with_refs":      boolProp("Embed inline [ref=eN] markers on interactive elements"),
-				"diff":           boolProp("Return only lines changed since the previous read on this page"),
-				"wait_ms":        numberProp("Milliseconds to wait before extracting"),
-				"scroll_steps":   numberProp("Scroll down N viewport heights before extracting so lazy content loads"),
+				"selector":        stringProp("CSS selector to scope the read"),
+				"offset":          numberProp("Rune offset into the markdown (default 0)"),
+				"max_chars":       numberProp("Max runes in this chunk (0 = no limit)"),
+				"save_to":         stringProp("Write the full markdown to this path (relative to --output-dir)"),
+				"max_inline":      numberProp("Auto-save full markdown to reads/ when it exceeds this many bytes (default 65536)"),
+				"closed_details":  enumProp("Content of closed <details>: expand (default), mark or omit", "expand", "mark", "omit"),
+				"include_hidden":  boolProp("Include display:none/visibility:hidden/content-visibility:hidden elements"),
+				"frame":           stringProp("Frame ref from list_frames (main, f1, ...)"),
+				"mode":            enumProp("Extraction mode: full (default), main, or article", "full", "main", "article"),
+				"metadata":        boolProp("Prepend YAML frontmatter with title and url"),
+				"metadata_format": enumProp("YAML frontmatter richness: minimal (default) or rich", "minimal", "rich"),
+				"with_refs":       boolProp("Embed inline [ref=eN] markers on interactive elements"),
+				"diff":            boolProp("Return only lines changed since the previous read on this page"),
+				"wait_ms":         numberProp("Milliseconds to wait before extracting"),
+				"scroll_steps":    numberProp("Scroll down N viewport heights before extracting so lazy content loads"),
+				"structured":      boolProp("Also include metadata, jsonld, tables, links, and pagination in structuredContent"),
 			}),
 		},
 		{
-			Name:        "extract",
-			Description: "Extract structured HTML tables or schema-mapped fields as JSON without writing custom JavaScript.",
-			InputSchema: objectSchema(map[string]any{
-				"mode":           enumProp("Extraction mode: tables or schema (auto-detected from fields/selector if omitted)", "tables", "schema"),
-				"selector":       stringProp("CSS selector for container elements (schema) or table elements (tables)"),
-				"fields":         objectSchema(map[string]any{}),
-				"include_hidden": boolProp("Include display:none/visibility:hidden/content-visibility:hidden elements"),
-			}),
+			Name:         "extract",
+			Description:  "Extract structured HTML tables, metadata, key-value groups, repeating cards, links, forms, embedded JSON, or schema-mapped fields as JSON/JSONL/CSV without writing custom JavaScript.",
+			OutputSchema: genericOutputSchema("Extracted structured data or saved file envelope"),
+			InputSchema: objectSchema(mergeProps(map[string]any{
+				"mode":                 enumProp("Extraction mode: tables, schema, metadata, kv, cards, links, forms, json, state, or auto", "tables", "schema", "metadata", "kv", "cards", "links", "forms", "json", "state", "auto"),
+				"selector":             stringProp("CSS selector for container elements (schema) or table elements (tables)"),
+				"fields":               extractFieldsSchema(),
+				"include_hidden":       boolProp("Include display:none/visibility:hidden/content-visibility:hidden elements"),
+				"table_format":         enumProp("Table row format: rows (default), records, or both", "rows", "records", "both"),
+				"text_clean":           enumProp("Cell/text cleaning: default or raw", "default", "raw"),
+				"include_diagnostics":  boolProp("Include field-level match and warning diagnostics (default true)"),
+				"frame":                stringProp("Frame ref from list_frames (main, f1, ...)"),
+				"shadow_dom":           enumProp("Open shadow DOM traversal: open (default) or none", "open", "none"),
+				"wait_ms":              numberProp("Milliseconds to wait before extracting"),
+				"scroll_steps":         numberProp("Scroll down N viewport heights before extracting"),
+				"limit":                numberProp("Max items to return (0 = unlimited)"),
+				"item_offset":          numberProp("Skip the first N extracted items"),
+				"auto_fields":          stringsArrayProp("Canonical fields to auto-map (e.g. title, price, sku, author)"),
+				"include_pagination":   boolProp("Detect pagination links, page numbers, and load-more refs"),
+				"same_origin_only":     boolProp("Filter discovered links to same-origin URLs in links/auto mode"),
+				"include_network_json": boolProp("Correlate captured XHR JSON bodies in mode=json"),
+				"network_url_contains": stringProp("Filter correlated network JSON by URL substring"),
+				"json_path":            stringProp("Dot/bracket JSONPath filter in mode=json"),
+				"max_json_bytes":       numberProp("Max bytes per embedded JSON source (default 1048576)"),
+				"dedupe_by":            stringsArrayProp("Field names to deduplicate items by (or ['*'] for full item hash)"),
+				"validation_mode":      enumProp("Field validation mode: partial (default) or strict", "partial", "strict"),
+				"min_items":            numberProp("Minimum expected items"),
+				"max_items":            numberProp("Maximum expected items"),
+				"output_schema":        map[string]any{"type": "object", "description": "JSON Schema to validate extracted items against"},
+				"strict_schema":        boolProp("Return schema_mismatch error when output_schema validation fails"),
+				"format":               enumProp("Output serialization format: json (default), compact, jsonl, or csv", "json", "compact", "jsonl", "csv"),
+				"csv_safe":             boolProp("Neutralize spreadsheet formula prefixes in CSV output (default true)"),
+				"select_fields":        stringsArrayProp("Project only these field names from extracted items"),
+				"exclude_empty":        boolProp("Omit empty/null fields from extracted items"),
+				"with_refs":            boolProp("Bind matched elements for fields with ref=true into window.__kite_refs"),
+				"save_schema_as":       stringProp("Save this extraction template under extract-schemas/<name>.json"),
+				"schema_ref":           stringProp("Load a previously saved extraction template by name"),
+				"pagination": map[string]any{
+					"type":        "object",
+					"description": "Multi-page extraction options",
+					"properties": map[string]any{
+						"next_selector":        stringProp("CSS selector for next page button/link"),
+						"rel_next":             boolProp("Follow rel=next links automatically"),
+						"max_pages":            numberProp("Max pages to crawl (1..20)"),
+						"wait_ms":              numberProp("Wait ms per page"),
+						"scroll_steps":         numberProp("Scroll steps per page"),
+						"stop_when_empty":      boolProp("Stop when a page returns 0 items (default true)"),
+						"stop_on_same_url":     boolProp("Stop when URL repeats (default true)"),
+						"stop_on_no_new_items": boolProp("Stop when a page adds no new items (default true)"),
+					},
+				},
+			}, outputDeliveryProps())),
 		},
 		{
-			Name:        "grep",
-			Description: "Find lines matching a pattern in the page text or the cached snapshot, optionally with line number and offset metadata.",
-			InputSchema: objectSchema(map[string]any{
+			Name:         "grep",
+			Description:  "Find lines matching a pattern in the page text or the cached snapshot, optionally with line number and offset metadata.",
+			OutputSchema: genericOutputSchema("Grep matches or saved file envelope"),
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"pattern":           stringProp("Substring (or regex) to search for"),
 				"over":              enumProp("Where to search", "content", "read", "snapshot"),
 				"regex":             boolProp("Treat pattern as a regular expression"),
@@ -167,7 +222,7 @@ func toolDefs() []Tool {
 				"frame":             stringProp("Frame ref from list_frames (main, f1, ...)"),
 				"metadata":          boolProp("Return structured {line, offset, text} metadata for each match"),
 				"with_line_numbers": boolProp("Alias for metadata: return structured line and offset metadata"),
-			}, "pattern"),
+			}, outputDeliveryProps()), "pattern"),
 		},
 		{
 			Name:        "wait",
@@ -364,7 +419,7 @@ func toolDefs() []Tool {
 		{
 			Name:        "list_network_requests",
 			Description: "List captured network requests (or WebSocket frames when type=websocket) with optional filters, capture metadata, and clear.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"type":          enumProp("Traffic type: http (default), websocket, or all", "http", "websocket", "all"),
 				"since_seq":     numberProp("Only return entries with seq > since_seq"),
 				"url_contains":  stringProp("Filter by URL substring (HTTP and WebSocket)"),
@@ -373,25 +428,25 @@ func toolDefs() []Tool {
 				"resource_type": stringProp("Filter by CDP resourceType (HTTP only)"),
 				"limit":         numberProp("Max entries to return"),
 				"clear":         boolProp("Clear captured network/console logs after reading"),
-			}),
+			}, outputDeliveryProps())),
 		},
 		{
 			Name:        "get_network_request",
 			Description: "Show one captured network request by id, with headers, optional response body, and optional body_path export.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"id":        stringProp("Request id from list_network_requests"),
 				"body":      boolProp("Include the response body (fetched on demand)"),
 				"body_path": stringProp("Write response body to this path inside --output-dir"),
-			}, "id"),
+			}, outputDeliveryProps()), "id"),
 		},
 		{
 			Name:        "list_console_messages",
 			Description: "Return captured console messages and page errors (exceptions, network/CSP log entries).",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"levels": stringsArrayProp("Optional levels to filter by, e.g. [\"error\"]"),
 				"limit":  numberProp("Max messages to return"),
 				"clear":  boolProp("Clear captured logs after reading"),
-			}),
+			}, outputDeliveryProps())),
 		},
 		{
 			Name:        "go_back",
@@ -515,9 +570,9 @@ func toolDefs() []Tool {
 		{
 			Name:        "get_html",
 			Description: "Get the outer HTML of a ref, or of the whole document when ref is omitted.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"ref": stringProp("Ref from snapshot"),
-			}),
+			}, outputDeliveryProps())),
 		},
 		{
 			Name:        "clear_cookies",
@@ -596,19 +651,19 @@ func toolDefs() []Tool {
 		{
 			Name:        "clipboard",
 			Description: "Read or write the browser clipboard (reads and writes capped at 64 KiB).",
-			InputSchema: objectSchema(map[string]any{
-				"action":     enumProp("Clipboard action", "read", "write"),
-				"text":       stringProp("Text to write when action=write"),
-				"max_inline": numberProp("Auto-save clipboard text when it exceeds this many bytes: range [1024, 4194304], default 65536"),
-			}, "action"),
+			InputSchema: objectSchema(mergeProps(map[string]any{
+				"action": enumProp("Clipboard action", "read", "write"),
+				"text":   stringProp("Text to write when action=write"),
+			}, outputDeliveryProps()), "action"),
 		},
 		{
-			Name:        "observe",
-			Description: "Return a unified telemetry bundle (console, page errors, network, WebSockets, dialogs) since a sequence cursor.",
-			InputSchema: objectSchema(map[string]any{
+			Name:         "observe",
+			Description:  "Return a unified telemetry bundle (console, page errors, network, WebSockets, dialogs) since a sequence cursor.",
+			OutputSchema: genericOutputSchema("Unified telemetry bundle or saved file envelope"),
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"since_seq": numberProp("Only include events with seq > since_seq"),
 				"clear":     boolProp("Clear captured logs after reading"),
-			}),
+			}, outputDeliveryProps())),
 		},
 		{
 			Name:        "close_browser",
@@ -704,7 +759,7 @@ func toolDefs() []Tool {
 		{
 			Name:        "fingerprint_report",
 			Description: "Run stealth self-checks (navigator.webdriver, Runtime leak, UA/platform coherence) and return fingerprint + audit telemetry.",
-			InputSchema: objectSchema(map[string]any{}),
+			InputSchema: objectSchema(outputDeliveryProps()),
 		},
 		{
 			Name:        "session",
@@ -782,4 +837,86 @@ func modifierArrayProp(desc string) map[string]any {
 		"description": desc,
 		"items":       map[string]any{"type": "string", "enum": []string{"Alt", "Control", "Meta", "Shift"}},
 	}
+}
+
+func outputDeliveryProps() map[string]any {
+	return map[string]any{
+		"save_to":    stringProp("Write full output to this path (relative to --output-dir)"),
+		"max_inline": map[string]any{"type": "number", "minimum": 1024, "maximum": 4194304, "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536"},
+		"offset":     map[string]any{"type": "integer", "minimum": 0, "description": "Rune offset into the output (default 0)"},
+		"max_chars":  map[string]any{"type": "integer", "minimum": 0, "description": "Max runes in this chunk (0 = no limit)"},
+	}
+}
+
+func mergeProps(base, extra map[string]any) map[string]any {
+	out := make(map[string]any, len(base)+len(extra))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return out
+}
+
+func extractFieldsSchema() map[string]any {
+	return map[string]any{
+		"type":        "object",
+		"description": "Map of output field names to extraction rules",
+		"additionalProperties": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"selector":     stringProp("CSS selector relative to container"),
+				"selectors":    stringsArrayProp("Ordered fallback CSS selectors"),
+				"xpath":        stringProp("Relative XPath expression"),
+				"attr":         stringProp("Attribute name to read instead of text"),
+				"textMode":     enumProp("Text extraction mode", "inner_text", "text_content", "inner_html", "outer_html", "src_lazy"),
+				"all":          boolProp("Return all matching values as an array"),
+				"type":         enumProp("Coerce extracted value type", "string", "int", "number", "bool", "money", "date", "url", "html", "json"),
+				"regex":        stringProp("Go regexp to extract value before type coercion"),
+				"regexGroup":   numberProp("Capture group index (default 1 if present)"),
+				"transforms":   stringsArrayProp("Ordered transforms: trim, collapse_ws, lower, upper, digits, split:<sep>, strip_prefix:<s>, strip_suffix:<s>"),
+				"default":      map[string]any{"description": "Fallback value when element is missing or empty"},
+				"nullOnMiss":   boolProp("Return null instead of empty string when missing"),
+				"resolveUrl":   boolProp("Resolve relative URLs against document baseURI"),
+				"itemSelector": stringProp("CSS selector for nested repeating sub-items"),
+				"fields":       map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "object"}, "description": "Nested field definitions"},
+				"required":     boolProp("Mark field as required"),
+				"pattern":      stringProp("Validation regexp"),
+				"enum":         stringsArrayProp("Allowed enum values"),
+				"min":          numberProp("Minimum numeric value"),
+				"max":          numberProp("Maximum numeric value"),
+				"trim":         boolProp("Trim whitespace (default true)"),
+				"ref":          boolProp("Bind matched element in window.__kite_refs and return eN ref"),
+			},
+		},
+	}
+}
+
+func genericOutputSchema(desc string) map[string]any {
+	return map[string]any{
+		"type":        "object",
+		"description": desc,
+	}
+}
+
+func snapshotOutputSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"url":       stringProp("Current page URL"),
+		"title":     stringProp("Current page title"),
+		"ref_count": numberProp("Number of refs in snapshot"),
+		"saved_to":  stringProp("File path if saved"),
+		"bytes":     numberProp("Byte size if saved"),
+		"tree":      stringProp("Rendered snapshot text"),
+	})
+}
+
+func readOutputSchema() map[string]any {
+	return objectSchema(map[string]any{
+		"markdown":  stringProp("Extracted markdown chunk"),
+		"saved_to":  stringProp("File path if saved"),
+		"bytes":     numberProp("Byte size if saved"),
+		"truncated": boolProp("True when auto-saved due to max_inline"),
+		"preview":   stringProp("Preview chunk when auto-saved"),
+	})
 }

@@ -57,7 +57,12 @@ func (s *Server) deliverTextOutput(args map[string]any, defaultAutoRel, data str
 		if err != nil {
 			return toolError(err)
 		}
-		return toolText(fmt.Sprintf("Saved to %s (%d bytes)", path, len(data)))
+		res := toolText(fmt.Sprintf("Saved to %s (%d bytes)", path, len(data)))
+		res.StructuredContent = map[string]any{
+			"saved_to": path,
+			"bytes":    len(data),
+		}
+		return res
 	}
 
 	offset := 0
@@ -84,7 +89,14 @@ func (s *Server) deliverTextOutput(args map[string]any, defaultAutoRel, data str
 		if err != nil {
 			return toolError(err)
 		}
+		previewMax := maxChars
+		if previewMax == 0 || previewMax > 4000 {
+			previewMax = 4000
+		}
 		preview := out
+		if utf8.RuneCountInString(preview) > previewMax {
+			preview, _, _ = sliceRunes(preview, 0, previewMax)
+		}
 		if len(preview) > 4000 {
 			for i := 4000; i > 0; i-- {
 				if utf8.ValidString(preview[:i]) {
@@ -93,7 +105,15 @@ func (s *Server) deliverTextOutput(args map[string]any, defaultAutoRel, data str
 				}
 			}
 		}
-		return toolText(fmt.Sprintf("Saved to %s (%d bytes)\n\n%s", path, len(data), preview))
+		res := toolText(fmt.Sprintf("Saved to %s (%d bytes)\n\n%s", path, len(data), preview))
+		res.StructuredContent = map[string]any{
+			"saved_to":    path,
+			"bytes":       len(data),
+			"total_chars": utf8.RuneCountInString(data),
+			"truncated":   true,
+			"preview":     preview,
+		}
+		return res
 	}
 	return toolText(out + footer)
 }

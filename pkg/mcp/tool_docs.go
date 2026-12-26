@@ -30,6 +30,15 @@ func renderToolsDoc(tools []Tool) []byte {
 		}
 		b.Write(schema)
 		b.WriteString("\n```\n\n")
+		if len(t.OutputSchema) > 0 {
+			b.WriteString("Output schema:\n\n```json\n")
+			outSchema, err := json.MarshalIndent(t.OutputSchema, "", "  ")
+			if err != nil {
+				outSchema = []byte("{}")
+			}
+			b.Write(outSchema)
+			b.WriteString("\n```\n\n")
+		}
 	}
 	return b.Bytes()
 }

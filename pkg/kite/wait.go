@@ -39,6 +39,8 @@ type WaitOptions struct {
 	URL        string
 	Frame      string
 	JS         string
+	MinCount   int
+	HasJSONLD  bool
 	Timeout    time.Duration
 }
 
@@ -47,7 +49,7 @@ type WaitOptions struct {
 // enabled, editable, checked, unchecked, stable.
 func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 	if opts.Selector == "" && opts.State == "" && opts.Text == "" && !opts.TextHidden &&
-		opts.URL == "" && opts.JS == "" {
+		opts.URL == "" && opts.JS == "" && opts.MinCount <= 0 && !opts.HasJSONLD {
 		return fmt.Errorf("wait requires selector, text, state, js, network_idle or time")
 	}
 	if opts.State != "" && opts.Selector == "" {
@@ -72,7 +74,7 @@ func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 	var lastRect []float64
 	var stableSince time.Time
 	for {
-		if opts.Selector != "" || opts.State != "" || opts.Text != "" || opts.TextHidden || opts.URL != "" || opts.Frame != "" {
+		if opts.Selector != "" || opts.State != "" || opts.Text != "" || opts.TextHidden || opts.URL != "" || opts.Frame != "" || opts.MinCount > 0 || opts.HasJSONLD {
 			v, err := p.evalInternal(ctx, waitScript, map[string]any{
 				"selector":   opts.Selector,
 				"state":      opts.State,
@@ -80,6 +82,8 @@ func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 				"textHidden": opts.TextHidden,
 				"url":        opts.URL,
 				"frame":      opts.Frame,
+				"minCount":   opts.MinCount,
+				"hasJsonld":  opts.HasJSONLD,
 			})
 			if err != nil {
 				return err
@@ -215,8 +219,30 @@ const waitScript = `(cfg) => {
       case 'stable': if (!isVisible(el)) return { ok: false, rect: null }; break;
       default: return { ok: false, rect: null };
     }
-  } else if (cfg.selector) {
+  } else if (cfg.selector && !(cfg.minCount > 0)) {
     if (!el) return { ok: false, rect: null };
+  }
+  if (cfg.minCount > 0 && cfg.selector) {
+    const all = [];
+    const collectDeep = (root, sel) => {
+      try { all.push(...root.querySelectorAll(sel)); } catch (_) {}
+      const walk = root.querySelectorAll ? root.querySelectorAll('*') : [];
+      for (const n of walk) {
+        if (n.shadowRoot) collectDeep(n.shadowRoot, sel);
+      }
+    };
+    collectDeep(doc, cfg.selector);
+    if (all.filter(isVisible).length < cfg.minCount) return { ok: false, rect: null };
+  }
+  if (cfg.hasJsonld) {
+    let foundLD = false;
+    for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+      try {
+        const t = (s.textContent || '').trim();
+        if (t && JSON.parse(t)) { foundLD = true; break; }
+      } catch (_) {}
+    }
+    if (!foundLD) return { ok: false, rect: null };
   }
   const bodyText = doc.body ? doc.body.innerText : '';
   if (cfg.textHidden) {
@@ -265,6 +291,14 @@ func (p *Page) WaitForState(ctx context.Context, selector, state string, timeout
 		state = StateVisible
 	}
 	return p.Wait(ctx, WaitOptions{Selector: selector, State: state, Timeout: timeout})
+}
+
+// WaitForItems waits until at least minCount visible elements match selector.
+func (p *Page) WaitForItems(ctx context.Context, selector string, minCount int, timeout time.Duration) error {
+	if selector == "" || minCount <= 0 {
+		return fmt.Errorf("wait: WaitForItems requires selector and minCount > 0")
+	}
+	return p.Wait(ctx, WaitOptions{Selector: selector, MinCount: minCount, Timeout: timeout})
 }
 
 // WaitForFunc waits until script evaluates to a truthy value.

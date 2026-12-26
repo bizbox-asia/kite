@@ -47,6 +47,10 @@ func toolError(err error) ToolResult {
 // bypass_attempted=false + bypass_status="not_attempted".
 type navigateResult struct {
 	URL                  string                `json:"url"`
+	FinalURL             string                `json:"final_url,omitempty"`
+	Title                string                `json:"title,omitempty"`
+	Redirected           bool                  `json:"redirected,omitempty"`
+	OnLoad               any                   `json:"on_load,omitempty"`
 	HumanHandoffRequired bool                  `json:"human_handoff_required"`
 	BypassAttempted      bool                  `json:"bypass_attempted"`
 	BypassStatus         string                `json:"bypass_status,omitempty"`
@@ -94,24 +98,78 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		}
 		msg := "Navigated to " + url
 		res := ToolResult{Content: []Content{{Type: "text", Text: msg}}}
+		var finalURL, pageTitle string
+		if info, iErr := p.Eval(ctx, `() => ({ url: location.href, title: document.title || '' })`); iErr == nil {
+			var meta struct {
+				URL   string `json:"url"`
+				Title string `json:"title"`
+			}
+			if info.Unmarshal(&meta) == nil {
+				finalURL = meta.URL
+				pageTitle = meta.Title
+			}
+		}
+		nav := navigateResult{
+			URL:        url,
+			FinalURL:   finalURL,
+			Title:      pageTitle,
+			Redirected: finalURL != "" && finalURL != url,
+		}
 		if ch, cErr := p.HandleChallenge(ctx); cErr == nil {
 			msg += challengeTextSuffix(ch)
 			res.Content[0].Text = msg
-			nav := navigateResult{
-				URL:                  url,
-				HumanHandoffRequired: ch.HumanHandoffRequired,
-				BypassAttempted:      ch.BypassAttempted,
-				BypassStatus:         ch.BypassStatus,
-				BypassProvider:       ch.BypassProvider,
-				BypassAttempts:       ch.BypassAttempts,
-				BypassLatencyMs:      ch.BypassLatencyMs,
-				BypassError:          ch.BypassError,
-			}
+			nav.HumanHandoffRequired = ch.HumanHandoffRequired
+			nav.BypassAttempted = ch.BypassAttempted
+			nav.BypassStatus = ch.BypassStatus
+			nav.BypassProvider = ch.BypassProvider
+			nav.BypassAttempts = ch.BypassAttempts
+			nav.BypassLatencyMs = ch.BypassLatencyMs
+			nav.BypassError = ch.BypassError
 			if ch.Detected {
 				nav.Challenge = &ch
 			}
-			res.StructuredContent = nav
 		}
+		retMode, _ := args["return"].(string)
+		if !nav.HumanHandoffRequired && retMode != "" && retMode != "none" {
+			maxChars := 0
+			if n, ok := numberArg(args, "max_chars"); ok && n > 0 {
+				maxChars = int(n)
+			}
+			switch retMode {
+			case "metadata":
+				if m, mErr := p.Metadata(ctx); mErr == nil {
+					nav.OnLoad = m
+				}
+			case "read":
+				readMode, _ := args["read_mode"].(string)
+				if md, rErr := p.Read(ctx, kite.ReadOptions{Mode: readMode, MaxChars: maxChars}); rErr == nil {
+					nav.OnLoad = md
+				}
+			case "snapshot":
+				if snap, sErr := p.Snapshot(ctx, kite.SnapshotOptions{IncludeSensitiveValues: s.opts.IncludeSecrets}); sErr == nil {
+					txt := snap.String()
+					if maxChars > 0 && len(txt) > maxChars {
+						txt, _, _ = sliceRunes(txt, 0, maxChars)
+					}
+					nav.OnLoad = txt
+				}
+			case "extract":
+				if exOpts, dErr := decodeArg[kite.ExtractOptions](args, "extract"); dErr == nil {
+					if ex, exErr := p.Extract(ctx, exOpts); exErr == nil {
+						nav.OnLoad = ex
+					}
+				}
+			case "auto":
+				if lr, lErr := p.ReadStructured(ctx, kite.LoadOptions{
+					IncludeMetadata:   true,
+					IncludeTables:     true,
+					IncludePagination: true,
+				}); lErr == nil {
+					nav.OnLoad = lr
+				}
+			}
+		}
+		res.StructuredContent = nav
 		return res, nil
 
 	case "snapshot":
@@ -184,10 +242,25 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			if err != nil {
 				return toolError(err), nil
 			}
-			return toolText(fmt.Sprintf("- Page URL: %s\n- Page Title: %s\n- Refs: %d\n- Snapshot saved to %s (%d bytes)",
-				snap.URL, snap.Title, snap.RefCount, path, len(rendered))), nil
+			res := toolText(fmt.Sprintf("- Page URL: %s\n- Page Title: %s\n- Refs: %d\n- Snapshot saved to %s (%d bytes)",
+				snap.URL, snap.Title, snap.RefCount, path, len(rendered)))
+			res.StructuredContent = map[string]any{
+				"url":       snap.URL,
+				"title":     snap.Title,
+				"ref_count": snap.RefCount,
+				"saved_to":  path,
+				"bytes":     len(rendered),
+			}
+			return res, nil
 		}
-		return toolText(rendered), nil
+		res := toolText(rendered)
+		res.StructuredContent = map[string]any{
+			"url":       snap.URL,
+			"title":     snap.Title,
+			"ref_count": snap.RefCount,
+			"tree":      rendered,
+		}
+		return res, nil
 
 	case "evaluate":
 		script, err := argString(args, "script")
@@ -233,7 +306,11 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 				out = "undefined"
 			}
 		}
-		return toolText(out), nil
+		res := s.deliverTextOutput(args, fmt.Sprintf("eval/eval-%d.txt", time.Now().UnixNano()), out)
+		if !res.IsError && res.StructuredContent == nil {
+			res.StructuredContent = map[string]any{"value": out}
+		}
+		return res, nil
 
 	case "evaluate_batch":
 		scripts, err := decodeArg[[]string](args, "scripts")
@@ -267,7 +344,15 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			}
 			out[i] = r.Result().String()
 		}
-		return jsonText(out), nil
+		b, mErr := json.Marshal(out)
+		if mErr != nil {
+			return toolError(mErr), nil
+		}
+		res := s.deliverTextOutput(args, fmt.Sprintf("eval/batch-%d.json", time.Now().UnixNano()), string(b))
+		if !res.IsError && res.StructuredContent == nil {
+			res.StructuredContent = map[string]any{"results": out}
+		}
+		return res, nil
 
 	case "click":
 		ref, _ := args["ref"].(string)

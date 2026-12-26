@@ -356,6 +356,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		frameArg, _ := args["frame"].(string)
 		modeArg, _ := args["mode"].(string)
 		metadata, _ := args["metadata"].(bool)
+		metadataFormat, _ := args["metadata_format"].(string)
 		withRefs, _ := args["with_refs"].(bool)
 		diffArg, _ := args["diff"].(bool)
 		waitMs := 0
@@ -371,16 +372,17 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			return toolError(err), true, nil
 		}
 		full, err := p.Read(ctx, kite.ReadOptions{
-			Selector:      selector,
-			ClosedDetails: closedDetails,
-			IncludeHidden: includeHidden,
-			Frame:         frameArg,
-			Mode:          modeArg,
-			Metadata:      metadata,
-			WithRefs:      withRefs,
-			Diff:          diffArg,
-			WaitMs:        waitMs,
-			ScrollSteps:   scrollSteps,
+			Selector:       selector,
+			ClosedDetails:  closedDetails,
+			IncludeHidden:  includeHidden,
+			Frame:          frameArg,
+			Mode:           modeArg,
+			Metadata:       metadata,
+			MetadataFormat: metadataFormat,
+			WithRefs:       withRefs,
+			Diff:           diffArg,
+			WaitMs:         waitMs,
+			ScrollSteps:    scrollSteps,
 		})
 		if err != nil {
 			return toolError(err), true, nil
@@ -391,7 +393,9 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			if err != nil {
 				return toolError(err), true, nil
 			}
-			return toolText(fmt.Sprintf("Saved read to %s (%d bytes)", path, len(full))), true, nil
+			res := toolText(fmt.Sprintf("Saved read to %s (%d bytes)", path, len(full)))
+			res.StructuredContent = map[string]any{"saved_to": path, "bytes": len(full)}
+			return res, true, nil
 		}
 		if len(full) > maxInline {
 			autoRel := fmt.Sprintf("reads/read-%d.md", time.Now().UnixNano())
@@ -404,11 +408,74 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 				previewMax = 4000
 			}
 			preview := kite.PaginateRead(full, offset, previewMax)
-			return toolText(fmt.Sprintf("Saved to %s (%d bytes)\n\n%s", path, len(full), preview)), true, nil
+			res := toolText(fmt.Sprintf("Saved to %s (%d bytes)\n\n%s", path, len(full), preview))
+			res.StructuredContent = map[string]any{
+				"saved_to":  path,
+				"bytes":     len(full),
+				"truncated": true,
+				"preview":   preview,
+			}
+			return res, true, nil
 		}
-		return toolText(kite.PaginateRead(full, offset, maxChars)), true, nil
+		chunk := kite.PaginateRead(full, offset, maxChars)
+		res := toolText(chunk)
+		sc := map[string]any{"markdown": chunk}
+		if structured, _ := args["structured"].(bool); structured {
+			if lr, lErr := p.ReadStructured(ctx, kite.LoadOptions{
+				IncludeMetadata:   true,
+				IncludeTables:     true,
+				IncludePagination: true,
+			}); lErr == nil {
+				sc["metadata"] = lr.Metadata
+				if lr.Metadata != nil {
+					sc["jsonld"] = lr.Metadata.JSONLD
+				}
+				if lr.Extract != nil {
+					sc["tables"] = lr.Extract.Tables
+				}
+				if exDisc, dErr := p.Extract(ctx, kite.ExtractOptions{Mode: "links"}); dErr == nil {
+					sc["links"] = exDisc.Links
+				}
+				sc["pagination"] = lr.Pagination
+			}
+		}
+		res.StructuredContent = sc
+		return res, true, nil
 
 	case "extract":
+		if schemaRef, _ := args["schema_ref"].(string); schemaRef != "" {
+			if err := validateSchemaName(schemaRef); err != nil {
+				return toolError(err), true, nil
+			}
+			rawSchema, _, err := s.pathPolicy().ReadFile("extract-schemas/" + schemaRef + ".json")
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			var saved map[string]any
+			if err := json.Unmarshal(rawSchema, &saved); err != nil {
+				return toolError(err), true, nil
+			}
+			for k, v := range saved {
+				if _, exists := args[k]; !exists {
+					args[k] = v
+				}
+			}
+		}
+		if saveAs, _ := args["save_schema_as"].(string); saveAs != "" {
+			if err := validateSchemaName(saveAs); err != nil {
+				return toolError(err), true, nil
+			}
+			tpl := map[string]any{}
+			for _, k := range []string{"mode", "selector", "fields", "output_schema", "dedupe_by"} {
+				if v, ok := args[k]; ok && v != nil {
+					tpl[k] = v
+				}
+			}
+			tb, _ := json.MarshalIndent(tpl, "", "  ")
+			if _, err := s.pathPolicy().WriteFile("extract-schemas/"+saveAs+".json", tb); err != nil {
+				return toolError(err), true, nil
+			}
+		}
 		p, err := s.currentPage(ctx)
 		if err != nil {
 			return toolError(err), true, nil
@@ -417,6 +484,55 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		opts.Mode, _ = args["mode"].(string)
 		opts.Selector, _ = args["selector"].(string)
 		opts.IncludeHidden, _ = args["include_hidden"].(bool)
+		opts.TableFormat, _ = args["table_format"].(string)
+		opts.TextClean, _ = args["text_clean"].(string)
+		opts.Frame, _ = args["frame"].(string)
+		opts.ShadowDOM, _ = args["shadow_dom"].(string)
+		opts.WithRefs, _ = args["with_refs"].(bool)
+		opts.IncludePagination, _ = args["include_pagination"].(bool)
+		opts.SameOriginOnly, _ = args["same_origin_only"].(bool)
+		opts.IncludeNetworkJSON, _ = args["include_network_json"].(bool)
+		opts.NetworkURLContains, _ = args["network_url_contains"].(string)
+		opts.JSONPath, _ = args["json_path"].(string)
+		opts.ValidationMode, _ = args["validation_mode"].(string)
+		if n, ok := numberArg(args, "max_json_bytes"); ok {
+			opts.MaxJSONBytes = int(n)
+		}
+		if n, ok := numberArg(args, "min_items"); ok {
+			opts.MinItems = int(n)
+		}
+		if n, ok := numberArg(args, "max_items"); ok {
+			opts.MaxItems = int(n)
+		}
+		if raw, ok := args["dedupe_by"]; ok && raw != nil {
+			db, err := decodeArg[[]string](args, "dedupe_by")
+			if err != nil {
+				return toolError(fmt.Errorf("extract: dedupe_by: %w", err)), true, nil
+			}
+			opts.DedupeBy = db
+		}
+		if raw, ok := args["auto_fields"]; ok && raw != nil {
+			af, err := decodeArg[[]string](args, "auto_fields")
+			if err != nil {
+				return toolError(fmt.Errorf("extract: auto_fields: %w", err)), true, nil
+			}
+			opts.AutoFields = af
+		}
+		if incDiag, ok := args["include_diagnostics"].(bool); ok {
+			opts.IncludeDiagnostics = &incDiag
+		}
+		if n, ok := numberArg(args, "wait_ms"); ok {
+			opts.WaitMs = int(n)
+		}
+		if n, ok := numberArg(args, "scroll_steps"); ok {
+			opts.ScrollSteps = int(n)
+		}
+		if n, ok := numberArg(args, "limit"); ok {
+			opts.Limit = int(n)
+		}
+		if n, ok := numberArg(args, "item_offset"); ok {
+			opts.ItemOffset = int(n)
+		}
 		if raw, ok := args["fields"]; ok && raw != nil {
 			fields, err := decodeArg[map[string]kite.ExtractField](args, "fields")
 			if err != nil {
@@ -424,15 +540,129 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			}
 			opts.Fields = fields
 		}
-		res, err := p.Extract(ctx, opts)
+		var res kite.ExtractResult
+		if rawPg, ok := args["pagination"]; ok && rawPg != nil {
+			pgMap, _ := rawPg.(map[string]any)
+			var pgOpts kite.PaginationOptions
+			pgOpts.NextSelector, _ = pgMap["next_selector"].(string)
+			pgOpts.RelNext, _ = pgMap["rel_next"].(bool)
+			if mp, ok := pgMap["max_pages"].(float64); ok {
+				pgOpts.MaxPages = int(mp)
+			}
+			if wm, ok := pgMap["wait_ms"].(float64); ok {
+				pgOpts.WaitMs = int(wm)
+			}
+			if ss, ok := pgMap["scroll_steps"].(float64); ok {
+				pgOpts.ScrollSteps = int(ss)
+			}
+			if b, ok := pgMap["stop_when_empty"].(bool); ok {
+				pgOpts.StopWhenEmpty = &b
+			}
+			if b, ok := pgMap["stop_on_same_url"].(bool); ok {
+				pgOpts.StopOnSameURL = &b
+			}
+			if b, ok := pgMap["stop_on_no_new_items"].(bool); ok {
+				pgOpts.StopOnNoNewItem = &b
+			}
+			res, err = p.ExtractPaginated(ctx, opts, pgOpts)
+		} else {
+			res, err = p.Extract(ctx, opts)
+		}
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		b, mErr := json.Marshal(res)
+		if !s.opts.IncludeSecrets {
+			for fi := range res.Forms {
+				for ci := range res.Forms[fi].Fields {
+					if res.Forms[fi].Fields[ci].Type == "password" && res.Forms[fi].Fields[ci].Value != "" {
+						res.Forms[fi].Fields[ci].Value = "[redacted]"
+					}
+				}
+			}
+			for ei := range res.Embedded {
+				res.Embedded[ei].Data = kite.RedactJSONSecrets(res.Embedded[ei].Data)
+			}
+		}
+
+		// Optional JSON Schema validation (output_schema + strict_schema)
+		if outSchema, ok := args["output_schema"].(map[string]any); ok && len(outSchema) > 0 {
+			var violations []SchemaViolation
+			if outSchema["type"] == "array" {
+				rawSlice := make([]any, len(res.Items))
+				for i, it := range res.Items {
+					rawSlice[i] = it
+				}
+				violations = validateJSONValue("items", outSchema, rawSlice)
+			} else {
+				for i, it := range res.Items {
+					violations = append(violations, validateJSONValue(fmt.Sprintf("items[%d]", i), outSchema, it)...)
+					if len(violations) >= 50 {
+						violations = violations[:50]
+						break
+					}
+				}
+			}
+			strict, _ := args["strict_schema"].(bool)
+			if strict && len(violations) > 0 {
+				errRes := toolError(&kite.KiteError{
+					Code:    kite.ErrCodeSchemaMismatch,
+					Message: fmt.Sprintf("extract: output_schema validation failed with %d violation(s)", len(violations)),
+				})
+				errRes.StructuredContent = map[string]any{
+					"code":       kite.ErrCodeSchemaMismatch,
+					"retryable":  false,
+					"violations": violations,
+				}
+				return errRes, true, nil
+			}
+		}
+
+		format, _ := args["format"].(string)
+		csvSafe := true
+		if v, ok := args["csv_safe"].(bool); ok {
+			csvSafe = v
+		}
+		selectFields, _ := decodeArg[[]string](args, "select_fields")
+		excludeEmpty, _ := args["exclude_empty"].(bool)
+		res = projectExtractResult(res, selectFields, excludeEmpty)
+
+		textOut, fErr := formatExtractOutput(res, format, csvSafe)
+		if fErr != nil {
+			return toolError(fErr), true, nil
+		}
+		ext := "json"
+		if format == "csv" {
+			ext = "csv"
+		} else if format == "jsonl" {
+			ext = "jsonl"
+		}
+		maxInline, mErr := parseMaxInlineArg(args)
 		if mErr != nil {
 			return toolError(mErr), true, nil
 		}
-		return s.deliverTextOutput(args, fmt.Sprintf("extract/extract-%d.json", time.Now().UnixNano()), string(b)), true, nil
+		saveTo := stringArg(args, "save_to")
+		if saveTo == "" && len(textOut) > maxInline && (format == "" || format == "json" || format == "compact") {
+			autoRel := fmt.Sprintf("extract/extract-%d.%s", time.Now().UnixNano(), ext)
+			savedPath, wErr := s.pathPolicy().WriteFile(autoRel, []byte(textOut))
+			if wErr != nil {
+				return toolError(wErr), true, nil
+			}
+			preview := previewExtractJSON(res, savedPath, 4000)
+			out := toolText(fmt.Sprintf("Saved to %s (%d bytes)\n\n%s", savedPath, len(textOut), preview))
+			out.StructuredContent = map[string]any{
+				"saved_to":    savedPath,
+				"bytes":       len(textOut),
+				"total_items": len(res.Items),
+				"truncated":   true,
+				"preview":     preview,
+			}
+			return out, true, nil
+		}
+		out := s.deliverTextOutput(args, fmt.Sprintf("extract/extract-%d.%s", time.Now().UnixNano(), ext), textOut)
+		if !out.IsError && out.StructuredContent == nil {
+			out.StructuredContent = res
+		}
+		return out, true, nil
 
 	case "grep":
 		pattern, err := argString(args, "pattern")
@@ -468,7 +698,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			if mErr != nil {
 				return toolError(mErr), true, nil
 			}
-			return s.deliverTextOutput(args, fmt.Sprintf("grep/grep-%d.json", time.Now().UnixNano()), string(b)), true, nil
+			res := s.deliverTextOutput(args, fmt.Sprintf("grep/grep-%d.json", time.Now().UnixNano()), string(b))
+			if !res.IsError && res.StructuredContent == nil {
+				res.StructuredContent = map[string]any{"matches": matches, "count": len(matches)}
+			}
+			return res, true, nil
 		}
 		lines, err := p.Grep(ctx, pattern, opts)
 		if err != nil {
@@ -478,7 +712,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if mErr != nil {
 			return toolError(mErr), true, nil
 		}
-		return s.deliverTextOutput(args, fmt.Sprintf("grep/grep-%d.json", time.Now().UnixNano()), string(b)), true, nil
+		res := s.deliverTextOutput(args, fmt.Sprintf("grep/grep-%d.json", time.Now().UnixNano()), string(b))
+		if !res.IsError && res.StructuredContent == nil {
+			res.StructuredContent = map[string]any{"lines": lines, "count": len(lines)}
+		}
+		return res, true, nil
 
 	case "get_html":
 		ref, _ := args["ref"].(string)
@@ -582,7 +820,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if mErr != nil {
 			return toolError(mErr), true, nil
 		}
-		return s.deliverTextOutput(args, fmt.Sprintf("observe/observe-%d.json", time.Now().UnixNano()), string(jb)), true, nil
+		res := s.deliverTextOutput(args, fmt.Sprintf("observe/observe-%d.json", time.Now().UnixNano()), string(jb))
+		if !res.IsError && res.StructuredContent == nil {
+			res.StructuredContent = bundle
+		}
+		return res, true, nil
 
 	case "list_network_requests":
 		b, err := s.ensureBrowser(ctx)

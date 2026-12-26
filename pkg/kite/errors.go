@@ -26,6 +26,7 @@ const (
 	ErrCodeProxyFailed          ErrorCode = "proxy_failed"
 	ErrCodeLeakDetected         ErrorCode = "leak_detected"
 	ErrCodeChallengeRequired    ErrorCode = "challenge_required"
+	ErrCodeSchemaMismatch       ErrorCode = "schema_mismatch"
 	ErrCodeRateLimited          ErrorCode = "rate_limited"
 	ErrCodeCDPError             ErrorCode = "cdp_error"
 	ErrCodeInternal             ErrorCode = "internal"

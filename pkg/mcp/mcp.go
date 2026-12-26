@@ -169,11 +169,12 @@ func (s *Server) logStderr(format string, args ...any) {
 
 // Tool is one MCP tool definition.
 type Tool struct {
-	Name        string           `json:"name"`
-	Title       string           `json:"title"`
-	Description string           `json:"description"`
-	InputSchema map[string]any   `json:"inputSchema"`
-	Annotations *ToolAnnotations `json:"annotations,omitempty"`
+	Name         string           `json:"name"`
+	Title        string           `json:"title"`
+	Description  string           `json:"description"`
+	InputSchema  map[string]any   `json:"inputSchema"`
+	OutputSchema map[string]any   `json:"outputSchema,omitempty"`
+	Annotations  *ToolAnnotations `json:"annotations,omitempty"`
 }
 
 // ToolAnnotations carries the MCP behavior hints for one tool. The boolean
@@ -469,6 +470,10 @@ func (s *Server) toolTimeout(name string, args map[string]any) time.Duration {
 	switch name {
 	case "navigate", "go_back", "go_forward", "reload", "wait", "lighthouse_audit", "screencast_stop", "trace_stop", "act":
 		if base < 3*time.Minute {
+			base = 3 * time.Minute
+		}
+	case "extract":
+		if args != nil && args["pagination"] != nil && base < 3*time.Minute {
 			base = 3 * time.Minute
 		}
 	}

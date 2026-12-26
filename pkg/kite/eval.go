@@ -29,6 +29,7 @@ func (p *Page) resetIsolatedWorld() {
 	p.worldMu.Lock()
 	p.isolatedWorldID = 0
 	p.mainFrameID = ""
+	p.frameWorlds = nil
 	p.worldMu.Unlock()
 }
 
@@ -88,7 +89,104 @@ func (p *Page) evalMainReadOnly(ctx context.Context, script string, args ...any)
 	return p.evalInContext(ctx, 0, script, args...)
 }
 
-// EvalInFrame evaluates a JavaScript expression in the document of a frame
+func (p *Page) resolveFrameSessionAndWorld(ctx context.Context, frame string) (string, int, error) {
+	if p.closed.Load() {
+		return "", 0, ErrPageClosed
+	}
+	frames, err := p.Frames(ctx)
+	if err != nil {
+		return "", 0, err
+	}
+	found := false
+	for _, f := range frames {
+		if f.Ref == frame {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return "", 0, fmt.Errorf("evaluate: frame %q not found (run list_frames)", frame)
+	}
+	worldID, err := p.ensureIsolatedWorld(ctx)
+	if err != nil {
+		return "", 0, err
+	}
+	var objRes struct {
+		Result struct {
+			ObjectID string `json:"objectId"`
+		} `json:"result"`
+		ExceptionDetails *struct {
+			Text string `json:"text"`
+		} `json:"exceptionDetails"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", map[string]any{
+		"expression":    fmt.Sprintf(`window.__kite_frames && window.__kite_frames[%q]`, frame),
+		"contextId":     worldID,
+		"returnByValue": false,
+	}, &objRes); err != nil {
+		return "", 0, err
+	}
+	if objRes.ExceptionDetails != nil || objRes.Result.ObjectID == "" {
+		return "", 0, fmt.Errorf("evaluate: frame %q not found", frame)
+	}
+	defer p.releaseObject(objRes.Result.ObjectID)
+	var desc struct {
+		Node struct {
+			FrameID string `json:"frameId"`
+		} `json:"node"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "DOM.describeNode", map[string]any{
+		"objectId": objRes.Result.ObjectID,
+	}, &desc); err != nil {
+		return "", 0, err
+	}
+	if desc.Node.FrameID == "" {
+		return "", 0, fmt.Errorf("evaluate: frame %q has no frame id", frame)
+	}
+	targetSession := p.SessionID
+	if childSess := p.b.sessionForTarget(desc.Node.FrameID); childSess != "" {
+		targetSession = childSess
+	}
+	cacheKey := targetSession + ":" + desc.Node.FrameID
+	p.worldMu.Lock()
+	if p.frameWorlds != nil {
+		if cid := p.frameWorlds[cacheKey]; cid != 0 {
+			p.worldMu.Unlock()
+			return targetSession, cid, nil
+		}
+	}
+	p.worldMu.Unlock()
+
+	var childWorld struct {
+		ExecutionContextID int `json:"executionContextId"`
+	}
+	if err := p.b.conn.Call(ctx, targetSession, "Page.createIsolatedWorld", map[string]any{
+		"frameId":             desc.Node.FrameID,
+		"worldName":           "",
+		"grantUniveralAccess": true,
+	}, &childWorld); err != nil {
+		return "", 0, err
+	}
+	p.worldMu.Lock()
+	if p.frameWorlds == nil {
+		p.frameWorlds = map[string]int{}
+	}
+	p.frameWorlds[cacheKey] = childWorld.ExecutionContextID
+	p.worldMu.Unlock()
+	return targetSession, childWorld.ExecutionContextID, nil
+}
+
+func (p *Page) evalReadOnlyInFrame(ctx context.Context, frame, script string, args ...any) (Value, error) {
+	if frame == "" || frame == "main" {
+		return p.evalInternal(ctx, script, args...)
+	}
+	targetSession, contextID, err := p.resolveFrameSessionAndWorld(ctx, frame)
+	if err != nil {
+		return Value{}, err
+	}
+	return p.evalInSessionContext(ctx, targetSession, contextID, script, args...)
+}
+
 // ref from Frames ("main", "f1", ...). Use "main" or an empty frame to
 // evaluate in the page's main world.
 func (p *Page) EvalInFrame(ctx context.Context, frame, script string, args ...any) (Value, error) {
@@ -189,6 +287,10 @@ func (p *Page) evalInternal(ctx context.Context, script string, args ...any) (Va
 }
 
 func (p *Page) evalInContext(ctx context.Context, contextID int, script string, args ...any) (Value, error) {
+	return p.evalInSessionContext(ctx, p.SessionID, contextID, script, args...)
+}
+
+func (p *Page) evalInSessionContext(ctx context.Context, sessionID string, contextID int, script string, args ...any) (Value, error) {
 	if p.closed.Load() {
 		return Value{}, ErrPageClosed
 	}
@@ -211,7 +313,7 @@ func (p *Page) evalInContext(ctx context.Context, contextID int, script string, 
 		ReturnByValue: true,
 		AwaitPromise:  true,
 	}
-	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", params, &res); err != nil {
+	if err := p.b.conn.Call(ctx, sessionID, "Runtime.evaluate", params, &res); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 			termCtx, termCancel := context.WithTimeout(context.Background(), time.Second)
 			_ = p.b.conn.Call(termCtx, p.SessionID, "Runtime.terminateExecution", nil, nil)

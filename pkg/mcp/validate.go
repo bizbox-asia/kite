@@ -4,8 +4,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
+	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
@@ -285,4 +288,144 @@ func levenshtein(a, b string) int {
 		prev, curr = curr, prev
 	}
 	return prev[lb]
+}
+
+// SchemaViolation describes one JSON Schema validation failure on extracted output.
+type SchemaViolation struct {
+	Path    string `json:"path"`
+	Rule    string `json:"rule"`
+	Message string `json:"message"`
+}
+
+func validateJSONValue(path string, schema map[string]any, v any) []SchemaViolation {
+	var out []SchemaViolation
+	validateJSONRec(path, schema, v, &out)
+	if len(out) > 50 {
+		out = out[:50]
+	}
+	return out
+}
+
+func validateJSONRec(path string, schema map[string]any, v any, out *[]SchemaViolation) {
+	if len(schema) == 0 || len(*out) >= 50 {
+		return
+	}
+	add := func(rule, msg string) {
+		if len(*out) < 50 {
+			*out = append(*out, SchemaViolation{Path: path, Rule: rule, Message: msg})
+		}
+	}
+	if typ, ok := schema["type"].(string); ok && typ != "" {
+		if !matchesJSONType(v, typ) {
+			add("type", fmt.Sprintf("expected %s", typ))
+			return
+		}
+	}
+	if enumSlice, ok := schema["enum"].([]any); ok && len(enumSlice) > 0 {
+		matched := false
+		for _, ev := range enumSlice {
+			if fmt.Sprint(ev) == fmt.Sprint(v) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			add("enum", "value not in allowed enum")
+		}
+	}
+	switch tv := v.(type) {
+	case string:
+		if minL, ok := toFloat64Bound(schema["minLength"]); ok && float64(len([]rune(tv))) < minL {
+			add("minLength", fmt.Sprintf("length < %v", minL))
+		}
+		if maxL, ok := toFloat64Bound(schema["maxLength"]); ok && float64(len([]rune(tv))) > maxL {
+			add("maxLength", fmt.Sprintf("length > %v", maxL))
+		}
+		if pat, ok := schema["pattern"].(string); ok && pat != "" {
+			if re, err := regexp.Compile(pat); err == nil && !re.MatchString(tv) {
+				add("pattern", fmt.Sprintf("does not match %q", pat))
+			}
+		}
+		if fmtName, ok := schema["format"].(string); ok && fmtName != "" {
+			switch fmtName {
+			case "uri":
+				if u, err := url.Parse(tv); err != nil || !u.IsAbs() {
+					add("format", "invalid uri")
+				}
+			case "date-time":
+				if _, err := time.Parse(time.RFC3339, tv); err != nil {
+					add("format", "invalid date-time")
+				}
+			}
+		}
+	case float64:
+		if minV, ok := toFloat64Bound(schema["minimum"]); ok && tv < minV {
+			add("minimum", fmt.Sprintf("%v < %v", tv, minV))
+		}
+		if maxV, ok := toFloat64Bound(schema["maximum"]); ok && tv > maxV {
+			add("maximum", fmt.Sprintf("%v > %v", tv, maxV))
+		}
+	case []any:
+		if minI, ok := toFloat64Bound(schema["minItems"]); ok && float64(len(tv)) < minI {
+			add("minItems", fmt.Sprintf("len %d < %v", len(tv), minI))
+		}
+		if maxI, ok := toFloat64Bound(schema["maxItems"]); ok && float64(len(tv)) > maxI {
+			add("maxItems", fmt.Sprintf("len %d > %v", len(tv), maxI))
+		}
+		if itemSchema, ok := schema["items"].(map[string]any); ok {
+			for i, el := range tv {
+				validateJSONRec(fmt.Sprintf("%s[%d]", path, i), itemSchema, el, out)
+			}
+		}
+	case map[string]any:
+		for _, reqKey := range stringSliceFromSchema(schema["required"]) {
+			if val, exists := tv[reqKey]; !exists || val == nil || val == "" {
+				p := reqKey
+				if path != "" {
+					p = path + "." + reqKey
+				}
+				if len(*out) < 50 {
+					*out = append(*out, SchemaViolation{Path: p, Rule: "required", Message: fmt.Sprintf("missing required field %q", reqKey)})
+				}
+			}
+		}
+		if props, ok := schema["properties"].(map[string]any); ok {
+			for k, val := range tv {
+				if pSchema, exists := props[k].(map[string]any); exists {
+					p := k
+					if path != "" {
+						p = path + "." + k
+					}
+					validateJSONRec(p, pSchema, val, out)
+				}
+			}
+		}
+	}
+}
+
+func matchesJSONType(v any, typ string) bool {
+	if v == nil {
+		return typ == "null"
+	}
+	switch typ {
+	case "string":
+		_, ok := v.(string)
+		return ok
+	case "boolean":
+		_, ok := v.(bool)
+		return ok
+	case "number":
+		_, ok := toFloat64Bound(v)
+		return ok
+	case "integer":
+		f, ok := toFloat64Bound(v)
+		return ok && f == float64(int64(f))
+	case "array":
+		_, ok := v.([]any)
+		return ok
+	case "object":
+		_, ok := v.(map[string]any)
+		return ok
+	}
+	return true
 }

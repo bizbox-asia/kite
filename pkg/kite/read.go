@@ -32,6 +32,8 @@ type ReadOptions struct {
 	Mode string
 	// Metadata prepends a YAML frontmatter header with title and url.
 	Metadata bool
+	// MetadataFormat controls YAML frontmatter richness: "" / "minimal" (default) or "rich".
+	MetadataFormat string
 	// WithRefs embeds inline [ref=eN] markers on interactive elements.
 	WithRefs bool
 	// Diff returns only lines changed since the previous Read on this page.
@@ -200,13 +202,14 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 		full = cached
 	} else {
 		v, err := p.evalInternal(ctx, readScript, map[string]any{
-			"selector":      opt.Selector,
-			"closedDetails": closed,
-			"includeHidden": opt.IncludeHidden,
-			"frame":         opt.Frame,
-			"mode":          opt.Mode,
-			"metadata":      opt.Metadata,
-			"withRefs":      opt.WithRefs,
+			"selector":       opt.Selector,
+			"closedDetails":  closed,
+			"includeHidden":  opt.IncludeHidden,
+			"frame":          opt.Frame,
+			"mode":           opt.Mode,
+			"metadata":       opt.Metadata,
+			"metadataFormat": opt.MetadataFormat,
+			"withRefs":       opt.WithRefs,
 		})
 		if err != nil {
 			return "", err
@@ -255,7 +258,28 @@ const readScript = `(opts) => {
   if (opts.selector) {
     root = doc.querySelector(opts.selector);
   } else if (articleMode) {
-    root = doc.querySelector('article, main, [role="main"]') || doc.body;
+    const mains = Array.from(doc.querySelectorAll('main, [role="main"]'));
+    if (mains.length === 1 && ((mains[0].innerText || mains[0].textContent || '').trim().length >= 200)) {
+      root = mains[0];
+    } else {
+      const bpRe = /\b(nav|aside|footer|comment|sidebar|related|cookie|banner)\b/i;
+      let best = null, bestScore = -1;
+      for (const el of doc.querySelectorAll('article, main, section, div')) {
+        if (el.closest && el.closest('aside, nav, footer')) continue;
+        const t = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
+        if (t.length < 100) continue;
+        let linkChars = 0;
+        for (const a of el.querySelectorAll('a')) {
+          linkChars += ((a.innerText || a.textContent || '').trim()).length;
+        }
+        const linkDensity = Math.min(1, linkChars / Math.max(1, t.length));
+        const sig = (el.id || '') + ' ' + (el.className || '') + ' ' + (el.getAttribute('role') || '');
+        const penalty = bpRe.test(sig) ? 500 : 0;
+        const score = t.length * (1 - linkDensity) - penalty;
+        if (score > bestScore) { bestScore = score; best = el; }
+      }
+      root = best || doc.querySelector('article, main, [role="main"]') || doc.body;
+    }
   } else {
     root = doc.body;
   }
@@ -297,6 +321,9 @@ const readScript = `(opts) => {
     return r ? boilerplateRoles.has(r) : false;
   };
   const isHidden = (el) => {
+    if (!includeHidden && el.getAttribute && (el.getAttribute('aria-hidden') === 'true' || el.hasAttribute('inert'))) {
+      return true;
+    }
     const cs = getComputedStyle(el);
     return cs.display === 'none' ||
       cs.visibility === 'hidden' || cs.visibility === 'collapse' ||
@@ -463,7 +490,36 @@ const readScript = `(opts) => {
   if (opts.metadata) {
     const title = JSON.stringify(String(doc.title || ''));
     const url = JSON.stringify(String(doc.location ? doc.location.href : ''));
-    const hdr = '---\ntitle: ' + title + '\nurl: ' + url + '\n---\n\n';
+    let hdr = '---\ntitle: ' + title + '\nurl: ' + url;
+    if (opts.metadataFormat === 'rich') {
+      const metaVal = (sel) => {
+        const el = doc.querySelector(sel);
+        return el ? String(el.getAttribute('content') || el.getAttribute('href') || '').trim() : '';
+      };
+      const addField = (k, v) => { if (v) hdr += '\n' + k + ': ' + JSON.stringify(v); };
+      addField('description', metaVal('meta[name="description"], meta[property="og:description"]'));
+      addField('author', metaVal('meta[name="author"], meta[name="article:author"]'));
+      addField('canonical', metaVal('link[rel="canonical"]'));
+      addField('lang', (doc.documentElement && doc.documentElement.lang) || '');
+      addField('published_at', metaVal('meta[name="article:published_time"], meta[property="article:published_time"], meta[name="date"]'));
+      addField('site_name', metaVal('meta[property="og:site_name"]'));
+      addField('image', metaVal('meta[property="og:image"], meta[name="twitter:image"]'));
+      const types = [];
+      for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+        try {
+          const parsed = JSON.parse((s.textContent || '').trim());
+          const nodes = Array.isArray(parsed) ? parsed : (Array.isArray(parsed['@graph']) ? parsed['@graph'] : [parsed]);
+          for (const n of nodes) {
+            if (n && n['@type']) {
+              const ts = Array.isArray(n['@type']) ? n['@type'] : [n['@type']];
+              for (const t of ts) if (t && !types.includes(t)) types.push(t);
+            }
+          }
+        } catch (_) {}
+      }
+      if (types.length) hdr += '\nschema_types: ' + JSON.stringify(types);
+    }
+    hdr += '\n---\n\n';
     res = hdr + res;
   }
   if (withRefs) window.__kite_refs = refs;
