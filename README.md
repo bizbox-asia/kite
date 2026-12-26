@@ -1,18 +1,14 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite — Go Browser Automation & 61-Tool MCP Server" width="760" />
+<img src="docs/assets/kite-hero.jpg" alt="Kite — Go Browser Automation & 71-Tool MCP Server" width="760" />
 
 # Kite
 
-**High-speed Go browser automation core and 61-tool MCP server built directly on Chrome DevTools Protocol (CDP).**
+Go browser automation core and 71-tool MCP server built directly on Chrome DevTools Protocol (CDP).
 
-*Built to fly on the page's own signals — zero Node.js overhead, zero blind sleeps.*
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements)
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements)
-
-[Why Kite](#-why-kite) · [Benchmarks](#-benchmarks) · [Capabilities](#-core-capabilities) · [Quick Start](#-quick-start) · [Doctor](#doctor) · [MCP Setup](#-mcp-client-setup) · [Go SDK](#-go-sdk) · [61 MCP Tools](#-mcp-tools-overview)
-
-**English** · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
+[Why Kite](#why-kite) · [Benchmarks](#benchmarks) · [Capabilities](#core-capabilities) · [Quick Start](#quick-start) · [Doctor](#doctor) · [MCP Setup](#mcp-client-setup) · [Go SDK](#go-sdk) · [71 MCP Tools](#mcp-tools-overview)
 
 </div>
 
@@ -25,7 +21,7 @@ A single static Go binary talking **WebSocket or Pipe CDP** directly to Chromium
 - **Stealth & `--human-input` built in** — `Runtime` domain off by default (no `Runtime.enable` leak), coherent UA-CH & `navigator.platform`, WebRTC proxy leak policy, fail-closed `kite-profile.json` profiles, and opt-in cubic-eased mouse trajectories + human typing cadence.
 - **Faster than Rust & Node.js stacks** — **3.99×** faster end-to-end (**37.30×** faster page read) vs BrowserOS neo (Rust) on live pages, powered by Go-side snapshot caching and batched CDP evaluation (`EvalBatch`).
 - **Zero-guesswork DOM settle** — tracks in-page mutation counters instead of fixed sleeps, paired with single-call `act` (action → settle → verify → diff).
-- **Agent-first & token-budget-aware** — paginated `read`/`snapshot`, visibility pruning, and 61 annotated MCP tools sharing one Go core.
+- **Agent-first & token-budget-aware** — paginated `read`/`snapshot`, visibility pruning, and 71 annotated MCP tools sharing one Go core.
 - **Zero Node.js bloat** — single external dependency (`gorilla/websocket`), strict `os.Root` path confinement, and non-destructive attach mode.
 
 ---
@@ -341,6 +337,25 @@ b, err := kite.Connect(ctx, "ws://127.0.0.1:9222/devtools/browser/<id>")
 
 In attach mode, Kite never adopts or closes pre-existing user tabs; `close_browser` detaches cleanly and leaves the browser running.
 
+Challenge handling is detect-and-handoff by default. Opting in to auto-bypass requires `WithAutoBypass(true)` and a `BypassStrategy` (the built-in `ClickCheckboxBypass` is used when no strategy is registered):
+
+```go
+b, err := kite.Launch(ctx,
+	kite.WithHeadless(true),
+	kite.WithAutoBypass(true),                           // explicit opt-in; default false
+	kite.WithBypassStrategy(kite.ClickCheckboxBypass{}), // optional: built-in default when omitted
+	kite.WithBypassTimeout(5*time.Second),              // strict per-attempt timeout
+	kite.WithBypassMaxAttempts(1),                      // bounded retries (max 3)
+)
+
+p, err := b.Page(ctx, "https://example.com")
+rep, err := p.HandleChallenge(ctx)
+fmt.Printf("detected=%v provider=%s bypass=%s handoff=%v\n",
+	rep.Detected, rep.Provider, rep.BypassStatus, rep.HumanHandoffRequired)
+```
+
+`DetectChallenge` always remains pure detection (never bypasses). `HandleChallenge` without opt-in returns `bypass_attempted=false`, `bypass_status="not_attempted"`, `human_handoff_required=true` and performs zero clicks, navigations, or solver calls. A strategy that returns `nil` is still verified by re-detecting the page; if the challenge remains, the attempt is reported as failed with `human_handoff_required=true`.
+
 ---
 
 ## MCP Tools Overview
@@ -358,7 +373,9 @@ Kite exposes **71 tools** with full JSON schemas and MCP annotations (`readOnlyH
 | **Media & Capture** | `screenshot`, `pdf`, `screencast_start`, `screencast_stop` |
 | **Emulation & Profiles** | `emulate`, `profile_create`, `profile_show`, `profile_export`, `profile_list` |
 
-`check_challenge` reports whether the current page is a CAPTCHA/anti-bot challenge (Cloudflare Turnstile, reCAPTCHA, hCaptcha, DataDome, PerimeterX, Cloudflare block, HTTP 403) and whether `human_handoff_required` is true. `navigate` and `act` also return `structuredContent.human_handoff_required` + `structuredContent.challenge` (and append `[human_handoff_required: provider (reason)]` to the text). Kite **never auto-bypasses** challenges; it stops and asks a human to complete the check. Opt-in auto-bypass is tracked separately in [issue #24](https://github.com/bizbox-asia/kite/issues/24).
+`check_challenge` reports whether the current page is a CAPTCHA/anti-bot challenge (Cloudflare Turnstile, reCAPTCHA, hCaptcha, DataDome, PerimeterX, Cloudflare block, HTTP 403) and whether `human_handoff_required` is true. `navigate` and `act` also return `structuredContent.human_handoff_required` + `structuredContent.challenge` (and append `[human_handoff_required: provider (reason)]` to the text). `navigate`, `act`, and `check_challenge` expose the bypass outcome (`bypass_attempted`, `bypass_status`, `bypass_provider`, `bypass_attempts`, `bypass_latency_ms`, `bypass_error`) both at the top level of their `structuredContent` and inside the `challenge` object.
+
+By default Kite **never auto-bypasses** challenges: `bypass_attempted=false`, `bypass_status="not_attempted"`, `human_handoff_required=true`, with zero clicks, navigation, or solver calls. Passing `--auto-bypass` (issue [#24](https://github.com/bizbox-asia/kite/issues/24)) opts in: Kite runs a registered `BypassStrategy`, defaulting to the built-in `click-checkbox` strategy for Turnstile/hCaptcha/reCAPTCHA when no strategy is registered, bounded by `--bypass-timeout` (default `5s`) and `--bypass-max-attempts` (default `1`, capped at `3`). A successful bypass is verified by re-detection and sets `human_handoff_required=false` + `bypass_status="succeeded"`; failed, timed-out, or unsupported providers keep `human_handoff_required=true` with the redacted reason in `bypass_error`. WAF block/access-denied pages (`cloudflare`, `http-403`, `datadome`, `perimeterx`) are never handled by the built-in strategy and stay human-handoff unless a custom strategy supports them. Every attempt is audit-logged to stderr (`challenge_bypass: ...`) with credentials redacted via `RedactCredentials`.
 
 ---
 
@@ -373,7 +390,7 @@ Kite exposes **71 tools** with full JSON schemas and MCP annotations (`readOnlyH
 - **Filesystem confinement (`os.Root`)**: All MCP file reads/writes are confined to `--output-dir` (default `<cwd>/tmp/`). Absolute paths (unless `--allow-absolute-paths`), `..` traversal, UNC/device paths, reserved Windows names, control characters, trailing dots/spaces, and symlink escapes are rejected.
 - **Least-privilege permissions**: Created files use mode `0600`; created directories use mode `0700`.
 - **Upload guardrails**: `upload_file` and `drop` only accept regular files inside `--upload-root` (max 20 files, max 10 MiB per file) and block sensitive filenames (`id_rsa`, `.env`, `Login Data`, `Cookies`, `*.pem`, etc.).
-- **Secret redaction**: Password inputs are masked as `[redacted]` in `snapshot` and `get_attribute` unless `--include-secrets` is explicitly passed.
+- **Secret redaction**: Password inputs are masked as `[redacted]` in `snapshot` and `get_attribute` unless `--include-secrets` is explicitly passed. Auto-bypass audit log lines and `bypass_error` values are scrubbed with `kite.RedactCredentials` (URL userinfo, secret query/form parameters, bearer tokens).
 - **Anti-detect & runtime hygiene**: `Runtime` and `Log` CDP domains are disabled by default (`--runtime-events` opts in) to avoid detection tells; WebRTC leak policies are applied automatically with `--proxy`.
 
 ---
@@ -409,6 +426,9 @@ Kite exposes **71 tools** with full JSON schemas and MCP annotations (`readOnlyH
 | `--download-dir` | `""` | Opt in to browser downloads inside `--output-dir` (disabled by default). |
 | `--call-timeout` | `0` | Default per-call timeout for MCP `tools/call` (`0` = 30s default; negative disables). |
 | `--navigate-settle` | `true` | Wait for DOM quiet (`100 ms` idle / `300 ms` mutating) after `readyState=complete`. |
+| `--auto-bypass` | `false` | Opt in to automatic handling of detected CAPTCHA/anti-bot challenges via a registered `BypassStrategy` (off by default = detect + human handoff only; never bypasses when false). |
+| `--bypass-timeout` | `0` | Strict per-attempt timeout for `--auto-bypass` (`0` = `5s` default). |
+| `--bypass-max-attempts` | `0` | Maximum `--auto-bypass` attempts per challenge (`0` = `1` default, capped at `3`). |
 
 </details>
 
@@ -430,7 +450,7 @@ kite/
 │   └── gendocs/           # Auto-generates docs/TOOLS.md from tool definitions
 ├── pkg/
 │   ├── kite/              # Public Go browser automation core (Browser, Page, Snapshot, Read, Wait, Act...)
-│   └── mcp/               # Public 61-tool MCP server, path confinement, annotations, doc generator
+│   └── mcp/               # Public 71-tool MCP server, path confinement, annotations, doc generator
 ├── internal/
 │   ├── cdp/               # Low-level CDP client (WebSocket/pipe, multiplexing, session routing)
 │   └── launcher/          # Cross-platform Chromium discovery, launch, and profile lifecycle
@@ -445,7 +465,7 @@ kite/
 ## Documentation
 
 - [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)) — full benchmark suite, methodology, and reproduction commands
-- [`docs/TOOLS.md`](docs/TOOLS.md) — auto-generated reference for all 61 MCP tools (`go run ./cmd/gendocs`)
+- [`docs/TOOLS.md`](docs/TOOLS.md) — auto-generated reference for all 71 MCP tools (`go run ./cmd/gendocs`)
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — release history
 - [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)) — how to report bugs, contribute, build, and run checks before opening a PR
 - [`examples/README.md`](examples/README.md) ([Tiếng Việt](examples/README.vi.md)) — runnable Go SDK demos: book info, movie info, and news extraction
