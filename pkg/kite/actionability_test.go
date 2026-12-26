@@ -30,8 +30,8 @@ func TestClickReportsObscured(t *testing.T) {
 	if err == nil {
 		t.Fatal("click through overlay should fail")
 	}
-	if !errors.Is(err, ErrUnknownRef) {
-		t.Fatalf("error does not wrap ErrUnknownRef: %v", err)
+	if !errors.Is(err, ErrElementObscured) {
+		t.Fatalf("error does not wrap ErrElementObscured: %v", err)
 	}
 	if !strings.Contains(err.Error(), "obscured") || !strings.Contains(err.Error(), "overlay") {
 		t.Fatalf("error = %v, want obscured/overlay", err)

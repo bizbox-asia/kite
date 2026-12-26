@@ -63,6 +63,12 @@ func TestSnapshotMaxInlineValidation(t *testing.T) {
 	invalid := []any{-1, 0, 1, 1023, 4194305, 1e12, "abc"}
 	for i, v := range invalid {
 		msg := callErrorText(t, h, 10+i, "snapshot", map[string]any{"max_inline": v})
+		if v == "abc" {
+			if !strings.Contains(msg, "max_inline") || !strings.Contains(msg, "expected number") {
+				t.Errorf("max_inline %v error = %q", v, msg)
+			}
+			continue
+		}
 		if !strings.Contains(msg, "max_inline") || !strings.Contains(msg, "1024") || !strings.Contains(msg, "4194304") {
 			t.Errorf("max_inline %v error = %q", v, msg)
 		}

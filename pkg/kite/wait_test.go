@@ -23,7 +23,7 @@ func TestActionAutoWait(t *testing.T) {
 	ref := refAfter(t, snap.Tree, `button "Late"`)
 
 	// Too short: the button is still disabled, so the action must time out.
-	if err := p.Click(ctx, ref, 100*time.Millisecond); !errors.Is(err, ErrUnknownRef) {
+	if err := p.Click(ctx, ref, 100*time.Millisecond); !errors.Is(err, ErrElementDisabled) {
 		t.Fatalf("short timeout err = %v", err)
 	}
 	// Long enough: the button enables after 400 ms.

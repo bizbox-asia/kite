@@ -233,8 +233,11 @@ func TestAttachModeNewTabOwnedAndClosable(t *testing.T) {
 	}
 	ownedRaw := rawAttachMCP(t, ctx, proc.WSURL, ownedID)
 	defer ownedRaw.conn.Close()
-	if got := ownedRaw.eval(t, ctx, "typeof window.__kite_mut"); got != "object" {
-		t.Fatalf("owned tab __kite_mut = %v, want object", got)
+	if got := ownedRaw.eval(t, ctx, "typeof window.__kite_mut"); got != "undefined" {
+		t.Fatalf("owned tab main-world __kite_mut = %v, want undefined (isolated world)", got)
+	}
+	if snapText := callOKText(t, h, 2, "snapshot", map[string]any{}); snapText == "" {
+		t.Fatal("snapshot on owned tab returned empty")
 	}
 	closeText := callOKText(t, h, 3, "tabs", map[string]any{"action": "close", "id": ownedID})
 	if closeText != "Closed page "+ownedID {

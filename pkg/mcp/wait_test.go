@@ -30,7 +30,7 @@ func TestMCPWaitValidation(t *testing.T) {
 	if msg := callErrorText(t, h, 22, "wait", map[string]any{"state": "visible"}); !strings.Contains(msg, "state requires selector") {
 		t.Errorf("state without selector error = %q", msg)
 	}
-	if msg := callErrorText(t, h, 23, "wait", map[string]any{"selector": "#x", "state": "bogus"}); !strings.Contains(msg, "unknown state") {
+	if msg := callErrorText(t, h, 23, "wait", map[string]any{"selector": "#x", "state": "bogus"}); !strings.Contains(msg, "state") || !strings.Contains(msg, "bogus") {
 		t.Errorf("bogus state error = %q", msg)
 	}
 	if msg := callErrorText(t, h, 24, "wait", map[string]any{"selector": "#x", "text_hidden": true}); !strings.Contains(msg, "text") {

@@ -1,6 +1,6 @@
 # Kite MCP Tools
 
-Total: 71 tools.
+Total: 74 tools.
 
 ### `navigate`
 
@@ -116,7 +116,7 @@ Input schema:
 ### `evaluate`
 
 - Title: Evaluate JavaScript
-- Description: Evaluate a JavaScript expression in the page. A function expression is invoked with optional args, e.g. "k => k + 1".
+- Description: Evaluate a JavaScript expression in the page (or against a snapshot ref). A function expression is invoked with optional args, e.g. "k => k + 1".
 - Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -127,6 +127,10 @@ Input schema:
     "args": {
       "description": "Optional arguments passed to a function script",
       "type": "array"
+    },
+    "ref": {
+      "description": "Optional snapshot ref; passes the resolved DOM element as first argument",
+      "type": "string"
     },
     "script": {
       "description": "JavaScript expression or function",
@@ -375,6 +379,10 @@ Input schema:
       "description": "Assert ref/selector enabled state",
       "type": "boolean"
     },
+    "frame": {
+      "description": "Frame ref from list_frames (main, f1, ...)",
+      "type": "string"
+    },
     "ref": {
       "description": "Ref that must exist",
       "type": "string"
@@ -447,6 +455,10 @@ Input schema:
       ],
       "type": "string"
     },
+    "diff": {
+      "description": "Return only lines changed since the previous read on this page",
+      "type": "boolean"
+    },
     "frame": {
       "description": "Frame ref from list_frames (main, f1, ...)",
       "type": "string"
@@ -484,9 +496,17 @@ Input schema:
       "description": "Write the full markdown to this path (relative to --output-dir)",
       "type": "string"
     },
+    "scroll_steps": {
+      "description": "Scroll down N viewport heights before extracting so lazy content loads",
+      "type": "number"
+    },
     "selector": {
       "description": "CSS selector to scope the read",
       "type": "string"
+    },
+    "wait_ms": {
+      "description": "Milliseconds to wait before extracting",
+      "type": "number"
     },
     "with_refs": {
       "description": "Embed inline [ref=eN] markers on interactive elements",
@@ -544,6 +564,18 @@ Input schema:
 ```json
 {
   "properties": {
+    "case_sensitive": {
+      "description": "Make substring and regex matching case-sensitive",
+      "type": "boolean"
+    },
+    "context": {
+      "description": "Lines of surrounding context before and after each match (default 0)",
+      "type": "number"
+    },
+    "frame": {
+      "description": "Frame ref from list_frames (main, f1, ...)",
+      "type": "string"
+    },
     "limit": {
       "description": "Max matching lines (default 50)",
       "type": "number"
@@ -552,6 +584,7 @@ Input schema:
       "description": "Where to search",
       "enum": [
         "content",
+        "read",
         "snapshot"
       ],
       "type": "string"
@@ -561,7 +594,7 @@ Input schema:
       "type": "string"
     },
     "regex": {
-      "description": "Treat pattern as a case-insensitive regular expression",
+      "description": "Treat pattern as a regular expression",
       "type": "boolean"
     }
   },
@@ -1617,9 +1650,17 @@ Input schema:
 ```json
 {
   "properties": {
+    "case_insensitive": {
+      "description": "Match option values/texts case-insensitively",
+      "type": "boolean"
+    },
     "ref": {
       "description": "Ref of the select element",
       "type": "string"
+    },
+    "timeout_ms": {
+      "description": "Max time to wait for the ref to be actionable (default 5000)",
+      "type": "number"
     },
     "values": {
       "description": "Option values or texts to select",
@@ -1731,7 +1772,7 @@ Input schema:
 ### `handle_dialog`
 
 - Title: Handle dialog
-- Description: Set how the next JavaScript dialog (alert/confirm/prompt) is answered. Default is accept.
+- Description: Set how JavaScript dialogs (alert/confirm/prompt/beforeunload) are answered, or list captured dialog events. Default is deny (accept=false).
 - Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -1740,7 +1781,25 @@ Input schema:
 {
   "properties": {
     "accept": {
-      "description": "true to accept, false to dismiss",
+      "description": "true to accept, false to dismiss (default false)",
+      "type": "boolean"
+    },
+    "dialog_type": {
+      "description": "Optional dialog type filter",
+      "enum": [
+        "alert",
+        "confirm",
+        "prompt",
+        "beforeunload"
+      ],
+      "type": "string"
+    },
+    "list": {
+      "description": "Return logged dialog events instead of changing policy",
+      "type": "boolean"
+    },
+    "one_shot": {
+      "description": "Revert to deny-by-default after handling one matching dialog",
       "type": "boolean"
     },
     "prompt_text": {
@@ -1909,7 +1968,7 @@ Input schema:
 ### `emulate`
 
 - Title: Emulate device or network
-- Description: Emulate media/color scheme, user agent, network conditions or geolocation. Only the groups present in the arguments are applied.
+- Description: Emulate device preset, viewport/DPR/touch, media/color scheme, user agent, network conditions or geolocation. Only the groups present in the arguments are applied.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`
 
 Input schema:
@@ -1929,8 +1988,29 @@ Input schema:
       ],
       "type": "string"
     },
+    "device": {
+      "description": "Device preset",
+      "enum": [
+        "iphone-15",
+        "pixel-8",
+        "ipad"
+      ],
+      "type": "string"
+    },
+    "device_scale_factor": {
+      "description": "Device pixel ratio (default 1)",
+      "type": "number"
+    },
     "download_kbps": {
       "description": "Download speed in kilobit/s",
+      "type": "number"
+    },
+    "has_touch": {
+      "description": "Enable touch event emulation",
+      "type": "boolean"
+    },
+    "height": {
+      "description": "Viewport height in CSS pixels",
       "type": "number"
     },
     "latency_ms": {
@@ -1953,6 +2033,10 @@ Input schema:
       ],
       "type": "string"
     },
+    "mobile": {
+      "description": "Emulate mobile viewport and touch",
+      "type": "boolean"
+    },
     "offline": {
       "description": "Cut the network entirely",
       "type": "boolean"
@@ -1964,6 +2048,104 @@ Input schema:
     "user_agent": {
       "description": "User agent override",
       "type": "string"
+    },
+    "width": {
+      "description": "Viewport width in CSS pixels",
+      "type": "number"
+    }
+  },
+  "type": "object"
+}
+```
+
+### `permissions`
+
+- Title: Manage browser permissions
+- Description: Grant, deny, or reset browser permissions for an origin.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "action": {
+      "description": "Permission action",
+      "enum": [
+        "grant",
+        "deny",
+        "reset"
+      ],
+      "type": "string"
+    },
+    "origin": {
+      "description": "Origin URL (optional; defaults to all/current)",
+      "type": "string"
+    },
+    "permissions": {
+      "description": "Permission names (e.g. geolocation, notifications, clipboardReadWrite)",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "action"
+  ],
+  "type": "object"
+}
+```
+
+### `clipboard`
+
+- Title: Read or write clipboard
+- Description: Read or write the browser clipboard (writes capped at 64 KiB).
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "action": {
+      "description": "Clipboard action",
+      "enum": [
+        "read",
+        "write"
+      ],
+      "type": "string"
+    },
+    "text": {
+      "description": "Text to write when action=write",
+      "type": "string"
+    }
+  },
+  "required": [
+    "action"
+  ],
+  "type": "object"
+}
+```
+
+### `observe`
+
+- Title: Observe unified telemetry
+- Description: Return a unified telemetry bundle (console, page errors, network, WebSockets, dialogs) since a sequence cursor.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "clear": {
+      "description": "Clear captured logs after reading",
+      "type": "boolean"
+    },
+    "since_seq": {
+      "description": "Only include events with seq \u003e since_seq",
+      "type": "number"
     }
   },
   "type": "object"

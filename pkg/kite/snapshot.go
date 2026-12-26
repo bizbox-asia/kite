@@ -363,7 +363,7 @@ func (p *Page) liveGetAttribute(ctx context.Context, ref, name string) (string, 
 	p.mu.RLock()
 	includeSensitive := p.includeSensitive
 	p.mu.RUnlock()
-	v, err := p.Eval(ctx, `(ref, name, includeSensitive) => {
+	v, err := p.evalInternal(ctx, `(ref, name, includeSensitive) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return { found: false };
 		if (name === 'value' && el.tagName.toLowerCase() === 'input' &&
@@ -798,7 +798,7 @@ func normalizeClosedDetails(v string) (string, error) {
 // ComputedStyle returns the computed CSS properties of ref. When properties
 // is non-empty only those are returned.
 func (p *Page) ComputedStyle(ctx context.Context, ref string, properties ...string) (map[string]string, error) {
-	v, err := p.Eval(ctx, `(ref, props) => {
+	v, err := p.evalInternal(ctx, `(ref, props) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return null;
 		const cs = getComputedStyle(el);

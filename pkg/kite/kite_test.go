@@ -146,7 +146,7 @@ func TestSnapshotRefsAndActions(t *testing.T) {
 	if err := p.Navigate(ctx, base+"/form"); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Click(ctx, buttonRef, 100*time.Millisecond); !errors.Is(err, ErrUnknownRef) {
+	if err := p.Click(ctx, buttonRef, 100*time.Millisecond); !errors.Is(err, ErrStaleRef) {
 		t.Fatalf("stale ref err = %v", err)
 	}
 }

@@ -73,7 +73,7 @@ func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 	var stableSince time.Time
 	for {
 		if opts.Selector != "" || opts.State != "" || opts.Text != "" || opts.TextHidden || opts.URL != "" || opts.Frame != "" {
-			v, err := p.Eval(ctx, waitScript, map[string]any{
+			v, err := p.evalInternal(ctx, waitScript, map[string]any{
 				"selector":   opts.Selector,
 				"state":      opts.State,
 				"text":       opts.Text,
@@ -446,7 +446,7 @@ func (p *Page) expectOnce(ctx context.Context, opts ExpectOptions) error {
 			return err
 		}
 	}
-	v, err := p.Eval(ctx, `(o) => {
+	v, err := p.evalInternal(ctx, `(o) => {
 		const problems = [];
 		let doc = document;
 		if (o.Frame && o.Frame !== 'main') {

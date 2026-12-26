@@ -161,7 +161,7 @@ func (p *Page) waitRef(ctx context.Context, ref string, timeout time.Duration) e
 		return '';
 	}`
 	for {
-		v, err := p.Eval(ctx, script, ref)
+		v, err := p.evalInternal(ctx, script, ref)
 		if err != nil {
 			return err
 		}
@@ -190,7 +190,7 @@ func firstTimeout(timeouts []time.Duration) time.Duration {
 // elementCenter resolves ref's center in top-level viewport coordinates,
 // accumulating iframe offsets, and reports why it is not actionable instead.
 func (p *Page) elementCenter(ctx context.Context, ref string, force bool) (float64, float64, string, error) {
-	v, err := p.Eval(ctx, `(ref, force) => {
+	v, err := p.evalInternal(ctx, `(ref, force) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return { reason: 'missing' };
 		if (el.disabled) return { reason: 'disabled' };

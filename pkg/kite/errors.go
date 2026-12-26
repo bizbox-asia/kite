@@ -75,7 +75,8 @@ func ClassifyError(err error) *KiteError {
 		return &KiteError{Code: ErrCodeStaleRef, Message: msg, Retryable: true, Hint: "Take a fresh snapshot and retry", Err: err}
 	case strings.Contains(lower, "target destroyed") || strings.Contains(lower, "session closed"):
 		return &KiteError{Code: ErrCodeTargetDestroyed, Message: msg, Retryable: true, Hint: "Re-open page or retry", Err: err}
-	case errors.Is(err, ErrElementHidden) || errors.Is(err, ErrElementObscured) || errors.Is(err, ErrElementOutsideViewport) || errors.Is(err, ErrElementPointerEvents):
+	case errors.Is(err, ErrElementHidden) || errors.Is(err, ErrElementObscured) || errors.Is(err, ErrElementOutsideViewport) || errors.Is(err, ErrElementPointerEvents) ||
+		strings.Contains(lower, "obscured") || strings.Contains(lower, "outside-viewport") || strings.Contains(lower, "pointer-events") || strings.Contains(lower, "hidden"):
 		return &KiteError{Code: ErrCodeElementNotActionable, Message: msg, Retryable: true, Hint: "Wait for element stability/visibility or pass force: true", Err: err}
 	case errors.Is(err, ErrElementDisabled) || errors.Is(err, ErrElementInert) || errors.Is(err, ErrElementReadOnly):
 		return &KiteError{Code: ErrCodeElementNotActionable, Message: msg, Retryable: false, Err: err}

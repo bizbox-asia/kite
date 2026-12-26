@@ -570,8 +570,8 @@ func toolDefs() []Tool {
 			Name:        "permissions",
 			Description: "Grant, deny, or reset browser permissions for an origin.",
 			InputSchema: objectSchema(map[string]any{
-				"action":      enumProp("Permission action", "grant", "deny", "reset"),
-				"origin":      stringProp("Origin URL (optional; defaults to all/current)"),
+				"action": enumProp("Permission action", "grant", "deny", "reset"),
+				"origin": stringProp("Origin URL (optional; defaults to all/current)"),
 				"permissions": map[string]any{
 					"type":        "array",
 					"items":       map[string]any{"type": "string"},

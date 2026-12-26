@@ -53,13 +53,13 @@ func TestLaunchArgs(t *testing.T) {
 		}
 	}
 
-	// Pipe mode: no debugging port, headless: no window size.
+	// Pipe mode: no debugging port, headless: default window size for stealth hygiene (S08).
 	pipe := strings.Join(launchArgs(Options{Headless: true}, "profile", 0), " ")
 	if strings.Contains(pipe, "--remote-debugging-port") {
 		t.Errorf("pipe mode should not set a debugging port: %s", pipe)
 	}
-	if strings.Contains(pipe, "--window-size") {
-		t.Errorf("headless should not set a window size: %s", pipe)
+	if !strings.Contains(pipe, "--window-size=1440,900") {
+		t.Errorf("headless should set default window size: %s", pipe)
 	}
 
 	// No proxy: no WebRTC policy is injected at all.

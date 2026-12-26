@@ -187,7 +187,7 @@ func (p *Page) Fill(ctx context.Context, ref, value string, timeout ...time.Dura
 // setter plus input/change events so frameworks see a normal edit. Fields
 // without a value property (contenteditable) are left alone.
 func (p *Page) verifyFill(ctx context.Context, ref, want string) error {
-	v, err := p.Eval(ctx, `(ref, want) => {
+	v, err := p.evalInternal(ctx, `(ref, want) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return { ok: false, reason: 'missing' };
 		if (!('value' in el) || el.value === undefined) {
@@ -277,7 +277,7 @@ func (p *Page) humanType(ctx context.Context, text string) error {
 }
 
 func (p *Page) focusRef(ctx context.Context, ref string, selectAll bool) (string, error) {
-	v, err := p.Eval(ctx, `(ref, selectAll) => {
+	v, err := p.evalInternal(ctx, `(ref, selectAll) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return 'missing';
 		if (el.disabled) return 'disabled';
@@ -318,7 +318,7 @@ func (p *Page) Clear(ctx context.Context, ref string, timeout ...time.Duration) 
 
 // Focus focuses ref without clicking or modifying its value.
 func (p *Page) Focus(ctx context.Context, ref string) error {
-	v, err := p.Eval(ctx, `(ref) => {
+	v, err := p.evalInternal(ctx, `(ref) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return false;
 		el.focus();
@@ -339,7 +339,7 @@ func (p *Page) Focus(ctx context.Context, ref string) error {
 
 // Blur removes focus from ref.
 func (p *Page) Blur(ctx context.Context, ref string) error {
-	v, err := p.Eval(ctx, `(ref) => {
+	v, err := p.evalInternal(ctx, `(ref) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return false;
 		el.blur();
@@ -368,7 +368,7 @@ func (p *Page) ResolveTargetRef(ctx context.Context, ref, selector, text string)
 	if selector == "" && text == "" {
 		return "", errors.New("missing target: provide ref, selector, or text")
 	}
-	v, err := p.Eval(ctx, `(selector, text) => {
+	v, err := p.evalInternal(ctx, `(selector, text) => {
 		let el = null;
 		if (selector) {
 			el = document.querySelector(selector);
@@ -445,7 +445,7 @@ func (p *Page) FillForm(ctx context.Context, opts FillFormOptions) (FillFormResu
 				label = f.Name
 			} else if sel == "" && f.Label != "" {
 				label = f.Label
-				v, err := p.Eval(ctx, `(lblText) => {
+				v, err := p.evalInternal(ctx, `(lblText) => {
 					const needle = lblText.trim().toLowerCase();
 					for (const lbl of document.querySelectorAll('label')) {
 						if ((lbl.textContent || '').trim().toLowerCase().includes(needle)) {
@@ -495,7 +495,7 @@ func (p *Page) FillForm(ctx context.Context, opts FillFormOptions) (FillFormResu
 		res.Results = append(res.Results, FillFieldResult{Target: label, OK: true, Valid: valid})
 	}
 	if opts.Submit && lastRef != "" {
-		v, err := p.Eval(ctx, `(ref) => {
+		v, err := p.evalInternal(ctx, `(ref) => {
 			const el = window.__kite_refs && window.__kite_refs[ref];
 			const form = el && (el.form || el.closest('form'));
 			if (!form) return false;
@@ -530,7 +530,7 @@ func (p *Page) SelectWith(ctx context.Context, ref string, opts SelectOptions) (
 	if err := p.waitRef(ctx, ref, opts.Timeout); err != nil {
 		return nil, err
 	}
-	v, err := p.Eval(ctx, `(ref, values, ci) => {
+	v, err := p.evalInternal(ctx, `(ref, values, ci) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return { error: 'unknown ref' };
 		if (el.tagName.toLowerCase() !== 'select') return { error: 'not a select element' };
@@ -610,7 +610,7 @@ func (p *Page) Drag(ctx context.Context, fromRef, toRef string, timeout ...time.
 
 // ScrollIntoView scrolls ref into the viewport.
 func (p *Page) ScrollIntoView(ctx context.Context, ref string) error {
-	v, err := p.Eval(ctx, `ref => {
+	v, err := p.evalInternal(ctx, `ref => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return false;
 		el.scrollIntoView({ block: 'center', inline: 'center' });
@@ -657,7 +657,7 @@ func (p *Page) Wheel(ctx context.Context, x, y, deltaX, deltaY float64) error {
 // ScrollContainer scrolls a specific scrollable container ref (or window if
 // ref is empty) by (deltaX, deltaY).
 func (p *Page) ScrollContainer(ctx context.Context, ref string, deltaX, deltaY float64) error {
-	v, err := p.Eval(ctx, `(ref, dx, dy) => {
+	v, err := p.evalInternal(ctx, `(ref, dx, dy) => {
 		if (!ref) { window.scrollBy(dx, dy); return true; }
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el) return false;
