@@ -33,6 +33,11 @@ type Config struct {
 	UpstreamTLSConfig *tls.Config
 }
 
+type cachedTransport struct {
+	tr        *http.Transport
+	proxyAuth string
+}
+
 // Forwarder listens on 127.0.0.1:0 and forwards HTTP and CONNECT traffic to
 // the configured upstream proxy (HTTP or SOCKS5/SOCKS5H), failing closed on
 // upstream errors.
@@ -42,7 +47,7 @@ type Forwarder struct {
 	cfg        Config
 	mu         sync.Mutex
 	addr       string
-	transports map[string]*http.Transport
+	transports map[string]cachedTransport
 	tunnels    map[net.Conn]struct{}
 }
 
@@ -73,7 +78,7 @@ func Start(cfg Config) (*Forwarder, error) {
 		ln:         ln,
 		cfg:        cfg,
 		addr:       "http://" + ln.Addr().String(),
-		transports: map[string]*http.Transport{},
+		transports: map[string]cachedTransport{},
 		tunnels:    map[net.Conn]struct{}{},
 	}
 	f.srv = &http.Server{
@@ -99,8 +104,8 @@ func (f *Forwarder) Close() error {
 		return nil
 	}
 	f.mu.Lock()
-	for _, tr := range f.transports {
-		tr.CloseIdleConnections()
+	for _, ct := range f.transports {
+		ct.tr.CloseIdleConnections()
 	}
 	for c := range f.tunnels {
 		_ = c.Close()
@@ -205,8 +210,9 @@ func (f *Forwarder) handleConnect(w http.ResponseWriter, r *http.Request, target
 		_ = upConn.Close()
 		return
 	}
-	_ = clientConn.SetDeadline(time.Time{})
-	_ = upConn.SetDeadline(time.Time{})
+	idleDeadline := time.Now().Add(10 * time.Minute)
+	_ = clientConn.SetDeadline(idleDeadline)
+	_ = upConn.SetDeadline(idleDeadline)
 	f.trackTunnel(clientConn, true)
 	f.trackTunnel(upConn, true)
 	_, _ = io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n")
@@ -240,22 +246,19 @@ func (f *Forwarder) getTransport(upstreamRaw string, bypass bool) (*http.Transpo
 		key = "__bypass__"
 	}
 	f.mu.Lock()
-	if tr, ok := f.transports[key]; ok {
+	if ct, ok := f.transports[key]; ok {
 		f.mu.Unlock()
-		var proxyAuth string
-		if !bypass {
-			if u, err := url.Parse(upstreamRaw); err == nil && u.User != nil {
-				pass, _ := u.User.Password()
-				proxyAuth = "Basic " + base64.StdEncoding.EncodeToString([]byte(u.User.Username()+":"+pass))
-			}
-		}
-		return tr, proxyAuth, nil
+		return ct.tr, ct.proxyAuth, nil
 	}
 	f.mu.Unlock()
 
+	var tlsCfg *tls.Config
+	if f.cfg.UpstreamTLSConfig != nil {
+		tlsCfg = f.cfg.UpstreamTLSConfig.Clone()
+	}
 	tr := &http.Transport{
 		DialContext:     (&net.Dialer{Timeout: 15 * time.Second}).DialContext,
-		TLSClientConfig: f.cfg.UpstreamTLSConfig,
+		TLSClientConfig: tlsCfg,
 	}
 	var proxyAuth string
 	if !bypass {
@@ -283,11 +286,25 @@ func (f *Forwarder) getTransport(upstreamRaw string, bypass bool) (*http.Transpo
 	f.mu.Lock()
 	if existing, ok := f.transports[key]; ok {
 		f.mu.Unlock()
-		return existing, proxyAuth, nil
+		tr.CloseIdleConnections()
+		return existing.tr, existing.proxyAuth, nil
 	}
-	f.transports[key] = tr
+	f.transports[key] = cachedTransport{tr: tr, proxyAuth: proxyAuth}
 	f.mu.Unlock()
 	return tr, proxyAuth, nil
+}
+
+func stripHopByHopHeaders(h http.Header) {
+	for _, connVal := range h.Values("Connection") {
+		for _, field := range strings.Split(connVal, ",") {
+			if name := strings.TrimSpace(field); name != "" {
+				h.Del(name)
+			}
+		}
+	}
+	for _, k := range hopByHopHeaders {
+		h.Del(k)
+	}
 }
 
 func (f *Forwarder) handleHTTP(w http.ResponseWriter, r *http.Request, upstreamRaw string, bypass bool) {
@@ -298,9 +315,7 @@ func (f *Forwarder) handleHTTP(w http.ResponseWriter, r *http.Request, upstreamR
 	}
 	outReq := r.Clone(r.Context())
 	outReq.RequestURI = ""
-	for _, h := range hopByHopHeaders {
-		outReq.Header.Del(h)
-	}
+	stripHopByHopHeaders(outReq.Header)
 	if proxyAuth != "" {
 		outReq.Header.Set("Proxy-Authorization", proxyAuth)
 	}
@@ -310,9 +325,7 @@ func (f *Forwarder) handleHTTP(w http.ResponseWriter, r *http.Request, upstreamR
 		return
 	}
 	defer resp.Body.Close()
-	for _, h := range hopByHopHeaders {
-		resp.Header.Del(h)
-	}
+	stripHopByHopHeaders(resp.Header)
 	for k, vs := range resp.Header {
 		for _, v := range vs {
 			w.Header().Add(k, v)
@@ -332,7 +345,11 @@ func (f *Forwarder) dialViaUpstream(ctx context.Context, upstreamRaw, targetHost
 		dialer := &net.Dialer{Timeout: 15 * time.Second}
 		var c net.Conn
 		if strings.EqualFold(u.Scheme, "https") {
-			c, err = (&tls.Dialer{NetDialer: dialer, Config: f.cfg.UpstreamTLSConfig}).DialContext(ctx, "tcp", u.Host)
+			var tlsCfg *tls.Config
+			if f.cfg.UpstreamTLSConfig != nil {
+				tlsCfg = f.cfg.UpstreamTLSConfig.Clone()
+			}
+			c, err = (&tls.Dialer{NetDialer: dialer, Config: tlsCfg}).DialContext(ctx, "tcp", u.Host)
 		} else {
 			c, err = dialer.DialContext(ctx, "tcp", u.Host)
 		}
@@ -365,13 +382,13 @@ func (f *Forwarder) dialViaUpstream(ctx context.Context, upstreamRaw, targetHost
 		_ = c.SetDeadline(time.Time{})
 		return c, nil
 	case "socks5", "socks5h":
-		return dialSOCKS5(u, targetHost)
+		return dialSOCKS5(ctx, u, targetHost)
 	default:
 		return nil, fmt.Errorf("unsupported proxy scheme %q", u.Scheme)
 	}
 }
 
-func dialSOCKS5(u *url.URL, targetHost string) (net.Conn, error) {
+func dialSOCKS5(ctx context.Context, u *url.URL, targetHost string) (net.Conn, error) {
 	host, portStr, err := net.SplitHostPort(targetHost)
 	if err != nil {
 		return nil, err
@@ -390,7 +407,7 @@ func dialSOCKS5(u *url.URL, targetHost string) (net.Conn, error) {
 			return nil, errors.New("socks5 username/password exceeds 255 bytes")
 		}
 	}
-	c, err := net.DialTimeout("tcp", u.Host, 15*time.Second)
+	c, err := (&net.Dialer{Timeout: 15 * time.Second}).DialContext(ctx, "tcp", u.Host)
 	if err != nil {
 		return nil, err
 	}
@@ -445,20 +462,38 @@ func dialSOCKS5(u *url.URL, targetHost string) (net.Conn, error) {
 		return nil, err
 	}
 	hdr := make([]byte, 4)
-	if _, err := io.ReadFull(c, hdr); err != nil || hdr[1] != 0 {
+	if _, err := io.ReadFull(c, hdr); err != nil {
 		_ = c.Close()
-		return nil, errors.New("socks5 connect failed")
+		return nil, err
+	}
+	if hdr[1] != 0 {
+		_ = c.Close()
+		return nil, fmt.Errorf("socks5 connect failed (reply code %d)", hdr[1])
 	}
 	switch hdr[3] {
 	case 1:
-		_, _ = io.ReadFull(c, make([]byte, 6))
+		if _, err := io.ReadFull(c, make([]byte, 6)); err != nil {
+			_ = c.Close()
+			return nil, err
+		}
 	case 3:
 		lb := make([]byte, 1)
-		if _, err := io.ReadFull(c, lb); err == nil {
-			_, _ = io.ReadFull(c, make([]byte, int(lb[0])+2))
+		if _, err := io.ReadFull(c, lb); err != nil {
+			_ = c.Close()
+			return nil, err
+		}
+		if _, err := io.ReadFull(c, make([]byte, int(lb[0])+2)); err != nil {
+			_ = c.Close()
+			return nil, err
 		}
 	case 4:
-		_, _ = io.ReadFull(c, make([]byte, 18))
+		if _, err := io.ReadFull(c, make([]byte, 18)); err != nil {
+			_ = c.Close()
+			return nil, err
+		}
+	default:
+		_ = c.Close()
+		return nil, fmt.Errorf("socks5 unsupported address type %d", hdr[3])
 	}
 	_ = c.SetDeadline(time.Time{})
 	return c, nil

@@ -39,6 +39,11 @@ func TestProfileConfinementSessionCapAndSSRF(t *testing.T) {
 	// 2. N02: SSRF gaps in validateNavigationURL & lighthouse_audit
 	ssrfCases := []string{
 		"HTTP://127.0.0.1/",
+		"http://localhost./",
+		"http://foo.internal./",
+		"http://0.1.2.3/",
+		"http://198.18.0.1/",
+		"http://[64:ff9b::127.0.0.1]/",
 		"http://2130706433/",
 		"http://0x7f000001/",
 		"http://0177.0.0.1/",

@@ -1,6 +1,7 @@
 package proxyfwd
 
 import (
+	"context"
 	"crypto/tls"
 	"net"
 	"net/http"
@@ -15,7 +16,7 @@ func TestProxyfwdHTTPSUpstreamAndSOCKS5Bounds(t *testing.T) {
 	// 1. SOCKS5 user/pass > 255 must be rejected cleanly (not truncated)
 	longUser := strings.Repeat("u", 256)
 	u, _ := url.Parse("socks5://" + longUser + ":pw@127.0.0.1:1080")
-	if _, err := dialSOCKS5(u, "example.com:80"); err == nil || !strings.Contains(err.Error(), "255") {
+	if _, err := dialSOCKS5(context.Background(), u, "example.com:80"); err == nil || !strings.Contains(err.Error(), "255") {
 		t.Fatalf("expected >255 username error, got %v", err)
 	}
 
@@ -32,7 +33,7 @@ func TestProxyfwdHTTPSUpstreamAndSOCKS5Bounds(t *testing.T) {
 	defer httpsUpstream.Close()
 
 	fwd, err := Start(Config{
-		Upstream:         httpsUpstream.URL,
+		Upstream:          httpsUpstream.URL,
 		UpstreamTLSConfig: &tls.Config{InsecureSkipVerify: true},
 	})
 	if err != nil {

@@ -229,8 +229,24 @@ func isBlockedSSRFIP(ip net.IP) bool {
 		return true
 	}
 	if ip4 := ip.To4(); ip4 != nil {
-		// CGNAT 100.64.0.0/10
+		// 0.0.0.0/8 ("this network"), CGNAT 100.64.0.0/10, 192.0.0.0/24, 198.18.0.0/15
+		if ip4[0] == 0 {
+			return true
+		}
 		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return true
+		}
+		if ip4[0] == 192 && ip4[1] == 0 && ip4[2] == 0 {
+			return true
+		}
+		if ip4[0] == 198 && (ip4[1] == 18 || ip4[1] == 19) {
+			return true
+		}
+	} else if ip16 := ip.To16(); ip16 != nil {
+		// NAT64 64:ff9b::/96
+		if ip16[0] == 0x00 && ip16[1] == 0x64 && ip16[2] == 0xff && ip16[3] == 0x9b &&
+			ip16[4] == 0 && ip16[5] == 0 && ip16[6] == 0 && ip16[7] == 0 &&
+			ip16[8] == 0 && ip16[9] == 0 && ip16[10] == 0 && ip16[11] == 0 {
 			return true
 		}
 	}
@@ -296,7 +312,7 @@ func validateNavigationURL(raw string, allowPrivate bool) error {
 	if allowPrivate {
 		return nil
 	}
-	host := strings.ToLower(u.Hostname())
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") ||
 		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
 		return ssrfPolicyError("navigation to private/local host %q is blocked (pass --allow-private-net to allow)", host)
