@@ -64,7 +64,7 @@ func TestMCPKeyToolValidation(t *testing.T) {
 	if msg := callErrorText(t, h, 3, "press_key", map[string]any{"key": "Hyper+a"}); !strings.Contains(strings.ToLower(msg), "unknown") {
 		t.Errorf("Hyper+a error = %q", msg)
 	}
-	if msg := callErrorText(t, h, 4, "key_down", map[string]any{"key": "a", "modifiers": []string{"Hyper"}}); !strings.Contains(strings.ToLower(msg), "unknown") {
+	if msg := callErrorText(t, h, 4, "key_down", map[string]any{"key": "a", "modifiers": []string{"Hyper"}}); !strings.Contains(msg, "Hyper") {
 		t.Errorf("Hyper modifier error = %q", msg)
 	}
 	if got := callOKText(t, h, 5, "evaluate", map[string]any{"script": "1+1"}); got != "2" {

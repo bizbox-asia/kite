@@ -445,7 +445,11 @@ func buildExpr(script string, args []any) (string, error) {
 	b.Grow(len(script) + len(args)*16 + 4)
 	b.WriteByte('(')
 	b.WriteString(script)
-	b.WriteString("\n)(")
+	if strings.Contains(script, "//") {
+		b.WriteString("\n)(")
+	} else {
+		b.WriteString(")(")
+	}
 	for i, a := range args {
 		if i > 0 {
 			b.WriteByte(',')

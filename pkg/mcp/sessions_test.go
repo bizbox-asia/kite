@@ -19,7 +19,7 @@ func TestMultiSessionManagerLifecycle(t *testing.T) {
 	resA, rpcErr := s.callTool(ctx, "session", map[string]any{
 		"action":      "open",
 		"id":          "acct-a",
-		"profile_dir": t.TempDir(),
+		"profile_dir": "acct-a",
 	})
 	if rpcErr != nil || resA.IsError {
 		t.Fatalf("open acct-a failed: res=%+v rpcErr=%v", resA, rpcErr)
@@ -27,7 +27,7 @@ func TestMultiSessionManagerLifecycle(t *testing.T) {
 	resB, rpcErr := s.callTool(ctx, "session", map[string]any{
 		"action":      "open",
 		"id":          "acct-b",
-		"profile_dir": t.TempDir(),
+		"profile_dir": "acct-b",
 	})
 	if rpcErr != nil || resB.IsError {
 		t.Fatalf("open acct-b failed: res=%+v rpcErr=%v", resB, rpcErr)

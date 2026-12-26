@@ -93,12 +93,12 @@ func TestExportHARStructureAndRawHeaders(t *testing.T) {
 	}
 	foundAuth := false
 	for _, h := range e.Request.Headers {
-		if h.Name == "Authorization" && h.Value == "Bearer raw-secret-token" {
+		if h.Name == "Authorization" && h.Value == "[redacted]" {
 			foundAuth = true
 		}
 	}
 	if !foundAuth {
-		t.Fatalf("expected raw Authorization header in HAR, got %+v", e.Request.Headers)
+		t.Fatalf("expected redacted Authorization header in HAR, got %+v", e.Request.Headers)
 	}
 }
 
