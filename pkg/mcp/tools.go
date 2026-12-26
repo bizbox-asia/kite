@@ -588,6 +588,14 @@ func toolDefs() []Tool {
 			}, "action"),
 		},
 		{
+			Name:        "observe",
+			Description: "Return a unified telemetry bundle (console, page errors, network, WebSockets, dialogs) since a sequence cursor.",
+			InputSchema: objectSchema(map[string]any{
+				"since_seq": numberProp("Only include events with seq > since_seq"),
+				"clear":     boolProp("Clear captured logs after reading"),
+			}),
+		},
+		{
 			Name:        "close_browser",
 			Description: "Close the browser this server launched. In attach mode only detaches and leaves the browser running.",
 			InputSchema: objectSchema(map[string]any{}),

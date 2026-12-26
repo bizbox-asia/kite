@@ -427,6 +427,23 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		return s.deliverTextOutput(args, fmt.Sprintf("console/console-%d.json", time.Now().UnixNano()), string(jb)), true, nil
 
+	case "observe":
+		b, err := s.ensureBrowser(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		var sinceSeq int64
+		if n, ok := numberArg(args, "since_seq"); ok && n > 0 {
+			sinceSeq = int64(n)
+		}
+		clearLogs, _ := args["clear"].(bool)
+		bundle := b.Observe(sinceSeq, clearLogs)
+		jb, mErr := json.Marshal(bundle)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("observe/observe-%d.json", time.Now().UnixNano()), string(jb)), true, nil
+
 	case "list_network_requests":
 		b, err := s.ensureBrowser(ctx)
 		if err != nil {

@@ -305,6 +305,12 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 			resp.Error = &rpcError{Code: codeInvalidParams, Message: "invalid tools/call params: " + err.Error()}
 			break
 		}
+		if tool, ok := s.toolByName(params.Name); ok {
+			if err := validateToolArgs(tool, params.Arguments); err != nil {
+				resp.Result = toolError(err)
+				break
+			}
+		}
 		callCtx := ctx
 		var cancel context.CancelFunc
 		if d := s.toolTimeout(params.Name, params.Arguments); d > 0 {

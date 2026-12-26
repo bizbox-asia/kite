@@ -63,6 +63,7 @@ var toolTitles = map[string]string{
 	"emulate":               "Emulate device or network",
 	"permissions":           "Manage browser permissions",
 	"clipboard":             "Read or write clipboard",
+	"observe":               "Observe unified telemetry",
 	"close_browser":         "Close browser",
 	"act":                   "Act on page and verify",
 	"profile_create":        "Create profile",
@@ -85,7 +86,7 @@ var readOnlyTools = map[string]bool{
 	"list_network_requests": true, "get_network_request": true,
 	"list_console_messages": true, "trace_analyze": true,
 	"profile_show": true, "profile_list": true,
-	"performance_metrics": true, "fingerprint_report": true, "check_challenge": true, "web_vitals": true,
+	"performance_metrics": true, "fingerprint_report": true, "check_challenge": true, "web_vitals": true, "observe": true,
 }
 
 var destructiveTools = map[string]bool{
