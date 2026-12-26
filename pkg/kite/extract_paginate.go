@@ -124,13 +124,16 @@ func (p *Page) ExtractPaginated(ctx context.Context, opts ExtractOptions, pgOpts
 			continue
 		}
 		if pgOpts.NextSelector != "" {
-			if err := p.ClickWith(ctx, "", ClickOptions{}); err == nil {
-				// unused branch avoided
-			}
-			if err := p.Click(ctx, pgOpts.NextSelector); err != nil {
+			ref, rErr := p.ResolveTargetRef(ctx, "", pgOpts.NextSelector, "")
+			if rErr != nil {
 				stoppedReason = "no_next"
 				break
 			}
+			if err := p.Click(ctx, ref); err != nil {
+				stoppedReason = "no_next"
+				break
+			}
+			_ = p.waitNavigationReady(ctx)
 			continue
 		}
 		stoppedReason = "no_next"

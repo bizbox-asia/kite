@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -183,10 +184,34 @@ func csvCell(v any, csvSafe bool) string {
 	switch tv := v.(type) {
 	case string:
 		return sanitizeCSVCell(tv, csvSafe)
+	case kite.MoneyValue:
+		if tv.Raw != "" {
+			return sanitizeCSVCell(tv.Raw, csvSafe)
+		}
+		b, _ := json.Marshal(tv)
+		return sanitizeCSVCell(string(b), csvSafe)
+	case *kite.MoneyValue:
+		if tv == nil {
+			return ""
+		}
+		if tv.Raw != "" {
+			return sanitizeCSVCell(tv.Raw, csvSafe)
+		}
+		b, _ := json.Marshal(tv)
+		return sanitizeCSVCell(string(b), csvSafe)
 	case []any, map[string]any, []map[string]any:
 		b, _ := json.Marshal(tv)
 		return sanitizeCSVCell(string(b), csvSafe)
 	default:
+		rv := reflect.ValueOf(v)
+		for rv.Kind() == reflect.Ptr && !rv.IsNil() {
+			rv = rv.Elem()
+		}
+		switch rv.Kind() {
+		case reflect.Struct, reflect.Map, reflect.Slice, reflect.Array:
+			b, _ := json.Marshal(v)
+			return sanitizeCSVCell(string(b), csvSafe)
+		}
 		return sanitizeCSVCell(fmt.Sprint(tv), csvSafe)
 	}
 }

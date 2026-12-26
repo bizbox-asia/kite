@@ -55,6 +55,9 @@ func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 	if opts.State != "" && opts.Selector == "" {
 		return fmt.Errorf("wait: state requires selector")
 	}
+	if opts.MinCount > 0 && opts.Selector == "" {
+		return fmt.Errorf("wait: min_count requires selector")
+	}
 	if opts.State != "" && !validWaitState(opts.State) {
 		return fmt.Errorf("wait: unknown state %q", opts.State)
 	}

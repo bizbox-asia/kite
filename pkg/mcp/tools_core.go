@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
@@ -51,6 +53,7 @@ type navigateResult struct {
 	Title                string                `json:"title,omitempty"`
 	Redirected           bool                  `json:"redirected,omitempty"`
 	OnLoad               any                   `json:"on_load,omitempty"`
+	OnLoadError          string                `json:"on_load_error,omitempty"`
 	HumanHandoffRequired bool                  `json:"human_handoff_required"`
 	BypassAttempted      bool                  `json:"bypass_attempted"`
 	BypassStatus         string                `json:"bypass_status,omitempty"`
@@ -113,7 +116,7 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			URL:        url,
 			FinalURL:   finalURL,
 			Title:      pageTitle,
-			Redirected: finalURL != "" && finalURL != url,
+			Redirected: finalURL != "" && !sameNormalizedURL(url, finalURL),
 		}
 		if ch, cErr := p.HandleChallenge(ctx); cErr == nil {
 			msg += challengeTextSuffix(ch)
@@ -137,16 +140,25 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			}
 			switch retMode {
 			case "metadata":
-				if m, mErr := p.Metadata(ctx); mErr == nil {
+				m, mErr := p.Metadata(ctx)
+				if mErr != nil {
+					nav.OnLoadError = mErr.Error()
+				} else {
 					nav.OnLoad = m
 				}
 			case "read":
 				readMode, _ := args["read_mode"].(string)
-				if md, rErr := p.Read(ctx, kite.ReadOptions{Mode: readMode, MaxChars: maxChars}); rErr == nil {
+				md, rErr := p.Read(ctx, kite.ReadOptions{Mode: readMode, MaxChars: maxChars})
+				if rErr != nil {
+					nav.OnLoadError = rErr.Error()
+				} else {
 					nav.OnLoad = md
 				}
 			case "snapshot":
-				if snap, sErr := p.Snapshot(ctx, kite.SnapshotOptions{IncludeSensitiveValues: s.opts.IncludeSecrets}); sErr == nil {
+				snap, sErr := p.Snapshot(ctx, kite.SnapshotOptions{IncludeSensitiveValues: s.opts.IncludeSecrets})
+				if sErr != nil {
+					nav.OnLoadError = sErr.Error()
+				} else {
 					txt := snap.String()
 					if maxChars > 0 && len(txt) > maxChars {
 						txt, _, _ = sliceRunes(txt, 0, maxChars)
@@ -154,19 +166,37 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 					nav.OnLoad = txt
 				}
 			case "extract":
-				if exOpts, dErr := decodeArg[kite.ExtractOptions](args, "extract"); dErr == nil {
-					if ex, exErr := p.Extract(ctx, exOpts); exErr == nil {
-						nav.OnLoad = ex
+				exArgs, dErr := decodeArg[map[string]any](args, "extract")
+				if dErr != nil {
+					nav.OnLoadError = dErr.Error()
+				} else {
+					exOpts, pErr := parseExtractOptions(exArgs)
+					if pErr != nil {
+						nav.OnLoadError = pErr.Error()
+					} else {
+						ex, exErr := p.Extract(ctx, exOpts)
+						if exErr != nil {
+							nav.OnLoadError = exErr.Error()
+						} else {
+							redactExtractResult(&ex, s.opts.IncludeSecrets)
+							nav.OnLoad = ex
+						}
 					}
 				}
 			case "auto":
-				if lr, lErr := p.ReadStructured(ctx, kite.LoadOptions{
+				lr, lErr := p.ReadStructured(ctx, kite.LoadOptions{
 					IncludeMetadata:   true,
 					IncludeTables:     true,
 					IncludePagination: true,
-				}); lErr == nil {
+				})
+				if lErr != nil {
+					nav.OnLoadError = lErr.Error()
+				} else {
 					nav.OnLoad = lr
 				}
+			}
+			if nav.OnLoadError != "" {
+				res.Content[0].Text += fmt.Sprintf(" [on_load_error: %s]", scrubErrorText(nav.OnLoadError))
 			}
 		}
 		res.StructuredContent = nav
@@ -537,4 +567,27 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		return res, rpcErr
 	}
 	return ToolResult{}, &rpcError{Code: codeInvalidParams, Message: "unknown tool: " + name}
+}
+
+func sameNormalizedURL(a, b string) bool {
+	if a == b {
+		return true
+	}
+	ua, errA := url.Parse(strings.TrimSpace(a))
+	ub, errB := url.Parse(strings.TrimSpace(b))
+	if errA != nil || errB != nil {
+		return strings.TrimRight(a, "/") == strings.TrimRight(b, "/")
+	}
+	if !strings.EqualFold(ua.Scheme, ub.Scheme) || !strings.EqualFold(ua.Host, ub.Host) {
+		return false
+	}
+	pa := ua.EscapedPath()
+	pb := ub.EscapedPath()
+	if pa == "" {
+		pa = "/"
+	}
+	if pb == "" {
+		pb = "/"
+	}
+	return pa == pb && ua.RawQuery == ub.RawQuery
 }

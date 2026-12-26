@@ -43,10 +43,13 @@ func postProcessExtractItems(items []map[string]any, fields map[string]ExtractFi
 	stats := ExtractStats{TotalMatched: len(items)}
 	rawClean := opts.TextClean == "raw"
 
-	// 1. Normalize string values unless raw
+	// 1. Normalize string values unless raw or Trim is explicitly false
 	if !rawClean {
 		for _, item := range items {
 			for k, v := range item {
+				if spec, ok := fields[k]; ok && spec.Trim != nil && !*spec.Trim {
+					continue
+				}
 				if s, ok := v.(string); ok {
 					item[k] = cleanExtractText(s, false)
 				}
@@ -75,7 +78,7 @@ func postProcessExtractItems(items []map[string]any, fields map[string]ExtractFi
 	for idx, item := range deduped {
 		for fname, spec := range fields {
 			val, exists := item[fname]
-			empty := !exists || val == nil || val == ""
+			empty := !exists || isEmptyExtractValue(val)
 			if spec.Required && empty {
 				stats.MissingRequired++
 				stats.ValidationErrors++
@@ -208,5 +211,25 @@ func toFloat64Val(v any) (float64, bool) {
 		return ParseNumber(tv)
 	default:
 		return 0, false
+	}
+}
+
+func isEmptyExtractValue(v any) bool {
+	if v == nil {
+		return true
+	}
+	switch tv := v.(type) {
+	case string:
+		return tv == ""
+	case map[string]any:
+		return len(tv) == 0
+	case []any:
+		return len(tv) == 0
+	case []string:
+		return len(tv) == 0
+	case []map[string]any:
+		return len(tv) == 0
+	default:
+		return false
 	}
 }

@@ -17,10 +17,12 @@ type EmbeddedData struct {
 
 func (p *Page) extractEmbeddedJSON(ctx context.Context, opts ExtractOptions) ([]EmbeddedData, []string, error) {
 	maxBytes := opts.MaxJSONBytes
-	if maxBytes <= 0 || maxBytes > 4*1024*1024 {
+	if maxBytes <= 0 {
 		maxBytes = 1024 * 1024
+	} else if maxBytes > 4*1024*1024 {
+		maxBytes = 4 * 1024 * 1024
 	}
-	v, err := p.evalMainReadOnly(ctx, embeddedJSONScript, maxBytes)
+	v, err := p.evalReadOnlyInFrame(ctx, opts.Frame, embeddedJSONScript, maxBytes)
 	if err != nil {
 		return nil, nil, err
 	}

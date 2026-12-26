@@ -2,6 +2,7 @@ package kite
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -213,11 +214,38 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 	default:
 		return ExtractResult{}, &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: unknown mode %q", opts.Mode)}
 	}
+	if opts.WithRefs && opts.Frame != "" && opts.Frame != "main" {
+		return ExtractResult{}, &KiteError{Code: ErrCodeInvalidArg, Message: "extract: with_refs is not supported with non-main frame"}
+	}
 	if opts.Mode == "schema" && len(opts.Fields) == 0 {
 		return ExtractResult{}, &KiteError{Code: ErrCodeInvalidArg, Message: "extract: mode=\"schema\" requires fields"}
 	}
 	if err := validateExtractFields(opts.Fields, 0); err != nil {
 		return ExtractResult{}, err
+	}
+
+	cacheable := !opts.WithRefs && opts.ScrollSteps == 0 && opts.WaitMs == 0 && (opts.Frame == "" || opts.Frame == "main")
+	var extractKey string
+	if cacheable {
+		if kb, mErr := json.Marshal(opts); mErr == nil {
+			extractKey = string(kb)
+			p.mu.RLock()
+			hasCache := p.hasLastExtract && p.lastExtractKey == extractKey
+			lastMut := p.lastExtractMut
+			lastURL := p.lastExtractURL
+			cached := p.lastExtractRes
+			p.mu.RUnlock()
+			if hasCache && lastMut >= 0 {
+				var cur struct {
+					N int64  `json:"n"`
+					U string `json:"u"`
+				}
+				if mv, mErr := p.evalInternal(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, u: location.href})"); mErr == nil && mv.Unmarshal(&cur) == nil && cur.N >= 0 && cur.N == lastMut && cur.U == lastURL {
+					cached.CacheHit = true
+					return cached, nil
+				}
+			}
+		}
 	}
 
 	if opts.Mode == "json" || opts.Mode == "state" {
@@ -227,12 +255,12 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 		}
 		res := ExtractResult{Embedded: emb}
 		if opts.IncludeDiagnostics == nil || *opts.IncludeDiagnostics {
-			res.Diagnostics = &ExtractDiagnostics{Mode: "json", Warnings: warns}
+			res.Diagnostics = &ExtractDiagnostics{Mode: "json", Frame: opts.Frame, Warnings: warns}
 		}
 		return res, nil
 	}
 	if opts.Mode == "metadata" {
-		meta, err := p.Metadata(ctx)
+		meta, err := p.metadataInFrame(ctx, opts.Frame)
 		if err != nil {
 			return ExtractResult{}, err
 		}
@@ -243,12 +271,12 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 			}
 		}
 		if opts.IncludeDiagnostics == nil || *opts.IncludeDiagnostics {
-			res.Diagnostics = &ExtractDiagnostics{Mode: "metadata", URL: meta.URL}
+			res.Diagnostics = &ExtractDiagnostics{Mode: "metadata", Frame: opts.Frame, URL: meta.URL}
 		}
 		return res, nil
 	}
 	if opts.Mode == "links" || opts.Mode == "forms" {
-		v, err := p.evalInternal(ctx, discoverScript, map[string]any{
+		v, err := p.evalReadOnlyInFrame(ctx, opts.Frame, discoverScript, map[string]any{
 			"includeHidden":  opts.IncludeHidden,
 			"sameOriginOnly": opts.SameOriginOnly,
 		})
@@ -269,7 +297,7 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 			res.Forms = disc.Forms
 		}
 		if opts.IncludeDiagnostics == nil || *opts.IncludeDiagnostics {
-			res.Diagnostics = &ExtractDiagnostics{Mode: opts.Mode}
+			res.Diagnostics = &ExtractDiagnostics{Mode: opts.Mode, Frame: opts.Frame}
 		}
 		return res, nil
 	}
@@ -335,33 +363,95 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 		return ExtractResult{}, err
 	}
 
-	var out struct {
-		Error          string                     `json:"error"`
-		URL            string                     `json:"url"`
-		BaseURI        string                     `json:"baseUri"`
-		Tables         []ExtractedTable           `json:"tables"`
-		RawItems       []map[string]rawFieldMatch `json:"rawItems"`
-		KeyValues      []KeyValueGroup            `json:"keyValues"`
-		DetectedLists  []DetectedList             `json:"detectedLists"`
-		MetadataRaw    *rawMetadataPayload        `json:"metadataRaw"`
-		ContainerCount int                        `json:"containerCount"`
-		MatchedVisible int                        `json:"matchedVisible"`
-		SkippedHidden  int                        `json:"skippedHidden"`
-		Warnings       []string                   `json:"warnings"`
-	}
+	var out rawExtractPayload
 	if err := v.Unmarshal(&out); err != nil {
 		return ExtractResult{}, err
 	}
+	res, err := buildExtractResult(out, opts, mode, start)
+	if err != nil {
+		return ExtractResult{}, err
+	}
+	if mode == "auto" {
+		if dv, dErr := p.evalReadOnlyInFrame(ctx, opts.Frame, discoverScript, map[string]any{
+			"includeHidden":  opts.IncludeHidden,
+			"sameOriginOnly": opts.SameOriginOnly,
+		}); dErr == nil {
+			var disc struct {
+				Links            []LinkItem        `json:"links"`
+				Forms            []FormInfo        `json:"forms"`
+				SuggestedSchemas []SuggestedSchema `json:"suggestedSchemas"`
+			}
+			if dv.Unmarshal(&disc) == nil {
+				res.Links = disc.Links
+				res.Forms = disc.Forms
+				res.SuggestedSchemas = disc.SuggestedSchemas
+			}
+		}
+		if mv, mErr := p.evalReadOnlyInFrame(ctx, opts.Frame, metadataScript, nil); mErr == nil {
+			var rawMeta rawMetadataPayload
+			if mv.Unmarshal(&rawMeta) == nil {
+				m := buildPageMetadata(rawMeta)
+				res.Metadata = &m
+			}
+		}
+	}
+	if opts.IncludePagination || mode == "auto" {
+		if pv, pErr := p.evalReadOnlyInFrame(ctx, opts.Frame, paginationScript, map[string]any{"bindRefs": opts.Frame == "" || opts.Frame == "main"}); pErr == nil {
+			var pg PaginationInfo
+			if pv.Unmarshal(&pg) == nil {
+				res.Pagination = &pg
+			}
+		}
+	}
+	if len(opts.AutoFields) > 0 || mode == "auto" {
+		if av, aErr := p.evalReadOnlyInFrame(ctx, opts.Frame, autoMapScript, nil); aErr == nil {
+			var payload struct {
+				Metadata rawMetadataPayload        `json:"metadata"`
+				DOM      map[string]FieldCandidate `json:"dom"`
+				KV       []KeyValueGroup           `json:"kv"`
+			}
+			if av.Unmarshal(&payload) == nil {
+				res.Mapped = resolveAutoMappedFields(buildPageMetadata(payload.Metadata), payload.DOM, res.KeyValues, opts.AutoFields)
+			}
+		}
+	}
+	if cacheable && extractKey != "" && out.Mut >= 0 {
+		p.mu.Lock()
+		p.hasLastExtract = true
+		p.lastExtractKey = extractKey
+		p.lastExtractMut = out.Mut
+		p.lastExtractURL = out.URL
+		p.lastExtractRes = res
+		p.mu.Unlock()
+	}
+	return res, nil
+}
+
+type rawExtractPayload struct {
+	Error          string                     `json:"error"`
+	URL            string                     `json:"url"`
+	BaseURI        string                     `json:"baseUri"`
+	Tables         []ExtractedTable           `json:"tables"`
+	RawItems       []map[string]rawFieldMatch `json:"rawItems"`
+	KeyValues      []KeyValueGroup            `json:"keyValues"`
+	DetectedLists  []DetectedList             `json:"detectedLists"`
+	MetadataRaw    *rawMetadataPayload        `json:"metadataRaw"`
+	ContainerCount int                        `json:"containerCount"`
+	MatchedVisible int                        `json:"matchedVisible"`
+	SkippedHidden  int                        `json:"skippedHidden"`
+	Warnings       []string                   `json:"warnings"`
+	Mut            int64                      `json:"mut"`
+}
+
+func buildExtractResult(out rawExtractPayload, opts ExtractOptions, mode string, start time.Time) (ExtractResult, error) {
 	if out.Error != "" {
 		return ExtractResult{}, &KiteError{Code: ErrCodeInvalidArg, Message: out.Error}
 	}
-
 	rawClean := opts.TextClean == "raw"
 	baseURI := out.BaseURI
 	if baseURI == "" {
 		baseURI = out.URL
 	}
-
 	res := ExtractResult{
 		KeyValues:     out.KeyValues,
 		DetectedLists: out.DetectedLists,
@@ -370,8 +460,6 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 		m := buildPageMetadata(*out.MetadataRaw)
 		res.Metadata = &m
 	}
-
-	// Post-process tables (HeaderKeys + Records + clean text)
 	for i := range out.Tables {
 		tbl := &out.Tables[i]
 		tbl.Index = i
@@ -414,12 +502,11 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 	}
 	res.Tables = out.Tables
 
-	// Post-process schema items + field diagnostics
 	fieldDiags := make(map[string]FieldDiagnostics, len(opts.Fields))
 	var warnList []string
 	warnList = append(warnList, out.Warnings...)
 	if mode == "schema" {
-		if out.ContainerCount == 0 && opts.Selector != "" {
+		if out.MatchedVisible == 0 && opts.Selector != "" {
 			if out.SkippedHidden > 0 {
 				warnList = append(warnList, fmt.Sprintf("selector %q matched 0 visible elements (%d hidden skipped; try include_hidden: true)", opts.Selector, out.SkippedHidden))
 			} else {
@@ -452,6 +539,9 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 			items = items[:opts.Limit]
 		}
 		res.Items = items
+		if res.Stats != nil {
+			res.Stats.Returned = len(res.Items)
+		}
 		for k, fd := range fieldDiags {
 			if fd.CoercionErrors > 0 {
 				warnList = append(warnList, fmt.Sprintf("field %q: %d value(s) failed type=%q coercion", k, fd.CoercionErrors, opts.Fields[k].Type))
@@ -475,50 +565,6 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 			Fields:         fieldDiags,
 			Warnings:       warnList,
 			DurationMs:     time.Since(start).Milliseconds(),
-		}
-	}
-	if mode == "auto" {
-		if dv, dErr := p.evalInternal(ctx, discoverScript, map[string]any{
-			"includeHidden":  opts.IncludeHidden,
-			"sameOriginOnly": opts.SameOriginOnly,
-		}); dErr == nil {
-			var disc struct {
-				Links            []LinkItem        `json:"links"`
-				Forms            []FormInfo        `json:"forms"`
-				SuggestedSchemas []SuggestedSchema `json:"suggestedSchemas"`
-			}
-			if dv.Unmarshal(&disc) == nil {
-				res.Links = disc.Links
-				res.Forms = disc.Forms
-				res.SuggestedSchemas = disc.SuggestedSchemas
-			}
-		}
-		if mv, mErr := p.evalInternal(ctx, metadataScript, nil); mErr == nil {
-			var rawMeta rawMetadataPayload
-			if mv.Unmarshal(&rawMeta) == nil {
-				m := buildPageMetadata(rawMeta)
-				res.Metadata = &m
-			}
-		}
-	}
-	if opts.IncludePagination || mode == "auto" {
-		if pv, pErr := p.evalInternal(ctx, paginationScript, map[string]any{"bindRefs": true}); pErr == nil {
-			var pg PaginationInfo
-			if pv.Unmarshal(&pg) == nil {
-				res.Pagination = &pg
-			}
-		}
-	}
-	if len(opts.AutoFields) > 0 || mode == "auto" {
-		if av, aErr := p.evalInternal(ctx, autoMapScript, nil); aErr == nil {
-			var payload struct {
-				Metadata rawMetadataPayload        `json:"metadata"`
-				DOM      map[string]FieldCandidate `json:"dom"`
-				KV       []KeyValueGroup           `json:"kv"`
-			}
-			if av.Unmarshal(&payload) == nil {
-				res.Mapped = resolveAutoMappedFields(buildPageMetadata(payload.Metadata), payload.DOM, res.KeyValues, opts.AutoFields)
-			}
 		}
 	}
 	return res, nil
@@ -792,11 +838,12 @@ const extractScript = `(opts) => {
     if (tm === 'src_lazy') return srcLazy(el);
     if (tm === 'inner_html') return el.innerHTML || '';
     if (tm === 'outer_html') return el.outerHTML || '';
-    if (tm === 'text_content') return cleanTxt(el.textContent || '');
+    if (tm === 'text_content') return spec.trim === false ? String(el.textContent || '') : cleanTxt(el.textContent || '');
     if (spec.attr) {
       const v = el.getAttribute(spec.attr);
       return v !== null ? v : (el[spec.attr] !== undefined ? String(el[spec.attr]) : '');
     }
+    if (spec.trim === false) return String(el.textContent !== undefined ? el.textContent : (el.innerText || ''));
     return txt(el);
   };
 
@@ -1107,6 +1154,7 @@ const extractScript = `(opts) => {
     containerCount: allContainers.length,
     matchedVisible: containers.length,
     skippedHidden,
-    warnings
+    warnings,
+    mut: window.__kite_mut ? window.__kite_mut.n : -1
   };
 }`

@@ -49,7 +49,13 @@ const discoverScript = `(opts) => {
   for (const a of doc.querySelectorAll('a[href]')) {
     const href = a.href || a.getAttribute('href') || '';
     if (!href || href.startsWith('javascript:')) continue;
-    const external = origin && href.startsWith('http') && !href.startsWith(origin);
+    let external = false;
+    if (origin) {
+      try {
+        const u = new URL(href, location.href);
+        external = u.origin !== origin;
+      } catch (_) {}
+    }
     if (sameOriginOnly && external) continue;
     if (seenLinks.has(href)) continue;
     seenLinks.add(href);

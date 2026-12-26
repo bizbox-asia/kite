@@ -495,79 +495,26 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		var opts kite.ExtractOptions
-		opts.Mode, _ = args["mode"].(string)
-		opts.Selector, _ = args["selector"].(string)
-		opts.IncludeHidden, _ = args["include_hidden"].(bool)
-		opts.TableFormat, _ = args["table_format"].(string)
-		opts.TextClean, _ = args["text_clean"].(string)
-		opts.Frame, _ = args["frame"].(string)
-		opts.ShadowDOM, _ = args["shadow_dom"].(string)
-		opts.WithRefs, _ = args["with_refs"].(bool)
-		opts.IncludePagination, _ = args["include_pagination"].(bool)
-		opts.SameOriginOnly, _ = args["same_origin_only"].(bool)
-		opts.IncludeNetworkJSON, _ = args["include_network_json"].(bool)
-		opts.NetworkURLContains, _ = args["network_url_contains"].(string)
-		opts.JSONPath, _ = args["json_path"].(string)
-		opts.ValidationMode, _ = args["validation_mode"].(string)
-		if n, ok := numberArg(args, "max_json_bytes"); ok {
-			opts.MaxJSONBytes = int(n)
-		}
-		if n, ok := numberArg(args, "min_items"); ok {
-			opts.MinItems = int(n)
-		}
-		if n, ok := numberArg(args, "max_items"); ok {
-			opts.MaxItems = int(n)
-		}
-		if raw, ok := args["dedupe_by"]; ok && raw != nil {
-			db, err := decodeArg[[]string](args, "dedupe_by")
-			if err != nil {
-				return toolError(fmt.Errorf("extract: dedupe_by: %w", err)), true, nil
-			}
-			opts.DedupeBy = db
-		}
-		if raw, ok := args["auto_fields"]; ok && raw != nil {
-			af, err := decodeArg[[]string](args, "auto_fields")
-			if err != nil {
-				return toolError(fmt.Errorf("extract: auto_fields: %w", err)), true, nil
-			}
-			opts.AutoFields = af
-		}
-		if incDiag, ok := args["include_diagnostics"].(bool); ok {
-			opts.IncludeDiagnostics = &incDiag
-		}
-		if n, ok := numberArg(args, "wait_ms"); ok {
-			opts.WaitMs = int(n)
-		}
-		if n, ok := numberArg(args, "scroll_steps"); ok {
-			opts.ScrollSteps = int(n)
-		}
-		if n, ok := numberArg(args, "limit"); ok {
-			opts.Limit = int(n)
-		}
-		if n, ok := numberArg(args, "item_offset"); ok {
-			opts.ItemOffset = int(n)
-		}
-		if raw, ok := args["fields"]; ok && raw != nil {
-			fields, err := decodeArg[map[string]kite.ExtractField](args, "fields")
-			if err != nil {
-				return toolError(fmt.Errorf("extract: fields: %w", err)), true, nil
-			}
-			opts.Fields = fields
+		opts, err := parseExtractOptions(args)
+		if err != nil {
+			return toolError(err), true, nil
 		}
 		var res kite.ExtractResult
 		if rawPg, ok := args["pagination"]; ok && rawPg != nil {
-			pgMap, _ := rawPg.(map[string]any)
+			pgMap, pgErr := decodeArg[map[string]any](args, "pagination")
+			if pgErr != nil {
+				return toolError(fmt.Errorf("extract: pagination: %w", pgErr)), true, nil
+			}
 			var pgOpts kite.PaginationOptions
 			pgOpts.NextSelector, _ = pgMap["next_selector"].(string)
 			pgOpts.RelNext, _ = pgMap["rel_next"].(bool)
-			if mp, ok := pgMap["max_pages"].(float64); ok {
+			if mp, ok := numberArg(pgMap, "max_pages"); ok {
 				pgOpts.MaxPages = int(mp)
 			}
-			if wm, ok := pgMap["wait_ms"].(float64); ok {
+			if wm, ok := numberArg(pgMap, "wait_ms"); ok {
 				pgOpts.WaitMs = int(wm)
 			}
-			if ss, ok := pgMap["scroll_steps"].(float64); ok {
+			if ss, ok := numberArg(pgMap, "scroll_steps"); ok {
 				pgOpts.ScrollSteps = int(ss)
 			}
 			if b, ok := pgMap["stop_when_empty"].(bool); ok {
@@ -586,50 +533,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		if !s.opts.IncludeSecrets {
-			for fi := range res.Forms {
-				for ci := range res.Forms[fi].Fields {
-					if res.Forms[fi].Fields[ci].Type == "password" && res.Forms[fi].Fields[ci].Value != "" {
-						res.Forms[fi].Fields[ci].Value = "[redacted]"
-					}
-				}
-			}
-			for ei := range res.Embedded {
-				res.Embedded[ei].Data = kite.RedactJSONSecrets(res.Embedded[ei].Data)
-			}
-		}
+		redactExtractResult(&res, s.opts.IncludeSecrets)
 
-		// Optional JSON Schema validation (output_schema + strict_schema)
-		if outSchema, ok := args["output_schema"].(map[string]any); ok && len(outSchema) > 0 {
-			var violations []SchemaViolation
-			if outSchema["type"] == "array" {
-				rawSlice := make([]any, len(res.Items))
-				for i, it := range res.Items {
-					rawSlice[i] = it
-				}
-				violations = validateJSONValue("items", outSchema, rawSlice)
-			} else {
-				for i, it := range res.Items {
-					violations = append(violations, validateJSONValue(fmt.Sprintf("items[%d]", i), outSchema, it)...)
-					if len(violations) >= 50 {
-						violations = violations[:50]
-						break
-					}
-				}
-			}
-			strict, _ := args["strict_schema"].(bool)
-			if strict && len(violations) > 0 {
-				errRes := toolError(&kite.KiteError{
-					Code:    kite.ErrCodeSchemaMismatch,
-					Message: fmt.Sprintf("extract: output_schema validation failed with %d violation(s)", len(violations)),
-				})
-				errRes.StructuredContent = map[string]any{
-					"code":       kite.ErrCodeSchemaMismatch,
-					"retryable":  false,
-					"violations": violations,
-				}
-				return errRes, true, nil
-			}
+		violations, schemaErrRes := validateExtractOutputSchema(args, res.Items)
+		if schemaErrRes != nil {
+			return *schemaErrRes, true, nil
 		}
 
 		format, _ := args["format"].(string)
@@ -675,7 +583,21 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		out := s.deliverTextOutput(args, fmt.Sprintf("extract/extract-%d.%s", time.Now().UnixNano(), ext), textOut)
 		if !out.IsError && out.StructuredContent == nil {
-			out.StructuredContent = res
+			if len(violations) > 0 {
+				if rawSC, mErr := json.Marshal(res); mErr == nil {
+					var scMap map[string]any
+					if uErr := json.Unmarshal(rawSC, &scMap); uErr == nil {
+						scMap["schemaViolations"] = violations
+						out.StructuredContent = scMap
+					} else {
+						out.StructuredContent = res
+					}
+				} else {
+					out.StructuredContent = res
+				}
+			} else {
+				out.StructuredContent = res
+			}
 		}
 		return out, true, nil
 
@@ -1046,4 +968,135 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 
 	}
 	return ToolResult{}, false, nil
+}
+
+func parseExtractOptions(args map[string]any) (kite.ExtractOptions, error) {
+	var opts kite.ExtractOptions
+	if args == nil {
+		return opts, nil
+	}
+	opts.Mode, _ = args["mode"].(string)
+	opts.Selector, _ = args["selector"].(string)
+	opts.IncludeHidden, _ = args["include_hidden"].(bool)
+	opts.TableFormat, _ = args["table_format"].(string)
+	opts.TextClean, _ = args["text_clean"].(string)
+	opts.Frame, _ = args["frame"].(string)
+	opts.ShadowDOM, _ = args["shadow_dom"].(string)
+	opts.WithRefs, _ = args["with_refs"].(bool)
+	opts.IncludePagination, _ = args["include_pagination"].(bool)
+	opts.SameOriginOnly, _ = args["same_origin_only"].(bool)
+	opts.IncludeNetworkJSON, _ = args["include_network_json"].(bool)
+	opts.NetworkURLContains, _ = args["network_url_contains"].(string)
+	opts.JSONPath, _ = args["json_path"].(string)
+	opts.ValidationMode, _ = args["validation_mode"].(string)
+	if n, ok := numberArg(args, "max_json_bytes"); ok {
+		opts.MaxJSONBytes = int(n)
+	}
+	if n, ok := numberArg(args, "min_items"); ok {
+		opts.MinItems = int(n)
+	}
+	if n, ok := numberArg(args, "max_items"); ok {
+		opts.MaxItems = int(n)
+	}
+	if raw, ok := args["dedupe_by"]; ok && raw != nil {
+		db, err := decodeArg[[]string](args, "dedupe_by")
+		if err != nil {
+			return opts, fmt.Errorf("extract: dedupe_by: %w", err)
+		}
+		opts.DedupeBy = db
+	}
+	if raw, ok := args["auto_fields"]; ok && raw != nil {
+		af, err := decodeArg[[]string](args, "auto_fields")
+		if err != nil {
+			return opts, fmt.Errorf("extract: auto_fields: %w", err)
+		}
+		opts.AutoFields = af
+	}
+	if incDiag, ok := args["include_diagnostics"].(bool); ok {
+		opts.IncludeDiagnostics = &incDiag
+	}
+	if n, ok := numberArg(args, "wait_ms"); ok {
+		opts.WaitMs = int(n)
+	}
+	if n, ok := numberArg(args, "scroll_steps"); ok {
+		opts.ScrollSteps = int(n)
+	}
+	if n, ok := numberArg(args, "limit"); ok {
+		opts.Limit = int(n)
+	}
+	if n, ok := numberArg(args, "item_offset"); ok {
+		opts.ItemOffset = int(n)
+	}
+	if raw, ok := args["fields"]; ok && raw != nil {
+		fields, err := decodeArg[map[string]kite.ExtractField](args, "fields")
+		if err != nil {
+			return opts, fmt.Errorf("extract: fields: %w", err)
+		}
+		opts.Fields = fields
+	}
+	return opts, nil
+}
+
+func redactExtractResult(res *kite.ExtractResult, includeSecrets bool) {
+	if res == nil || includeSecrets {
+		return
+	}
+	for fi := range res.Forms {
+		for ci := range res.Forms[fi].Fields {
+			if res.Forms[fi].Fields[ci].Type == "password" && res.Forms[fi].Fields[ci].Value != "" {
+				res.Forms[fi].Fields[ci].Value = "[redacted]"
+			}
+		}
+	}
+	for ei := range res.Embedded {
+		res.Embedded[ei].Data = kite.RedactJSONSecrets(res.Embedded[ei].Data)
+	}
+}
+
+func validateExtractOutputSchema(args map[string]any, items []map[string]any) ([]SchemaViolation, *ToolResult) {
+	rawSchema, hasSchema := args["output_schema"]
+	if !hasSchema || rawSchema == nil {
+		return nil, nil
+	}
+	outSchema, err := decodeArg[map[string]any](args, "output_schema")
+	if err != nil {
+		res := toolError(fmt.Errorf("extract: output_schema: %w", err))
+		return nil, &res
+	}
+	if len(outSchema) == 0 {
+		return nil, nil
+	}
+	// Round-trip items through JSON so typed Go structs/numbers match JSON Schema primitives.
+	var jsonItems []any
+	if len(items) > 0 {
+		if b, mErr := json.Marshal(items); mErr == nil {
+			_ = json.Unmarshal(b, &jsonItems)
+		}
+	}
+	var violations []SchemaViolation
+	if outSchema["type"] == "array" {
+		violations = validateJSONValue("items", outSchema, jsonItems)
+	} else {
+		for i, it := range jsonItems {
+			violations = append(violations, validateJSONValue(fmt.Sprintf("items[%d]", i), outSchema, it)...)
+			if len(violations) >= 50 {
+				violations = violations[:50]
+				break
+			}
+		}
+	}
+	strict, _ := args["strict_schema"].(bool)
+	if strict && len(violations) > 0 {
+		errRes := toolError(&kite.KiteError{
+			Code:    kite.ErrCodeSchemaMismatch,
+			Message: fmt.Sprintf("extract: output_schema validation failed with %d violation(s)", len(violations)),
+		})
+		errRes.StructuredContent = map[string]any{
+			"code":       kite.ErrCodeSchemaMismatch,
+			"retryable":  false,
+			"violations": violations,
+		}
+		return violations, &errRes
+	}
+	return violations, nil
 }

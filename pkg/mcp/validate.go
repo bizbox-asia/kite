@@ -371,6 +371,11 @@ func validateJSONRec(path string, schema map[string]any, v any, out *[]SchemaVio
 				if _, err := time.Parse(time.RFC3339, tv); err != nil {
 					add("format", "invalid date-time")
 				}
+			case "email":
+				at := strings.IndexByte(tv, '@')
+				if at <= 0 || at == len(tv)-1 || !strings.ContainsRune(tv[at+1:], '.') || strings.ContainsAny(tv, " \t\r\n") {
+					add("format", "invalid email")
+				}
 			}
 		}
 	case float64:
@@ -394,7 +399,7 @@ func validateJSONRec(path string, schema map[string]any, v any, out *[]SchemaVio
 		}
 	case map[string]any:
 		for _, reqKey := range stringSliceFromSchema(schema["required"]) {
-			if val, exists := tv[reqKey]; !exists || val == nil || val == "" {
+			if _, exists := tv[reqKey]; !exists {
 				p := reqKey
 				if path != "" {
 					p = path + "." + reqKey

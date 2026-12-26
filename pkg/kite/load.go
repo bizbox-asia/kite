@@ -3,6 +3,8 @@ package kite
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"time"
 )
 
 // LoadOptions configures single-roundtrip ReadStructured and NavigateAndExtract.
@@ -50,9 +52,12 @@ func (p *Page) ReadStructured(ctx context.Context, opts LoadOptions) (PageLoadRe
 	cached := p.lastLoadRes
 	p.mu.RUnlock()
 
-	if hasCache {
-		var curMut int64 = -1
-		if mv, err := p.evalInternal(ctx, "window.__kite_mut ? window.__kite_mut.n : -1"); err == nil && mv.Unmarshal(&curMut) == nil && curMut >= 0 && curMut == lastMut {
+	if hasCache && lastMut >= 0 {
+		var cur struct {
+			N int64  `json:"n"`
+			U string `json:"u"`
+		}
+		if mv, err := p.evalInternal(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, u: location.href})"); err == nil && mv.Unmarshal(&cur) == nil && cur.N >= 0 && cur.N == lastMut && cur.U == cached.URL {
 			cached.CacheHit = true
 			return cached, nil
 		}
@@ -60,6 +65,19 @@ func (p *Page) ReadStructured(ctx context.Context, opts LoadOptions) (PageLoadRe
 
 	var out PageLoadResult
 	var err error
+	if canSingleRoundtripLoad(opts) {
+		out, err = p.readStructuredSingleRoundtrip(ctx, opts)
+		if err != nil {
+			return PageLoadResult{}, err
+		}
+		p.mu.Lock()
+		p.hasLastLoad = true
+		p.lastLoadKey = key
+		p.lastLoadMut = out.MutSeq
+		p.lastLoadRes = out
+		p.mu.Unlock()
+		return out, nil
+	}
 	if opts.IncludeMarkdown {
 		rOpts := opts.Read
 		out.Markdown, err = p.Read(ctx, rOpts)
@@ -128,5 +146,161 @@ func (p *Page) ReadStructured(ctx context.Context, opts LoadOptions) (PageLoadRe
 	p.lastLoadMut = out.MutSeq
 	p.lastLoadRes = out
 	p.mu.Unlock()
+	return out, nil
+}
+
+func canSingleRoundtripLoad(opts LoadOptions) bool {
+	if opts.Read.ScrollSteps > 0 || opts.Read.WaitMs > 0 || opts.Read.Diff || opts.Read.WithRefs {
+		return false
+	}
+	if opts.Read.Frame != "" && opts.Read.Frame != "main" {
+		return false
+	}
+	if opts.Extract != nil {
+		ex := opts.Extract
+		if ex.ScrollSteps > 0 || ex.WaitMs > 0 || ex.WithRefs || len(ex.AutoFields) > 0 || ex.IncludePagination {
+			return false
+		}
+		if ex.Frame != "" && ex.Frame != "main" {
+			return false
+		}
+		switch ex.Mode {
+		case "", "tables", "schema", "kv", "cards":
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+func (p *Page) readStructuredSingleRoundtrip(ctx context.Context, opts LoadOptions) (PageLoadResult, error) {
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
+
+	start := time.Now()
+	closed, err := normalizeClosedDetails(opts.Read.ClosedDetails)
+	if err != nil {
+		return PageLoadResult{}, err
+	}
+	includeExtract := opts.IncludeTables || opts.Extract != nil
+	var exOpts ExtractOptions
+	exMode := "tables"
+	if includeExtract {
+		exOpts = ExtractOptions{Mode: "tables"}
+		if opts.Extract != nil {
+			exOpts = *opts.Extract
+		}
+		if exOpts.Mode == "schema" && len(exOpts.Fields) == 0 {
+			return PageLoadResult{}, &KiteError{Code: ErrCodeInvalidArg, Message: "extract: mode=\"schema\" requires fields"}
+		}
+		if err := validateExtractFields(exOpts.Fields, 0); err != nil {
+			return PageLoadResult{}, err
+		}
+		if exOpts.Mode != "" {
+			exMode = exOpts.Mode
+		} else if len(exOpts.Fields) > 0 {
+			exMode = "schema"
+		}
+	}
+
+	script := fmt.Sprintf(`(opts) => {
+  const out = {
+    url: location.href,
+    title: document.title || '',
+    mut: window.__kite_mut ? window.__kite_mut.n : -1,
+  };
+  if (opts.includeMarkdown) {
+    const r = (%s)(opts.read || {});
+    if (r === null) {
+      out.readMissing = true;
+    } else {
+      out.markdown = r.markdown;
+      if (typeof r.mut === 'number' && r.mut >= 0) out.mut = r.mut;
+    }
+  }
+  if (opts.includeMetadata) {
+    out.metadataRaw = (%s)();
+  }
+  if (opts.includeExtract) {
+    out.extractRaw = (%s)(opts.extract || {});
+  }
+  if (opts.includePagination) {
+    out.pagination = (%s)({ bindRefs: true });
+  }
+  return out;
+}`, readScript, metadataScript, extractScript, paginationScript)
+
+	arg := map[string]any{
+		"includeMarkdown":   opts.IncludeMarkdown,
+		"includeMetadata":   opts.IncludeMetadata,
+		"includeExtract":    includeExtract,
+		"includePagination": opts.IncludePagination,
+		"read": map[string]any{
+			"selector":       opts.Read.Selector,
+			"closedDetails":  closed,
+			"includeHidden":  opts.Read.IncludeHidden,
+			"frame":          opts.Read.Frame,
+			"mode":           opts.Read.Mode,
+			"metadata":       opts.Read.Metadata,
+			"metadataFormat": opts.Read.MetadataFormat,
+			"withRefs":       false,
+		},
+		"extract": map[string]any{
+			"mode":          exMode,
+			"selector":      exOpts.Selector,
+			"fields":        exOpts.Fields,
+			"includeHidden": exOpts.IncludeHidden,
+			"textClean":     exOpts.TextClean,
+			"shadowDom":     exOpts.ShadowDOM,
+			"withRefs":      false,
+		},
+	}
+
+	v, err := p.evalInternal(ctx, script, arg)
+	if err != nil {
+		return PageLoadResult{}, err
+	}
+	var raw struct {
+		URL         string              `json:"url"`
+		Title       string              `json:"title"`
+		Mut         int64               `json:"mut"`
+		ReadMissing bool                `json:"readMissing"`
+		Markdown    string              `json:"markdown"`
+		MetadataRaw *rawMetadataPayload `json:"metadataRaw"`
+		ExtractRaw  *rawExtractPayload  `json:"extractRaw"`
+		Pagination  *PaginationInfo     `json:"pagination"`
+	}
+	if err := v.Unmarshal(&raw); err != nil {
+		return PageLoadResult{}, err
+	}
+	if raw.ReadMissing {
+		return PageLoadResult{}, fmt.Errorf("read: selector %q not found", opts.Read.Selector)
+	}
+	out := PageLoadResult{
+		URL:        raw.URL,
+		Title:      raw.Title,
+		MutSeq:     raw.Mut,
+		Pagination: raw.Pagination,
+	}
+	if opts.IncludeMarkdown {
+		out.Markdown = paginateRead(raw.Markdown, opts.Read.Offset, opts.Read.MaxChars)
+	}
+	if raw.MetadataRaw != nil {
+		m := buildPageMetadata(*raw.MetadataRaw)
+		out.Metadata = &m
+		if m.URL != "" {
+			out.URL = m.URL
+		}
+		if m.Title != "" {
+			out.Title = m.Title
+		}
+	}
+	if raw.ExtractRaw != nil {
+		ex, exErr := buildExtractResult(*raw.ExtractRaw, exOpts, exMode, start)
+		if exErr != nil {
+			return PageLoadResult{}, exErr
+		}
+		out.Extract = &ex
+	}
 	return out, nil
 }

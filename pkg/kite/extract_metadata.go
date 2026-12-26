@@ -85,13 +85,17 @@ type rawMetadataPayload struct {
 
 // Metadata extracts standard metadata (JSON-LD, OpenGraph, Twitter, Microdata, links) from the page.
 func (p *Page) Metadata(ctx context.Context) (PageMetadata, error) {
+	return p.metadataInFrame(ctx, "")
+}
+
+func (p *Page) metadataInFrame(ctx context.Context, frame string) (PageMetadata, error) {
 	if p.closed.Load() {
 		return PageMetadata{}, ErrPageClosed
 	}
 	p.opMu.Lock()
 	defer p.opMu.Unlock()
 
-	v, err := p.evalInternal(ctx, metadataScript, nil)
+	v, err := p.evalReadOnlyInFrame(ctx, frame, metadataScript, nil)
 	if err != nil {
 		return PageMetadata{}, err
 	}
@@ -260,8 +264,9 @@ const metadataScript = `() => {
     } else if (name.startsWith('twitter:') || prop.startsWith('twitter:')) {
       const k = name || prop;
       if (!twitter[k]) twitter[k] = content;
-    } else if (name) {
-      if (!meta[name.toLowerCase()]) meta[name.toLowerCase()] = content;
+    } else if (name || prop) {
+      const k = (name || prop).toLowerCase();
+      if (!meta[k]) meta[k] = content;
     }
   }
 

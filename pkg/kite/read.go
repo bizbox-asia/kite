@@ -275,18 +275,18 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		var md *string
-		if err := v.Unmarshal(&md); err != nil {
+		var out *struct {
+			Markdown string `json:"markdown"`
+			Mut      int64  `json:"mut"`
+		}
+		if err := v.Unmarshal(&out); err != nil {
 			return "", err
 		}
-		if md == nil {
+		if out == nil {
 			return "", fmt.Errorf("read: selector %q not found", opt.Selector)
 		}
-		full = *md
-		mut := int64(-1)
-		if mv, mErr := p.evalInternal(ctx, "window.__kite_mut ? window.__kite_mut.n : -1"); mErr == nil {
-			_ = mv.Unmarshal(&mut)
-		}
+		full = out.Markdown
+		mut := out.Mut
 		p.mu.Lock()
 		prev := p.lastReadFull
 		p.lastReadFull = full
@@ -584,7 +584,7 @@ const readScript = `(opts) => {
     res = hdr + res;
   }
   if (withRefs) window.__kite_refs = refs;
-  return res;
+  return { markdown: res, mut: window.__kite_mut ? window.__kite_mut.n : -1 };
 }`
 
 func readFooter(start, end, total int, hasMore bool) string {

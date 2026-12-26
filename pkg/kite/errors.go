@@ -64,6 +64,10 @@ func ClassifyError(err error) *KiteError {
 	if errors.As(err, &ke) {
 		return ke
 	}
+	var valErr *ExtractValidationError
+	if errors.As(err, &valErr) {
+		return &KiteError{Code: ErrCodeSchemaMismatch, Message: err.Error(), Retryable: false, Err: err}
+	}
 	msg := err.Error()
 	lower := strings.ToLower(msg)
 

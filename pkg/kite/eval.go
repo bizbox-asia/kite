@@ -176,6 +176,34 @@ func (p *Page) resolveFrameSessionAndWorld(ctx context.Context, frame string) (s
 	return targetSession, childWorld.ExecutionContextID, nil
 }
 
+func (p *Page) invalidateFrameWorlds(frameID string) {
+	p.worldMu.Lock()
+	defer p.worldMu.Unlock()
+	if p.frameWorlds == nil {
+		return
+	}
+	if frameID == "" {
+		p.frameWorlds = nil
+		return
+	}
+	suffix := ":" + frameID
+	for k := range p.frameWorlds {
+		if strings.HasSuffix(k, suffix) {
+			delete(p.frameWorlds, k)
+		}
+	}
+}
+
+func isStaleContextError(err error) bool {
+	if err == nil {
+		return false
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "cannot find context") ||
+		strings.Contains(lower, "execution context was destroyed") ||
+		strings.Contains(lower, "context was destroyed")
+}
+
 func (p *Page) evalReadOnlyInFrame(ctx context.Context, frame, script string, args ...any) (Value, error) {
 	if frame == "" || frame == "main" {
 		return p.evalInternal(ctx, script, args...)
@@ -184,7 +212,16 @@ func (p *Page) evalReadOnlyInFrame(ctx context.Context, frame, script string, ar
 	if err != nil {
 		return Value{}, err
 	}
-	return p.evalInSessionContext(ctx, targetSession, contextID, script, args...)
+	v, err := p.evalInSessionContext(ctx, targetSession, contextID, script, args...)
+	if err != nil && isStaleContextError(err) {
+		p.invalidateFrameWorlds("")
+		targetSession, contextID, rErr := p.resolveFrameSessionAndWorld(ctx, frame)
+		if rErr != nil {
+			return Value{}, rErr
+		}
+		return p.evalInSessionContext(ctx, targetSession, contextID, script, args...)
+	}
+	return v, err
 }
 
 // ref from Frames ("main", "f1", ...). Use "main" or an empty frame to

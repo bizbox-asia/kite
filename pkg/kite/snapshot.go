@@ -243,6 +243,7 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 		Error         string `json:"error"`
 		SkippedHidden int    `json:"skippedHidden"`
 		Truncated     bool   `json:"truncated"`
+		Mut           int64  `json:"mut"`
 	}
 	if err := v.Unmarshal(&raw); err != nil {
 		return Snapshot{}, err
@@ -299,7 +300,7 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 			snap.Diff = "No changes"
 		}
 	}
-	p.saveSnapshotCache(ctx, opt, snap)
+	p.saveSnapshotCacheWithMut(opt, snap, raw.Mut)
 	return snap, nil
 }
 
@@ -510,13 +511,8 @@ func (p *Page) trySnapshotCache(ctx context.Context, opt SnapshotOptions) (Snaps
 	return snap, st.N, true
 }
 
-func (p *Page) saveSnapshotCache(ctx context.Context, opt SnapshotOptions, snap Snapshot) {
-	v, err := p.evalInternal(ctx, "window.__kite_mut ? window.__kite_mut.n : -1")
-	if err != nil {
-		return
-	}
-	var mut int64
-	if err := v.Unmarshal(&mut); err != nil || mut < 0 {
+func (p *Page) saveSnapshotCacheWithMut(opt SnapshotOptions, snap Snapshot, mut int64) {
+	if mut < 0 {
 		return
 	}
 	p.mu.Lock()
@@ -813,7 +809,7 @@ const snapshotScript = `(opts) => {
 
   walk(target, 0);
   window.__kite_refs = refs;
-  return { url: location.href, title: document.title, nodes, refs: nodes.length, skippedHidden, truncated };
+  return { url: location.href, title: document.title, nodes, refs: nodes.length, skippedHidden, truncated, mut: window.__kite_mut ? window.__kite_mut.n : -1 };
 }`
 
 const (

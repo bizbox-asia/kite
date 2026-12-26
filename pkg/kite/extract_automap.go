@@ -307,5 +307,34 @@ const autoMapScript = `() => {
     const s = img.src || img.getAttribute('src');
     dom.image = { value: s, raw: s, source: 'heuristic', path: 'img[src]', confidence: 0.45 };
   }
-  return { metadata, dom, kv: [] };
+  const kv = [];
+  for (const dl of document.querySelectorAll('dl')) {
+    const pairs = {};
+    let curKey = '';
+    for (const child of dl.children) {
+      const tag = child.tagName && child.tagName.toLowerCase();
+      if (tag === 'dt') curKey = txt(child);
+      else if (tag === 'dd' && curKey) {
+        const val = txt(child);
+        if (val && pairs[curKey] === undefined) pairs[curKey] = val;
+        curKey = '';
+      }
+    }
+    if (Object.keys(pairs).length) kv.push({ selector: 'dl', pairs });
+    if (kv.length >= 20) break;
+  }
+  for (const tbl of document.querySelectorAll('table')) {
+    const pairs = {};
+    for (const tr of tbl.querySelectorAll('tr')) {
+      const cells = Array.from(tr.children).filter(c => c.tagName && (c.tagName.toLowerCase() === 'th' || c.tagName.toLowerCase() === 'td'));
+      if (cells.length === 2) {
+        const k = txt(cells[0]);
+        const v = txt(cells[1]);
+        if (k && v && pairs[k] === undefined) pairs[k] = v;
+      }
+    }
+    if (Object.keys(pairs).length >= 2) kv.push({ selector: 'table', pairs });
+    if (kv.length >= 20) break;
+  }
+  return { metadata, dom, kv };
 }`

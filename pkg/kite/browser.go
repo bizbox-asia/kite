@@ -1245,13 +1245,19 @@ func (b *Browser) eventLoop() {
 		case "Page.frameNavigated":
 			var fr struct {
 				Frame struct {
+					ID       string `json:"id"`
 					ParentID string `json:"parentId"`
 					URL      string `json:"url"`
 				} `json:"frame"`
 			}
-			if json.Unmarshal(e.Params, &fr) == nil && fr.Frame.ParentID == "" {
+			if json.Unmarshal(e.Params, &fr) == nil {
 				if p := b.pageForSession(e.SessionID); p != nil {
-					p.setMainFrameURL(fr.Frame.URL)
+					if fr.Frame.ParentID == "" {
+						p.setMainFrameURL(fr.Frame.URL)
+						p.invalidateFrameWorlds("")
+					} else {
+						p.invalidateFrameWorlds(fr.Frame.ID)
+					}
 				}
 			}
 		case "Page.loadEventFired":
