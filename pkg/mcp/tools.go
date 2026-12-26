@@ -548,7 +548,7 @@ func toolDefs() []Tool {
 			Name:        "emulate",
 			Description: "Emulate device preset, viewport/DPR/touch, media/color scheme, user agent, network conditions or geolocation. Only the groups present in the arguments are applied.",
 			InputSchema: objectSchema(map[string]any{
-				"device":              enumProp("Device preset", "iphone-15", "pixel-8", "ipad"),
+				"device":              enumProp("Device preset", "iphone-15", "pixel-8", "ipad", "desktop-1080p", "macbook-air"),
 				"width":               numberProp("Viewport width in CSS pixels"),
 				"height":              numberProp("Viewport height in CSS pixels"),
 				"device_scale_factor": numberProp("Device pixel ratio (default 1)"),

@@ -54,7 +54,7 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 		return ExtractResult{}, errors.New("extract: mode=\"schema\" requires fields")
 	}
 
-	v, err := p.Eval(ctx, extractScript, opts)
+	v, err := p.evalInternal(ctx, extractScript, opts)
 	if err != nil {
 		return ExtractResult{}, err
 	}

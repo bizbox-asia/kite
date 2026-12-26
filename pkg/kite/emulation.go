@@ -3,6 +3,8 @@ package kite
 import (
 	"context"
 	"fmt"
+	"net"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -84,6 +86,10 @@ func userAgentMetadata(ua string) map[string]any {
 // platformForUA maps a UA string to the legacy navigator.platform value.
 func platformForUA(ua string) string {
 	switch {
+	case strings.Contains(ua, "iPhone"):
+		return "iPhone"
+	case strings.Contains(ua, "iPad"):
+		return "iPad"
 	case strings.Contains(ua, "Windows"):
 		return "Win32"
 	case strings.Contains(ua, "Macintosh"):
@@ -113,7 +119,7 @@ func (p *Page) setUserAgentOverride(ctx context.Context, userAgent, acceptLangua
 			}
 		}
 	} else {
-		v, err := p.Eval(ctx, "navigator.userAgent")
+		v, err := p.evalInternal(ctx, "navigator.userAgent")
 		if err != nil {
 			return err
 		}
@@ -200,7 +206,7 @@ type StealthReport struct {
 // CheckStealth inspects navigator.webdriver, Runtime.enable serialization
 // leaks, and UA/platform coherence on the current page.
 func (p *Page) CheckStealth(ctx context.Context) (StealthReport, error) {
-	v, err := p.Eval(ctx, `() => {
+	v, err := p.evalMainReadOnly(ctx, `() => {
 		let runtimeLeak = false;
 		const prev = Error.prepareStackTrace;
 		Error.prepareStackTrace = () => { runtimeLeak = true; return ''; };
@@ -284,7 +290,7 @@ func (p *Page) FingerprintReport(ctx context.Context) (FingerprintReport, error)
 	if err != nil {
 		return FingerprintReport{}, err
 	}
-	v, err := p.Eval(ctx, `() => {
+	v, err := p.evalMainReadOnly(ctx, `() => {
 		let vendor = '', renderer = '';
 		try {
 			const c = document.createElement('canvas');
@@ -359,16 +365,59 @@ type WebRTCLeakReport struct {
 	Reason     string   `json:"reason,omitempty"`
 }
 
+// WebRTCProbeOptions configures CheckWebRTCLeakWith.
+type WebRTCProbeOptions struct {
+	STUNServers []string
+}
+
+func parseWebRTCCandidateIPs(cands []string) []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, c := range cands {
+		fields := strings.Fields(c)
+		if len(fields) < 5 {
+			continue
+		}
+		addr := fields[4]
+		if strings.HasSuffix(strings.ToLower(addr), ".local") {
+			continue
+		}
+		ip := net.ParseIP(addr)
+		if ip == nil {
+			continue
+		}
+		if ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
+			continue
+		}
+		s := ip.String()
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // CheckWebRTCLeak creates a local RTCPeerConnection offer and inspects any
-// gathered ICE/SDP candidates for non-loopback host/srflx IP leaks.
+// gathered ICE/SDP candidates for non-loopback host/srflx IP leaks (IPv4 + IPv6).
 func (p *Page) CheckWebRTCLeak(ctx context.Context) (WebRTCLeakReport, error) {
-	v, err := p.Eval(ctx, `async () => {
+	return p.CheckWebRTCLeakWith(ctx, WebRTCProbeOptions{})
+}
+
+// CheckWebRTCLeakWith runs the WebRTC leak probe with optional STUN servers.
+func (p *Page) CheckWebRTCLeakWith(ctx context.Context, opts WebRTCProbeOptions) (WebRTCLeakReport, error) {
+	var iceServers []map[string]any
+	if len(opts.STUNServers) > 0 {
+		iceServers = []map[string]any{{"urls": opts.STUNServers}}
+	} else {
+		iceServers = []map[string]any{}
+	}
+	v, err := p.evalMainReadOnly(ctx, `async (iceServers) => {
 		if (typeof RTCPeerConnection === 'undefined') {
 			return { status: 'skipped', reason: 'RTCPeerConnection unavailable' };
 		}
 		const cands = [];
-		const ips = new Set();
-		const pc = new RTCPeerConnection({ iceServers: [] });
+		const pc = new RTCPeerConnection({ iceServers });
 		try {
 			pc.createDataChannel('probe');
 			await new Promise((resolve) => {
@@ -382,11 +431,7 @@ func (p *Page) CheckWebRTCLeak(ctx context.Context) (WebRTCLeakReport, error) {
 						return;
 					}
 					const c = ev.candidate.candidate || '';
-					cands.push(c);
-					const m = c.match(/(\d{1,3}(?:\.\d{1,3}){3})/);
-					if (m && m[1] !== '127.0.0.1' && m[1] !== '0.0.0.0') {
-						ips.add(m[1]);
-					}
+					if (c) cands.push(c);
 				};
 				pc.createOffer().then(o => pc.setLocalDescription(o)).catch(() => {
 					clearTimeout(timer);
@@ -396,19 +441,23 @@ func (p *Page) CheckWebRTCLeak(ctx context.Context) (WebRTCLeakReport, error) {
 		} finally {
 			pc.close();
 		}
-		const leaked = Array.from(ips);
-		return {
-			status: leaked.length > 0 ? 'fail' : 'pass',
-			candidates: cands,
-			leaked_ips: leaked
-		};
-	}`)
+		return { status: 'pass', candidates: cands };
+	}`, iceServers)
 	if err != nil {
 		return WebRTCLeakReport{}, err
 	}
 	var rep WebRTCLeakReport
 	if err := v.Unmarshal(&rep); err != nil {
 		return WebRTCLeakReport{}, err
+	}
+	if rep.Status == "skipped" {
+		return rep, nil
+	}
+	rep.LeakedIPs = parseWebRTCCandidateIPs(rep.Candidates)
+	if len(rep.LeakedIPs) > 0 {
+		rep.Status = "fail"
+	} else {
+		rep.Status = "pass"
 	}
 	return rep, nil
 }
@@ -435,6 +484,12 @@ const maxClipboardBytes = 64 * 1024
 // SetPermissions grants, denies, or resets browser permissions for an origin.
 // setting must be "grant", "deny", or "reset" (defaults to "grant").
 func (p *Page) SetPermissions(ctx context.Context, origin string, permissions []string, setting string) error {
+	if origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("permissions: invalid origin %q (want http(s)://host)", origin)
+		}
+	}
 	if setting == "" {
 		setting = "grant"
 	}
@@ -545,6 +600,20 @@ var devicePresets = map[string]DeviceOptions{
 		Mobile:            true,
 		HasTouch:          true,
 		UserAgent:         "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+	},
+	"desktop-1080p": {
+		Width:             1920,
+		Height:            1080,
+		DeviceScaleFactor: 1,
+		Mobile:            false,
+		HasTouch:          false,
+	},
+	"macbook-air": {
+		Width:             1440,
+		Height:            900,
+		DeviceScaleFactor: 2,
+		Mobile:            false,
+		HasTouch:          false,
 	},
 }
 

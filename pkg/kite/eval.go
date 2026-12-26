@@ -84,6 +84,10 @@ func (p *Page) Eval(ctx context.Context, script string, args ...any) (Value, err
 	return v, err
 }
 
+func (p *Page) evalMainReadOnly(ctx context.Context, script string, args ...any) (Value, error) {
+	return p.evalInContext(ctx, 0, script, args...)
+}
+
 func (p *Page) evalInternal(ctx context.Context, script string, args ...any) (Value, error) {
 	worldID, err := p.ensureIsolatedWorld(ctx)
 	if err != nil {

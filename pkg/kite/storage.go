@@ -62,7 +62,7 @@ func cookieDomainMatches(cookieDomain, target string) bool {
 	if cd == "" || td == "" {
 		return false
 	}
-	return cd == td || strings.HasSuffix(cd, "."+td) || strings.HasSuffix(td, "."+cd)
+	return cd == td || strings.HasSuffix(cd, "."+td)
 }
 
 func validateSetCookies(cookies []Cookie) error {
@@ -211,7 +211,7 @@ type StorageState struct {
 
 // Origin returns the current page origin.
 func (p *Page) Origin(ctx context.Context) (string, error) {
-	v, err := p.Eval(ctx, "location.origin")
+	v, err := p.evalInternal(ctx, "location.origin")
 	if err != nil {
 		return "", err
 	}

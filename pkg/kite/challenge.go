@@ -125,7 +125,7 @@ const detectChallengeScript = `() => {
 // reports; it never interacts with, solves or bypasses a challenge, even when
 // auto-bypass is enabled. Use HandleChallenge to run opt-in auto-bypass.
 func (p *Page) DetectChallenge(ctx context.Context) (ChallengeReport, error) {
-	v, err := p.Eval(ctx, detectChallengeScript)
+	v, err := p.evalInternal(ctx, detectChallengeScript)
 	if err != nil {
 		return ChallengeReport{}, err
 	}

@@ -131,7 +131,7 @@ type WebVitalsReport struct {
 // WebVitals collects TTFB, FCP, LCP, CLS, and INP from the page's Performance
 // timeline without fabricating 0 for unmeasured vitals.
 func (p *Page) WebVitals(ctx context.Context) (WebVitalsReport, error) {
-	v, err := p.Eval(ctx, `() => {
+	v, err := p.evalInternal(ctx, `() => {
 		const out = { ttfb: null, fcp: null, lcp: null, cls: null, inp: null };
 		try {
 			const nav = performance.getEntriesByType('navigation');
