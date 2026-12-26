@@ -42,9 +42,10 @@ type RouteInfo struct {
 
 type routeRule struct {
 	pattern string
-	re      *regexp.Regexp
 	resp    RouteResponse
 }
+
+var routeDelaySem = make(chan struct{}, 64)
 
 const (
 	maxRouteRules    = 128
@@ -93,16 +94,12 @@ func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse)
 	if err != nil {
 		return err
 	}
-	re, err := patternToRegexp(pattern)
-	if err != nil {
-		return err
-	}
 	b.routeMu.Lock()
 	replaced := false
 	for i := range b.routes {
 		r := &b.routes[i]
 		if r.pattern == pattern && strings.EqualFold(r.resp.Method, resp.Method) && strings.EqualFold(r.resp.ResourceType, resp.ResourceType) {
-			b.routes[i] = routeRule{pattern: pattern, re: re, resp: resp}
+			b.routes[i] = routeRule{pattern: pattern, resp: resp}
 			replaced = true
 			break
 		}
@@ -112,7 +109,7 @@ func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse)
 			b.routeMu.Unlock()
 			return fmt.Errorf("route: max route limit (%d) reached", maxRouteRules)
 		}
-		b.routes = append(b.routes, routeRule{pattern: pattern, re: re, resp: resp})
+		b.routes = append(b.routes, routeRule{pattern: pattern, resp: resp})
 	}
 	snap := make([]routeRule, len(b.routes))
 	copy(snap, b.routes)
@@ -316,12 +313,14 @@ func (b *Browser) RouteList() []RouteInfo {
 	out := make([]RouteInfo, 0, len(b.routes))
 	for _, r := range b.routes {
 		out = append(out, RouteInfo{
-			Pattern:     r.pattern,
-			Action:      r.resp.Action,
-			Status:      r.resp.Status,
-			ContentType: r.resp.ContentType,
-			DelayMs:     r.resp.DelayMs,
-			BodyLen:     len(r.resp.Body),
+			Pattern:      r.pattern,
+			Action:       r.resp.Action,
+			Status:       r.resp.Status,
+			ContentType:  r.resp.ContentType,
+			DelayMs:      r.resp.DelayMs,
+			BodyLen:      len(r.resp.Body),
+			Method:       r.resp.Method,
+			ResourceType: r.resp.ResourceType,
 		})
 	}
 	return out
@@ -368,9 +367,12 @@ func (b *Browser) handleRequestPaused(sessionID string, raw json.RawMessage) {
 	if b.routeJobs != nil {
 		select {
 		case b.routeJobs <- job:
+			return
 		case <-b.stopEvents:
+			return
+		default:
+			// Queue saturated: handle off eventLoop without blocking.
 		}
-		return
 	}
 	if !ok {
 		go func() {
@@ -389,9 +391,20 @@ func (b *Browser) applyRoute(sessionID, requestID string, resp RouteResponse) {
 		b.applyRouteNow(sessionID, requestID, resp)
 		return
 	}
+	delayMs := resp.DelayMs
+	if delayMs > 30000 {
+		delayMs = 30000
+	}
+	select {
+	case routeDelaySem <- struct{}{}:
+	default:
+		b.applyRouteNow(sessionID, requestID, resp)
+		return
+	}
 	go func() {
+		defer func() { <-routeDelaySem }()
 		select {
-		case <-time.After(time.Duration(resp.DelayMs) * time.Millisecond):
+		case <-time.After(time.Duration(delayMs) * time.Millisecond):
 		case <-b.stopEvents:
 			return
 		}

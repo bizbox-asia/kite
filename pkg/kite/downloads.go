@@ -109,6 +109,8 @@ func (b *Browser) WaitDownload(ctx context.Context, timeout time.Duration) (Down
 	}
 }
 
+const maxDownloads = 200
+
 func (b *Browser) recordDownloadBegin(sessionID string, raw json.RawMessage) {
 	var e struct {
 		GUID              string `json:"guid"`
@@ -125,9 +127,17 @@ func (b *Browser) recordDownloadBegin(sessionID string, raw json.RawMessage) {
 	}
 	path := ""
 	if b.downloadDir != "" && e.SuggestedFilename != "" {
-		path = filepath.Join(b.downloadDir, filepath.Base(e.SuggestedFilename))
+		base := filepath.Base(e.SuggestedFilename)
+		if base != "." && base != ".." {
+			path = filepath.Join(b.downloadDir, base)
+		}
 	}
 	if _, exists := b.downloads[e.GUID]; !exists {
+		if len(b.downloadOrder) >= maxDownloads {
+			oldest := b.downloadOrder[0]
+			b.downloadOrder = b.downloadOrder[1:]
+			delete(b.downloads, oldest)
+		}
 		b.downloadOrder = append(b.downloadOrder, e.GUID)
 	}
 	b.downloads[e.GUID] = &DownloadEntry{

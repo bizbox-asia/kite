@@ -73,7 +73,9 @@ type Browser struct {
 	downloadOrder []string
 	downloadDir   string
 
-	fileChoosers chan fileChooserEvent
+	fileChooserMu sync.Mutex
+	fileChoosers  map[string]chan fileChooserEvent
+	bodySem       chan struct{}
 }
 
 // DialogPolicy controls how JavaScript dialogs are answered.
@@ -165,7 +167,12 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	b.timezone = cfg.timezone
 	b.locale = cfg.locale
 	b.acceptLanguage = cfg.acceptLanguage
-	b.extraHeaders = cfg.extraHeaders
+	if len(cfg.extraHeaders) > 0 {
+		b.extraHeaders = make(map[string]string, len(cfg.extraHeaders))
+		for k, v := range cfg.extraHeaders {
+			b.extraHeaders[k] = v
+		}
+	}
 	b.uploadRoots = append([]string(nil), cfg.uploadRoots...)
 	b.navigateSettle = cfg.navigateSettle
 	b.maxBodyBytes = cfg.maxBodyBytes
@@ -204,7 +211,8 @@ func newBrowser(conn *cdp.Conn) *Browser {
 		ownedTargets:   map[string]bool{},
 		events:         make(chan cdp.Event, 256),
 		priorityEvents: make(chan cdp.Event, 256),
-		fileChoosers:   make(chan fileChooserEvent, 16),
+		fileChoosers:   make(map[string]chan fileChooserEvent),
+		bodySem:        make(chan struct{}, 4),
 		routeJobs:      make(chan routeJob, 128),
 		stopEvents:     make(chan struct{}),
 		log:            NewEventLog(),
@@ -721,13 +729,15 @@ func (b *Browser) eventLoop() {
 			_ = json.Unmarshal(e.Params, &d)
 			pol := b.resolveDialogPolicy(d.Type)
 			b.recordDialogEvent(e.SessionID, b.targetForSession(e.SessionID), e.Params, pol)
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			params := map[string]any{"accept": pol.Accept}
-			if pol.PromptText != "" {
-				params["promptText"] = pol.PromptText
-			}
-			_ = b.conn.Call(ctx, e.SessionID, "Page.handleJavaScriptDialog", params, nil)
-			cancel()
+			go func(sessID string, policy DialogPolicy) {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				params := map[string]any{"accept": policy.Accept}
+				if policy.PromptText != "" {
+					params["promptText"] = policy.PromptText
+				}
+				_ = b.conn.Call(ctx, sessID, "Page.handleJavaScriptDialog", params, nil)
+			}(e.SessionID, pol)
 		case "Runtime.consoleAPICalled":
 			entry := parseConsole(e.Params)
 			entry.SessionID = e.SessionID
@@ -773,6 +783,11 @@ func (b *Browser) eventLoop() {
 					EncodedDataLength: done.EncodedDataLength,
 				})
 				b.log.FinishRequest(done.RequestID)
+				if b.maxBodyBytes > 0 {
+					if entry, ok := b.log.NetworkByID(done.RequestID); ok && isTextLikeMIME(entry.MimeType) && entry.Body == "" {
+						b.captureBodyAsync(e.SessionID, done.RequestID)
+					}
+				}
 			}
 		case "Fetch.requestPaused":
 			b.handleRequestPaused(e.SessionID, e.Params)
@@ -813,7 +828,7 @@ func (b *Browser) eventLoop() {
 			if json.Unmarshal(e.Params, &fc) == nil {
 				fc.SessionID = e.SessionID
 				select {
-				case b.fileChoosers <- fc:
+				case b.fileChooserChan(e.SessionID) <- fc:
 				default:
 				}
 			}
@@ -940,19 +955,83 @@ func (b *Browser) DialogPolicy() DialogPolicy {
 	return DialogPolicy{Accept: false}
 }
 
+func (b *Browser) fileChooserChan(sessionID string) chan fileChooserEvent {
+	b.fileChooserMu.Lock()
+	defer b.fileChooserMu.Unlock()
+	if b.fileChoosers == nil {
+		b.fileChoosers = make(map[string]chan fileChooserEvent)
+	}
+	ch, ok := b.fileChoosers[sessionID]
+	if !ok {
+		ch = make(chan fileChooserEvent, 16)
+		b.fileChoosers[sessionID] = ch
+	}
+	return ch
+}
+
+func (b *Browser) captureBodyAsync(sessionID, requestID string) {
+	if b.bodySem == nil {
+		return
+	}
+	select {
+	case b.bodySem <- struct{}{}:
+	default:
+		return
+	}
+	go func() {
+		defer func() { <-b.bodySem }()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		var res struct {
+			Body          string `json:"body"`
+			Base64Encoded bool   `json:"base64Encoded"`
+		}
+		if err := b.conn.Call(ctx, sessionID, "Network.getResponseBody", map[string]any{"requestId": requestID}, &res); err != nil {
+			return
+		}
+		body := res.Body
+		status := "ok"
+		if len(body) > b.maxBodyBytes {
+			body = body[:b.maxBodyBytes]
+			status = "truncated"
+		}
+		b.log.UpsertRequest(NetworkEntry{
+			ID:                requestID,
+			Body:              body,
+			BodyBase64:        res.Base64Encoded,
+			BodyCaptureStatus: status,
+		})
+	}()
+}
+
+// ResetAllEvents clears all captured console, error, network, WebSocket, and
+// dialog events.
+func (b *Browser) ResetAllEvents() {
+	if b.log != nil {
+		b.log.Reset()
+	}
+	b.dialogMu.Lock()
+	b.dialogs = nil
+	b.dialogMu.Unlock()
+}
+
 func (b *Browser) resolveDialogPolicy(dialogType string) DialogPolicy {
-	stored := b.dialog.Load()
-	if stored == nil {
-		return DialogPolicy{Accept: false}
+	for {
+		stored := b.dialog.Load()
+		if stored == nil {
+			return DialogPolicy{Accept: false}
+		}
+		pol := *stored
+		if pol.DialogType != "" && !strings.EqualFold(pol.DialogType, dialogType) {
+			return DialogPolicy{Accept: false}
+		}
+		if pol.OneShot {
+			if !b.dialog.CompareAndSwap(stored, &DialogPolicy{Accept: false}) {
+				continue
+			}
+		}
+		return pol
 	}
-	pol := *stored
-	if pol.DialogType != "" && !strings.EqualFold(pol.DialogType, dialogType) {
-		return DialogPolicy{Accept: false}
-	}
-	if pol.OneShot {
-		b.dialog.Store(&DialogPolicy{Accept: false})
-	}
-	return pol
 }
 
 func (b *Browser) recordDialogEvent(sessionID, targetID string, raw json.RawMessage, pol DialogPolicy) {

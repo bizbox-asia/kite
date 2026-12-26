@@ -8,7 +8,10 @@ import (
 	"sync"
 )
 
-const eventCap = 200
+const (
+	eventCap             = 200
+	maxEventLogBodyBytes = 16 * 1024 * 1024
+)
 
 // ConsoleEntry is one captured console message.
 type ConsoleEntry struct {
@@ -306,6 +309,7 @@ func (l *EventLog) UpsertRequest(e NetworkEntry) {
 	if i, ok := l.byID[e.ID]; ok {
 		cur := &l.network[i]
 		mergeNetworkEntry(cur, e)
+		l.enforceBodyBudgetLocked()
 		return
 	}
 	l.seqCounter++
@@ -313,6 +317,7 @@ func (l *EventLog) UpsertRequest(e NetworkEntry) {
 	if len(l.network) < eventCap {
 		l.byID[e.ID] = len(l.network)
 		l.network = append(l.network, e)
+		l.enforceBodyBudgetLocked()
 		return
 	}
 	oldID := l.network[l.head].ID
@@ -322,6 +327,31 @@ func (l *EventLog) UpsertRequest(e NetworkEntry) {
 	l.head++
 	if l.head == eventCap {
 		l.head = 0
+	}
+	l.enforceBodyBudgetLocked()
+}
+
+func (l *EventLog) enforceBodyBudgetLocked() {
+	total := 0
+	for i := range l.network {
+		total += len(l.network[i].Body)
+	}
+	if total <= maxEventLogBodyBytes {
+		return
+	}
+	n := len(l.network)
+	start := 0
+	if n == eventCap {
+		start = l.head
+	}
+	for k := 0; k < n && total > maxEventLogBodyBytes; k++ {
+		idx := (start + k) % n
+		if len(l.network[idx].Body) > 0 {
+			total -= len(l.network[idx].Body)
+			l.network[idx].Body = ""
+			l.network[idx].BodyBase64 = false
+			l.network[idx].BodyCaptureStatus = "evicted"
+		}
 	}
 }
 
@@ -391,6 +421,9 @@ func (l *EventLog) RecordWSCreated(sessionID, targetID string, raw json.RawMessa
 	}
 	l.mu.Lock()
 	if l.wsURLs == nil {
+		l.wsURLs = map[string]string{}
+	}
+	if len(l.wsURLs) >= eventCap*2 {
 		l.wsURLs = map[string]string{}
 	}
 	l.wsURLs[e.RequestID] = e.URL
@@ -828,17 +861,7 @@ type ObserveResult struct {
 
 // Clear resets captured console, error, network, and WebSocket rings.
 func (l *EventLog) Clear() {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.console = l.console[:0]
-	l.consoleHead = 0
-	l.errors = l.errors[:0]
-	l.errorHead = 0
-	l.network = l.network[:0]
-	l.head = 0
-	l.byID = make(map[string]int, eventCap)
-	l.ws = l.ws[:0]
-	l.wsHead = 0
+	l.Reset()
 }
 
 // Observe returns all captured telemetry events with Seq > sinceSeq, along with

@@ -185,6 +185,22 @@ func FramesToMP4(ctx context.Context, frames []string, out string, fps int) erro
 	return lastErr
 }
 
+type limitedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if rem := b.max - b.buf.Len(); rem > 0 {
+		if len(p) > rem {
+			_, _ = b.buf.Write(p[:rem])
+		} else {
+			_, _ = b.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
 func runFFmpeg(ctx context.Context, bin, pattern, out string, fps int, encoder string) error {
 	cmd := exec.CommandContext(ctx, bin, "-y", "-loglevel", "error",
 		"-framerate", strconv.Itoa(fps),
@@ -193,10 +209,10 @@ func runFFmpeg(ctx context.Context, bin, pattern, out string, fps int, encoder s
 		"-c:v", encoder, "-pix_fmt", "yuv420p",
 		out)
 	cmd.Env = scrubChildEnv(os.Environ())
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
+	stderr := &limitedBuffer{max: 64 * 1024}
+	cmd.Stderr = stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("ffmpeg (%s): %w: %s", encoder, err, RedactSecrets(strings.TrimSpace(stderr.String())))
+		return fmt.Errorf("ffmpeg (%s): %w: %s", encoder, err, RedactSecrets(strings.TrimSpace(stderr.buf.String())))
 	}
 	return nil
 }

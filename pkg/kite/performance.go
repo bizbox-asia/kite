@@ -51,6 +51,10 @@ func (b *Browser) StopTrace(ctx context.Context) (json.RawMessage, error) {
 	select {
 	case <-done:
 	case <-ctx.Done():
+		b.traceMu.Lock()
+		b.traceChunks = nil
+		b.traceDone = nil
+		b.traceMu.Unlock()
 		return nil, ctx.Err()
 	}
 	b.traceMu.Lock()
@@ -313,6 +317,9 @@ func PackageTrace(trace json.RawMessage, meta TraceMeta) (json.RawMessage, error
 // snapshot JSON document. It returns only when the snapshot is complete or
 // the context ends.
 func (p *Page) HeapSnapshot(ctx context.Context) (json.RawMessage, error) {
+	if p.closed.Load() {
+		return nil, ErrPageClosed
+	}
 	p.heapMu.Lock()
 	if p.heapDone != nil {
 		p.heapMu.Unlock()
@@ -336,6 +343,11 @@ func (p *Page) HeapSnapshot(ctx context.Context) (json.RawMessage, error) {
 		reset()
 		return nil, err
 	}
+	defer func() {
+		dCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		_ = p.b.conn.Call(dCtx, p.SessionID, "HeapProfiler.disable", nil, nil)
+		cancel()
+	}()
 	if err := p.b.conn.Call(ctx, p.SessionID, "HeapProfiler.takeHeapSnapshot", map[string]any{"reportProgress": true}, nil); err != nil {
 		reset()
 		return nil, err

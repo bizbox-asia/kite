@@ -272,11 +272,7 @@ func BenchmarkEventLogUpsertNew(b *testing.B) {
 
 func BenchmarkRouteMatch(b *testing.B) {
 	engine := &Browser{}
-	re, err := patternToRegexp("*/api/*")
-	if err != nil {
-		b.Fatal(err)
-	}
-	engine.routes = []routeRule{{pattern: "*/api/*", re: re, resp: RouteResponse{Body: "x"}}}
+	engine.routes = []routeRule{{pattern: "*/api/*", resp: RouteResponse{Body: "x"}}}
 	url := "https://example.com/api/v1/products?page=42"
 	b.ReportAllocs()
 	b.ResetTimer()

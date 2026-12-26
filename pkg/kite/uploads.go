@@ -220,9 +220,10 @@ func (p *Page) SetFilesViaChooser(ctx context.Context, triggerRef string, paths 
 		return err
 	}
 	// Drain any stale file chooser events before enabling interception.
+	fcCh := p.b.fileChooserChan(p.SessionID)
 	for {
 		select {
-		case <-p.b.fileChoosers:
+		case <-fcCh:
 		default:
 			goto drained
 		}
@@ -245,7 +246,7 @@ drained:
 		return err
 	}
 	select {
-	case fc := <-p.b.fileChoosers:
+	case fc := <-fcCh:
 		return p.b.conn.Call(ctx, p.SessionID, "DOM.setFileInputFiles", map[string]any{
 			"backendNodeId": fc.BackendNodeID,
 			"files":         resolved,
