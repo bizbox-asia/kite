@@ -34,10 +34,11 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "evaluate",
-			Description: "Evaluate a JavaScript expression in the page (or against a snapshot ref). A function expression is invoked with optional args, e.g. \"k => k + 1\".",
+			Description: "Evaluate a JavaScript expression in the page (or against a snapshot ref or frame ref). A function expression is invoked with optional args, e.g. \"k => k + 1\".",
 			InputSchema: objectSchema(map[string]any{
 				"script": stringProp("JavaScript expression or function"),
 				"ref":    stringProp("Optional snapshot ref; passes the resolved DOM element as first argument"),
+				"frame":  stringProp("Optional frame ref from list_frames (main, f1, ...) to evaluate inside"),
 				"args":   map[string]any{"type": "array", "description": "Optional arguments passed to a function script"},
 			}, "script"),
 		},
@@ -151,15 +152,17 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "grep",
-			Description: "Find lines matching a pattern in the page text or the cached snapshot.",
+			Description: "Find lines matching a pattern in the page text or the cached snapshot, optionally with line number and offset metadata.",
 			InputSchema: objectSchema(map[string]any{
-				"pattern":        stringProp("Substring (or regex) to search for"),
-				"over":           enumProp("Where to search", "content", "read", "snapshot"),
-				"regex":          boolProp("Treat pattern as a regular expression"),
-				"limit":          numberProp("Max matching lines (default 50)"),
-				"context":        numberProp("Lines of surrounding context before and after each match (default 0)"),
-				"case_sensitive": boolProp("Make substring and regex matching case-sensitive"),
-				"frame":          stringProp("Frame ref from list_frames (main, f1, ...)"),
+				"pattern":           stringProp("Substring (or regex) to search for"),
+				"over":              enumProp("Where to search", "content", "read", "snapshot"),
+				"regex":             boolProp("Treat pattern as a regular expression"),
+				"limit":             numberProp("Max matching lines (default 50)"),
+				"context":           numberProp("Lines of surrounding context before and after each match (default 0)"),
+				"case_sensitive":    boolProp("Make substring and regex matching case-sensitive"),
+				"frame":             stringProp("Frame ref from list_frames (main, f1, ...)"),
+				"metadata":          boolProp("Return structured {line, offset, text} metadata for each match"),
+				"with_line_numbers": boolProp("Alias for metadata: return structured line and offset metadata"),
 			}, "pattern"),
 		},
 		{
@@ -356,14 +359,14 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "list_network_requests",
-			Description: "List captured network requests (or WebSocket frames when type=websocket) with optional filters and clear.",
+			Description: "List captured network requests (or WebSocket frames when type=websocket) with optional filters, capture metadata, and clear.",
 			InputSchema: objectSchema(map[string]any{
 				"type":          enumProp("Traffic type: http (default), websocket, or all", "http", "websocket", "all"),
 				"since_seq":     numberProp("Only return entries with seq > since_seq"),
-				"url_contains":  stringProp("Filter by URL substring"),
-				"method":        stringProp("Filter by HTTP method"),
-				"status":        numberProp("Filter by HTTP status code"),
-				"resource_type": stringProp("Filter by CDP resourceType"),
+				"url_contains":  stringProp("Filter by URL substring (HTTP and WebSocket)"),
+				"method":        stringProp("Filter by HTTP method (HTTP only)"),
+				"status":        numberProp("Filter by HTTP status code (HTTP only)"),
+				"resource_type": stringProp("Filter by CDP resourceType (HTTP only)"),
 				"limit":         numberProp("Max entries to return"),
 				"clear":         boolProp("Clear captured network/console logs after reading"),
 			}),
@@ -581,10 +584,11 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "clipboard",
-			Description: "Read or write the browser clipboard (writes capped at 64 KiB).",
+			Description: "Read or write the browser clipboard (reads and writes capped at 64 KiB).",
 			InputSchema: objectSchema(map[string]any{
-				"action": enumProp("Clipboard action", "read", "write"),
-				"text":   stringProp("Text to write when action=write"),
+				"action":     enumProp("Clipboard action", "read", "write"),
+				"text":       stringProp("Text to write when action=write"),
+				"max_inline": numberProp("Auto-save clipboard text when it exceeds this many bytes: range [1024, 4194304], default 65536"),
 			}, "action"),
 		},
 		{
@@ -658,7 +662,7 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "export_har",
-			Description: "Export captured network traffic as a HAR 1.2 JSON file (raw headers for local debugging).",
+			Description: "Export captured network traffic as a HAR 1.2 JSON file. Secrets are redacted by default; --include-secrets preserves raw values.",
 			InputSchema: objectSchema(map[string]any{
 				"path":     stringProp("Output path inside --output-dir (default har/trace-<timestamp>.har)"),
 				"all_tabs": boolProp("Include network entries from all tabs instead of only the current page"),

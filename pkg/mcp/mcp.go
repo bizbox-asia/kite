@@ -43,8 +43,16 @@ type Options struct {
 	// <cwd>/uploads).
 	UploadRoots []string
 	// IncludeSecrets returns plaintext password values from snapshot and
-	// get_attribute. Off by default.
+	// get_attribute, and preserves raw values in telemetry/HAR outputs. Off by
+	// default.
 	IncludeSecrets bool
+	// CaptureBodies enables opt-in eager response-body capture. When
+	// MaxBodyBytes is 0, the Kite default of 64 KiB per text-like response is
+	// used. Off by default.
+	CaptureBodies bool
+	// MaxBodyBytes caps eager response-body capture per entry. A positive value
+	// also enables eager capture. Off by default.
+	MaxBodyBytes int
 	// AllowPrivateNet permits navigation to loopback, private, and link-local
 	// addresses (blocked by default to prevent SSRF).
 	AllowPrivateNet bool

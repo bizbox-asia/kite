@@ -280,6 +280,7 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 				for i := range dialogs {
 					dialogs[i].Message = kite.RedactSecrets(dialogs[i].Message)
 					dialogs[i].DefaultPrompt = kite.RedactSecrets(dialogs[i].DefaultPrompt)
+					dialogs[i].URL = kite.RedactSecrets(dialogs[i].URL)
 				}
 			}
 			return jsonText(dialogs), true, nil

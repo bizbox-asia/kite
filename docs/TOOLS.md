@@ -116,7 +116,7 @@ Input schema:
 ### `evaluate`
 
 - Title: Evaluate JavaScript
-- Description: Evaluate a JavaScript expression in the page (or against a snapshot ref). A function expression is invoked with optional args, e.g. "k => k + 1".
+- Description: Evaluate a JavaScript expression in the page (or against a snapshot ref or frame ref). A function expression is invoked with optional args, e.g. "k => k + 1".
 - Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -127,6 +127,10 @@ Input schema:
     "args": {
       "description": "Optional arguments passed to a function script",
       "type": "array"
+    },
+    "frame": {
+      "description": "Optional frame ref from list_frames (main, f1, ...) to evaluate inside",
+      "type": "string"
     },
     "ref": {
       "description": "Optional snapshot ref; passes the resolved DOM element as first argument",
@@ -556,7 +560,7 @@ Input schema:
 ### `grep`
 
 - Title: Grep page text
-- Description: Find lines matching a pattern in the page text or the cached snapshot.
+- Description: Find lines matching a pattern in the page text or the cached snapshot, optionally with line number and offset metadata.
 - Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -580,6 +584,10 @@ Input schema:
       "description": "Max matching lines (default 50)",
       "type": "number"
     },
+    "metadata": {
+      "description": "Return structured {line, offset, text} metadata for each match",
+      "type": "boolean"
+    },
     "over": {
       "description": "Where to search",
       "enum": [
@@ -595,6 +603,10 @@ Input schema:
     },
     "regex": {
       "description": "Treat pattern as a regular expression",
+      "type": "boolean"
+    },
+    "with_line_numbers": {
+      "description": "Alias for metadata: return structured line and offset metadata",
       "type": "boolean"
     }
   },
@@ -1278,7 +1290,7 @@ Input schema:
 ### `list_network_requests`
 
 - Title: List network requests
-- Description: List captured network requests (or WebSocket frames when type=websocket) with optional filters and clear.
+- Description: List captured network requests (or WebSocket frames when type=websocket) with optional filters, capture metadata, and clear.
 - Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -1295,11 +1307,11 @@ Input schema:
       "type": "number"
     },
     "method": {
-      "description": "Filter by HTTP method",
+      "description": "Filter by HTTP method (HTTP only)",
       "type": "string"
     },
     "resource_type": {
-      "description": "Filter by CDP resourceType",
+      "description": "Filter by CDP resourceType (HTTP only)",
       "type": "string"
     },
     "since_seq": {
@@ -1307,7 +1319,7 @@ Input schema:
       "type": "number"
     },
     "status": {
-      "description": "Filter by HTTP status code",
+      "description": "Filter by HTTP status code (HTTP only)",
       "type": "number"
     },
     "type": {
@@ -1320,7 +1332,7 @@ Input schema:
       "type": "string"
     },
     "url_contains": {
-      "description": "Filter by URL substring",
+      "description": "Filter by URL substring (HTTP and WebSocket)",
       "type": "string"
     }
   },
@@ -2102,7 +2114,7 @@ Input schema:
 ### `clipboard`
 
 - Title: Read or write clipboard
-- Description: Read or write the browser clipboard (writes capped at 64 KiB).
+- Description: Read or write the browser clipboard (reads and writes capped at 64 KiB).
 - Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}`
 
 Input schema:
@@ -2117,6 +2129,10 @@ Input schema:
         "write"
       ],
       "type": "string"
+    },
+    "max_inline": {
+      "description": "Auto-save clipboard text when it exceeds this many bytes: range [1024, 4194304], default 65536",
+      "type": "number"
     },
     "text": {
       "description": "Text to write when action=write",
@@ -2362,7 +2378,7 @@ Input schema:
 ### `export_har`
 
 - Title: Export HAR
-- Description: Export captured network traffic as a HAR 1.2 JSON file (raw headers for local debugging).
+- Description: Export captured network traffic as a HAR 1.2 JSON file. Secrets are redacted by default; --include-secrets preserves raw values.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
 
 Input schema:

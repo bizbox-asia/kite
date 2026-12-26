@@ -67,8 +67,6 @@ func (s *Server) deliverTextOutput(args map[string]any, defaultAutoRel, data str
 	maxChars := 0
 	if n, ok := numberArg(args, "max_chars"); ok && n > 0 {
 		maxChars = int(n)
-	} else if n, ok := numberArg(args, "limit"); ok && n > 0 {
-		maxChars = int(n)
 	}
 
 	out := data

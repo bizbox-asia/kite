@@ -41,16 +41,19 @@ var (
 	secretURLCredsRE    = regexp.MustCompile(`([a-zA-Z][a-zA-Z0-9+.-]*://)([^/@\s:]+)@`)
 	secretBearerRE      = regexp.MustCompile(`(?i)\b(bearer|basic)\s+[A-Za-z0-9._~+/=-]{4,}`)
 	secretQueryRE       = regexp.MustCompile(`(?i)([?&;\s"']|\b)(api[_-]?key|apikey|token|access_token|secret|password|passwd|pwd|authorization|cookie|auth)=([^&\s"'<>]+)`)
+	secretJSONRE        = regexp.MustCompile(`(?i)("(?:api[_-]?key|apikey|token|access_token|secret|password|passwd|pwd|authorization|cookie|auth)"\s*:\s*)"[^"]*"`)
 	secretPrefixRE      = regexp.MustCompile(`\b(?:sk-[A-Za-z0-9_-]{10,}|ghp_[A-Za-z0-9]{10,}|gho_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|AKIA[0-9A-Z]{16})\b`)
 )
 
 // RedactSecrets scrubs URL credentials, Bearer/Basic tokens, known API key
-// prefixes, and sensitive parameters from error messages and telemetry.
+// prefixes, sensitive query/form parameters, and JSON secret fields from error
+// messages and telemetry.
 func RedactSecrets(s string) string {
 	s = secretURLUserPassRE.ReplaceAllString(s, "${1}[redacted]:[redacted]@")
 	s = secretURLCredsRE.ReplaceAllString(s, "${1}[redacted]@")
 	s = secretBearerRE.ReplaceAllString(s, "$1 [redacted]")
 	s = secretQueryRE.ReplaceAllString(s, "${1}${2}=[redacted]")
+	s = secretJSONRE.ReplaceAllString(s, `${1}"[redacted]"`)
 	s = secretPrefixRE.ReplaceAllString(s, "[redacted]")
 	return s
 }

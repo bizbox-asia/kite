@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
+	"time"
 )
 
 const (
@@ -131,6 +133,8 @@ type EventLog struct {
 	ws          []WebSocketFrame
 	wsHead      int
 	wsURLs      map[string]string
+	dialogs     []DialogEvent
+	dialogHead  int
 	active      map[string]string // requestID -> sessionID
 	inflight    int
 }
@@ -308,7 +312,12 @@ func (l *EventLog) UpsertRequest(e NetworkEntry) {
 	}
 	if i, ok := l.byID[e.ID]; ok {
 		cur := &l.network[i]
+		before := *cur
 		mergeNetworkEntry(cur, e)
+		if !reflect.DeepEqual(before, *cur) {
+			l.seqCounter++
+			cur.Seq = l.seqCounter
+		}
 		l.enforceBodyBudgetLocked()
 		return
 	}
@@ -351,6 +360,8 @@ func (l *EventLog) enforceBodyBudgetLocked() {
 			l.network[idx].Body = ""
 			l.network[idx].BodyBase64 = false
 			l.network[idx].BodyCaptureStatus = "evicted"
+			l.seqCounter++
+			l.network[idx].Seq = l.seqCounter
 		}
 	}
 }
@@ -394,10 +405,14 @@ func (l *EventLog) NetworkSince(seq int64) []NetworkEntry {
 	return out
 }
 
-// Reset clears captured console, error, network, and WebSocket entries.
+// Reset clears captured console, error, network, WebSocket, and dialog entries.
 func (l *EventLog) Reset() {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	l.clearLocked()
+}
+
+func (l *EventLog) clearLocked() {
 	l.console = l.console[:0]
 	l.consoleHead = 0
 	l.errors = l.errors[:0]
@@ -408,6 +423,53 @@ func (l *EventLog) Reset() {
 	l.ws = l.ws[:0]
 	l.wsHead = 0
 	l.wsURLs = nil
+	l.dialogs = l.dialogs[:0]
+	l.dialogHead = 0
+}
+
+// AddDialog appends a JavaScript dialog event with a unified sequence number.
+func (l *EventLog) AddDialog(e DialogEvent) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.seqCounter++
+	e.Seq = l.seqCounter
+	if l.dialogs == nil {
+		l.dialogs = make([]DialogEvent, 0, eventCap)
+	}
+	if len(l.dialogs) < eventCap {
+		l.dialogs = append(l.dialogs, e)
+		return
+	}
+	l.dialogs[l.dialogHead] = e
+	l.dialogHead = (l.dialogHead + 1) % eventCap
+}
+
+// Dialogs returns captured dialog events in chronological order.
+func (l *EventLog) Dialogs() []DialogEvent {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := make([]DialogEvent, 0, len(l.dialogs))
+	if len(l.dialogs) < eventCap {
+		return append(out, l.dialogs...)
+	}
+	out = append(out, l.dialogs[l.dialogHead:]...)
+	out = append(out, l.dialogs[:l.dialogHead]...)
+	return out
+}
+
+// DialogsSince returns dialog events with Seq > seq.
+func (l *EventLog) DialogsSince(seq int64) []DialogEvent {
+	all := l.Dialogs()
+	if seq <= 0 {
+		return all
+	}
+	out := make([]DialogEvent, 0, len(all))
+	for _, e := range all {
+		if e.Seq > seq {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // RecordWSCreated records a WebSocket URL for requestId.
@@ -859,27 +921,154 @@ type ObserveResult struct {
 	Dialogs    []DialogEvent    `json:"dialogs,omitempty"`
 }
 
-// Clear resets captured console, error, network, and WebSocket rings.
+// Clear resets captured console, error, network, WebSocket, and dialog rings.
 func (l *EventLog) Clear() {
 	l.Reset()
 }
 
-// Observe returns all captured telemetry events with Seq > sinceSeq, along with
-// the current unified sequence cursor. When clear is true, event buffers are
-// cleared after reading.
-func (b *Browser) Observe(sinceSeq int64, clear bool) ObserveResult {
-	res := ObserveResult{
-		Seq:        b.log.LatestSeq(),
-		Console:    b.log.ConsoleSince(sinceSeq),
-		Errors:     b.log.ErrorsSince(sinceSeq),
-		Network:    b.log.NetworkSince(sinceSeq),
-		WebSockets: b.log.WebSocketsSince(sinceSeq),
-		Dialogs:    b.Dialogs(),
+// Take snapshots all captured events with Seq > since while holding one lock.
+// When clear is true the rings are cleared in the same critical section, so
+// events cannot be lost or delivered twice between the snapshot and clear.
+func (l *EventLog) Take(since int64, clear bool) ObserveResult {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	res := ObserveResult{Seq: l.seqCounter}
+
+	appendConsole := func(e ConsoleEntry) {
+		if since <= 0 || e.Seq > since {
+			res.Console = append(res.Console, e)
+		}
 	}
+	if len(l.console) < eventCap {
+		for _, e := range l.console {
+			appendConsole(e)
+		}
+	} else {
+		for _, e := range l.console[l.consoleHead:] {
+			appendConsole(e)
+		}
+		for _, e := range l.console[:l.consoleHead] {
+			appendConsole(e)
+		}
+	}
+
+	appendError := func(e PageError) {
+		if since <= 0 || e.Seq > since {
+			res.Errors = append(res.Errors, e)
+		}
+	}
+	if len(l.errors) < eventCap {
+		for _, e := range l.errors {
+			appendError(e)
+		}
+	} else {
+		for _, e := range l.errors[l.errorHead:] {
+			appendError(e)
+		}
+		for _, e := range l.errors[:l.errorHead] {
+			appendError(e)
+		}
+	}
+
+	appendNetwork := func(e NetworkEntry) {
+		if since <= 0 || e.Seq > since {
+			res.Network = append(res.Network, e)
+		}
+	}
+	if len(l.network) < eventCap {
+		for _, e := range l.network {
+			appendNetwork(e)
+		}
+	} else {
+		for _, e := range l.network[l.head:] {
+			appendNetwork(e)
+		}
+		for _, e := range l.network[:l.head] {
+			appendNetwork(e)
+		}
+	}
+
+	appendWS := func(e WebSocketFrame) {
+		if since <= 0 || e.Seq > since {
+			res.WebSockets = append(res.WebSockets, e)
+		}
+	}
+	if len(l.ws) < eventCap {
+		for _, e := range l.ws {
+			appendWS(e)
+		}
+	} else {
+		for _, e := range l.ws[l.wsHead:] {
+			appendWS(e)
+		}
+		for _, e := range l.ws[:l.wsHead] {
+			appendWS(e)
+		}
+	}
+
+	appendDialog := func(e DialogEvent) {
+		if since <= 0 || e.Seq > since {
+			res.Dialogs = append(res.Dialogs, e)
+		}
+	}
+	if len(l.dialogs) < eventCap {
+		for _, e := range l.dialogs {
+			appendDialog(e)
+		}
+	} else {
+		for _, e := range l.dialogs[l.dialogHead:] {
+			appendDialog(e)
+		}
+		for _, e := range l.dialogs[:l.dialogHead] {
+			appendDialog(e)
+		}
+	}
+
 	if clear {
-		b.log.Clear()
+		l.clearLocked()
 	}
 	return res
+}
+
+// Observe returns all captured telemetry events with Seq > sinceSeq, along with
+// the current unified sequence cursor. When clear is true, event buffers are
+// cleared atomically after reading. In default runtime-free mode it also
+// drains console messages and page errors from every live page first.
+func (b *Browser) Observe(sinceSeq int64, clear bool) ObserveResult {
+	return b.ObserveWithContext(context.Background(), sinceSeq, clear)
+}
+
+// ObserveWithContext is Observe with a context for draining runtime-free
+// console/error buffers from live pages.
+func (b *Browser) ObserveWithContext(ctx context.Context, sinceSeq int64, clear bool) ObserveResult {
+	if b == nil || b.log == nil {
+		return ObserveResult{}
+	}
+	if !b.runtimeEvents && b.conn != nil {
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		b.mu.Lock()
+		pages := make([]*Page, 0, len(b.pages))
+		for _, p := range b.pages {
+			if p != nil && !p.closed.Load() {
+				pages = append(pages, p)
+			}
+		}
+		b.mu.Unlock()
+		for _, p := range pages {
+			drainCtx := ctx
+			var cancel context.CancelFunc
+			if _, ok := ctx.Deadline(); !ok {
+				drainCtx, cancel = context.WithTimeout(ctx, 2*time.Second)
+			}
+			_ = p.CollectConsoleAndErrors(drainCtx)
+			if cancel != nil {
+				cancel()
+			}
+		}
+	}
+	return b.log.Take(sinceSeq, clear)
 }
 
 // Errors returns a copy of the captured page errors in chronological order.

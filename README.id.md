@@ -71,7 +71,7 @@ Diukur di Windows 10 (2× Intel Xeon E5-2697 v2, 24 core / 48 logical), Go 1.27.
 | `GetAttribute` (cache hit) | **64,58 ns** | Live CDP: 609,23 µs | **9.434×** |
 | `EvalBatch` (n=1000, 1 roundtrip) | **7,41 ms** | 1.000 `Eval` berurutan: 520,92 ms | **70,31×** |
 | `Find` (snapshot cache) | **9,0 µs** | - | - |
-| `Grep` (snapshot cache) | **9,5 µs** | Content grep: 0,95 ms | **100×** |
+| `Grep` (snapshot cache) | **9,5 µs** | Content grep: 0,95 ms | - |
 | `Snapshot` (500 tautan) | **14,09 ms** | `AXTree` (500 tautan): 199,70 ms | **14,17×** |
 | `Read` (longread / 500 tautan) | **1,39 ms** / **8,08 ms** | - | - |
 | `Navigate` (settle default vs no-settle) | **190,89 ms** | No-settle: 102,43 ms | - |

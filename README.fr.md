@@ -64,7 +64,7 @@ Mesuré sous Windows 10 (2× Intel Xeon E5-2697 v2, 24 cœurs / 48 threads), Go 
 | :--- | ---: | ---: | :--- |
 | `GetAttribute` (cache hit) | **64,58 ns** | Live CDP : 609,23 µs | **9 434×** |
 | `EvalBatch` (n=1000, 1 aller-retour) | **7,41 ms** | 1 000 `Eval` séquentiels : 520,92 ms | **70,31×** |
-| `Find` / `Grep` (cache snapshot) | **9,0 µs** / **9,5 µs** | Grep contenu : 0,95 ms | **100×** |
+| `Find` / `Grep` (cache snapshot) | **9,0 µs** / **9,5 µs** | Grep contenu : 0,95 ms | - |
 | `Snapshot` (500 liens) | **14,09 ms** | `AXTree` (500 liens) : 199,70 ms | **14,17×** |
 | `Read` (longread / 500 liens) | **1,39 ms** / **8,08 ms** | - | - |
 | MCP `ping` (JSON-RPC stdio) | **29,6 µs** | - | - |

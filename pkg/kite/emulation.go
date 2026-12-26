@@ -6,8 +6,10 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // Resize overrides the page viewport in CSS pixels. Passing a non-positive
@@ -109,25 +111,14 @@ func (p *Page) SetUserAgent(ctx context.Context, userAgent string) error {
 }
 
 func (p *Page) setUserAgentOverride(ctx context.Context, userAgent, acceptLanguage string) error {
-	params := map[string]any{}
-	if userAgent != "" {
-		params["userAgent"] = userAgent
-		if md := userAgentMetadata(userAgent); md != nil {
-			params["userAgentMetadata"] = md
-			if plat := platformForUA(userAgent); plat != "" {
-				params["platform"] = plat
-			}
-		}
-	} else {
+	if userAgent == "" {
 		v, err := p.evalInternal(ctx, "navigator.userAgent")
 		if err != nil {
 			return err
 		}
-		params["userAgent"] = v.String()
+		userAgent = v.String()
 	}
-	if acceptLanguage != "" {
-		params["acceptLanguage"] = acceptLanguage
-	}
+	params := userAgentOverrideParams(userAgent, acceptLanguage)
 	return p.b.conn.Call(ctx, p.SessionID, "Network.setUserAgentOverride", params, nil)
 }
 
@@ -545,14 +536,25 @@ func (p *Page) ensureClipboardPermission(ctx context.Context) {
 	}
 }
 
-// ReadClipboard reads text from the browser clipboard.
+// ReadClipboard reads text from the browser clipboard, capped at 64 KiB.
 func (p *Page) ReadClipboard(ctx context.Context) (string, error) {
 	p.ensureClipboardPermission(ctx)
 	v, err := p.evalInternal(ctx, "async () => await navigator.clipboard.readText()")
 	if err != nil {
 		return "", err
 	}
-	return v.String(), nil
+	return truncateUTF8Bytes(v.String(), maxClipboardBytes), nil
+}
+
+func truncateUTF8Bytes(s string, max int) string {
+	if max <= 0 || len(s) <= max {
+		return s
+	}
+	end := max
+	for end > 0 && !utf8.ValidString(s[:end]) {
+		end--
+	}
+	return s[:end]
 }
 
 // WriteClipboard writes text (capped at 64 KiB) to the browser clipboard.
@@ -620,17 +622,23 @@ var devicePresets = map[string]DeviceOptions{
 // EmulateDevice applies a device preset and/or explicit viewport, DPR, mobile,
 // touch, and user-agent overrides.
 func (p *Page) EmulateDevice(ctx context.Context, opts DeviceOptions) error {
+	if (opts.Width != 0 || opts.Height != 0) && (opts.Width <= 0 || opts.Height <= 0) {
+		return fmt.Errorf("emulate: width and height must be provided together and be > 0 (got width=%d height=%d)", opts.Width, opts.Height)
+	}
 	eff := opts
 	if opts.Device != "" {
 		preset, ok := devicePresets[strings.ToLower(opts.Device)]
 		if !ok {
-			return fmt.Errorf("emulate: unknown device preset %q (want iphone-15, pixel-8, or ipad)", opts.Device)
+			names := make([]string, 0, len(devicePresets))
+			for name := range devicePresets {
+				names = append(names, name)
+			}
+			sort.Strings(names)
+			return fmt.Errorf("emulate: unknown device preset %q (want %s)", opts.Device, strings.Join(names, ", "))
 		}
 		eff = preset
-		if opts.Width > 0 {
+		if opts.Width > 0 && opts.Height > 0 {
 			eff.Width = opts.Width
-		}
-		if opts.Height > 0 {
 			eff.Height = opts.Height
 		}
 		if opts.DeviceScaleFactor > 0 {
@@ -660,12 +668,15 @@ func (p *Page) EmulateDevice(ctx context.Context, opts DeviceOptions) error {
 			return err
 		}
 	}
-	if eff.HasTouch || eff.Mobile {
-		if err := p.b.conn.Call(ctx, p.SessionID, "Emulation.setTouchEmulationEnabled", map[string]any{
-			"enabled": true,
-		}, nil); err != nil {
-			return err
-		}
+	// Always sync touch emulation, including disabling stale touch state when
+	// switching from a touch preset back to a desktop preset.
+	touchEnabled := eff.HasTouch || eff.Mobile
+	touchParams := map[string]any{"enabled": touchEnabled}
+	if touchEnabled {
+		touchParams["maxTouchPoints"] = 1
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Emulation.setTouchEmulationEnabled", touchParams, nil); err != nil {
+		return err
 	}
 	if eff.UserAgent != "" {
 		if err := p.SetUserAgent(ctx, eff.UserAgent); err != nil {

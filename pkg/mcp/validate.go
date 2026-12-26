@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -110,7 +111,16 @@ func validatePropValue(toolName, key string, prop map[string]any, v any) error {
 		case "array":
 			arr, ok := v.([]any)
 			if !ok {
-				return invalidArgErr(toolName, key, "expected array")
+				if str, isString := v.(string); isString {
+					var decoded any
+					if err := json.Unmarshal([]byte(str), &decoded); err != nil {
+						return invalidArgErr(toolName, key, "expected array or JSON-encoded array: "+err.Error())
+					}
+					arr, ok = decoded.([]any)
+				}
+				if !ok {
+					return invalidArgErr(toolName, key, "expected array")
+				}
 			}
 			if itemSchema, ok := prop["items"].(map[string]any); ok {
 				for idx, elem := range arr {
@@ -122,7 +132,16 @@ func validatePropValue(toolName, key string, prop map[string]any, v any) error {
 		case "object":
 			obj, ok := v.(map[string]any)
 			if !ok {
-				return invalidArgErr(toolName, key, "expected object")
+				if str, isString := v.(string); isString {
+					var decoded any
+					if err := json.Unmarshal([]byte(str), &decoded); err != nil {
+						return invalidArgErr(toolName, key, "expected object or JSON-encoded object: "+err.Error())
+					}
+					obj, ok = decoded.(map[string]any)
+				}
+				if !ok {
+					return invalidArgErr(toolName, key, "expected object")
+				}
 			}
 			if err := validateNestedObject(toolName, key, prop, obj); err != nil {
 				return err

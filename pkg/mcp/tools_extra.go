@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -68,9 +69,16 @@ func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
 		if s.opts.NavigateSettle != nil {
 			launchOpts = append(launchOpts, kite.WithNavigateSettle(*s.opts.NavigateSettle))
 		}
+		if maxBody, ok := captureBodyBytes(s.opts); ok {
+			launchOpts = append(launchOpts, kite.WithCaptureBodies(maxBody))
+		}
 		b, err = kite.Launch(ctx, launchOpts...)
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := s.configureURLPolicy(ctx, b); err != nil {
+		_ = b.Close()
 		return nil, err
 	}
 	s.configureAutoBypass(b)
@@ -83,6 +91,32 @@ func (s *Server) ensureBrowser(ctx context.Context) (*kite.Browser, error) {
 		}
 	}
 	return b, nil
+}
+
+func captureBodyBytes(opts Options) (int, bool) {
+	if !opts.CaptureBodies && opts.MaxBodyBytes <= 0 {
+		return 0, false
+	}
+	maxBody := opts.MaxBodyBytes
+	if maxBody <= 0 {
+		maxBody = 64 * 1024
+	}
+	return maxBody, true
+}
+
+// configureURLPolicy installs the SSRF navigation guard on the browser,
+// including redirect targets.
+func (s *Server) configureURLPolicy(ctx context.Context, b *kite.Browser) error {
+	if b == nil {
+		return nil
+	}
+	return b.SetURLPolicyWithContext(ctx, func(raw string) error {
+		lower := strings.ToLower(strings.TrimSpace(raw))
+		if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+			return nil
+		}
+		return validateNavigationURL(raw, s.opts.AllowPrivateNet)
+	})
 }
 
 // configureAutoBypass applies the MCP server's opt-in auto-bypass settings and
@@ -237,14 +271,27 @@ func isNonCanonicalIPv4(host string) bool {
 	return false
 }
 
+func ssrfPolicyError(format string, args ...any) error {
+	return &kite.KiteError{
+		Code:    kite.ErrCodePolicyDenied,
+		Message: fmt.Sprintf(format, args...),
+	}
+}
+
 func validateNavigationURL(raw string, allowPrivate bool) error {
 	lower := strings.ToLower(strings.TrimSpace(raw))
 	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
-		return fmt.Errorf("invalid URL %q: only http and https are supported", raw)
+		return &kite.KiteError{
+			Code:    kite.ErrCodeInvalidArg,
+			Message: fmt.Sprintf("invalid URL %q: only http and https are supported", raw),
+		}
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
-		return fmt.Errorf("invalid URL %q", raw)
+		return &kite.KiteError{
+			Code:    kite.ErrCodeInvalidArg,
+			Message: fmt.Sprintf("invalid URL %q", raw),
+		}
 	}
 	if allowPrivate {
 		return nil
@@ -252,25 +299,62 @@ func validateNavigationURL(raw string, allowPrivate bool) error {
 	host := strings.ToLower(u.Hostname())
 	if host == "localhost" || strings.HasSuffix(host, ".localhost") ||
 		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
-		return fmt.Errorf("navigation to private/local host %q is blocked (pass --allow-private-net to allow)", host)
+		return ssrfPolicyError("navigation to private/local host %q is blocked (pass --allow-private-net to allow)", host)
 	}
 	if isNonCanonicalIPv4(host) {
-		return fmt.Errorf("navigation to non-canonical IPv4 host %q is blocked (pass --allow-private-net to allow)", host)
+		return ssrfPolicyError("navigation to non-canonical IPv4 host %q is blocked (pass --allow-private-net to allow)", host)
 	}
 	if ip := net.ParseIP(host); ip != nil {
 		if isBlockedSSRFIP(ip) {
-			return fmt.Errorf("navigation to private/loopback IP %q is blocked (pass --allow-private-net to allow)", host)
+			return ssrfPolicyError("navigation to private/loopback IP %q is blocked (pass --allow-private-net to allow)", host)
 		}
 		return nil
 	}
 	dnsCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	if addrs, err := net.DefaultResolver.LookupIPAddr(dnsCtx, host); err == nil {
-		for _, a := range addrs {
-			if isBlockedSSRFIP(a.IP) {
-				return fmt.Errorf("navigation to %q resolved to blocked IP %q (pass --allow-private-net to allow)", host, a.IP.String())
-			}
+	addrs, err := net.DefaultResolver.LookupIPAddr(dnsCtx, host)
+	if err != nil {
+		return ssrfPolicyError("navigation to %q could not be resolved: %v (pass --allow-private-net to allow private/local hosts)", host, err)
+	}
+	for _, a := range addrs {
+		if isBlockedSSRFIP(a.IP) {
+			return ssrfPolicyError("navigation to %q resolved to blocked IP %q (pass --allow-private-net to allow)", host, a.IP.String())
 		}
+	}
+	return nil
+}
+
+// validateNavigationRedirects preflights the redirect chain for tools such as
+// lighthouse_audit that run an external browser which cannot share Kite's
+// Fetch-based guard. Every redirect target is validated before it is followed.
+func validateNavigationRedirects(ctx context.Context, rawURL string, allowPrivate bool) error {
+	if allowPrivate {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
+	if err != nil {
+		return err
+	}
+	var blocked error
+	client := &http.Client{
+		Timeout: 5 * time.Second,
+		CheckRedirect: func(next *http.Request, via []*http.Request) error {
+			if len(via) >= 10 {
+				return fmt.Errorf("stopped after 10 redirects")
+			}
+			if err := validateNavigationURL(next.URL.String(), false); err != nil {
+				blocked = err
+				return err
+			}
+			return nil
+		},
+	}
+	resp, _ := client.Do(req)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if blocked != nil {
+		return blocked
 	}
 	return nil
 }

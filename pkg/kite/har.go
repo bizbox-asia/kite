@@ -1,6 +1,7 @@
 package kite
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"net/url"
 	"sort"
@@ -175,13 +176,27 @@ func BuildHAR(entries []NetworkEntry, opts ...HAROptions) ([]byte, error) {
 			if mime == "" {
 				mime = "application/octet-stream"
 			}
-			req.PostData = &harPostData{MimeType: mime, Text: e.PostData}
+			postText := e.PostData
+			if !opt.IncludeSecrets {
+				postText = RedactSecrets(postText)
+			}
+			req.PostData = &harPostData{MimeType: mime, Text: postText}
 		}
 
+		bodyText := e.Body
+		if !opt.IncludeSecrets && bodyText != "" {
+			if e.BodyBase64 {
+				if decoded, err := base64.StdEncoding.DecodeString(bodyText); err == nil {
+					bodyText = base64.StdEncoding.EncodeToString([]byte(RedactSecrets(string(decoded))))
+				}
+			} else {
+				bodyText = RedactSecrets(bodyText)
+			}
+		}
 		content := harContent{
 			Size:     len(e.Body),
 			MimeType: e.MimeType,
-			Text:     e.Body,
+			Text:     bodyText,
 		}
 		if e.BodyBase64 {
 			content.Encoding = "base64"
@@ -199,6 +214,9 @@ func BuildHAR(entries []NetworkEntry, opts ...HAROptions) ([]byte, error) {
 		}
 		if redirectURL == "" && len(e.Redirects) > 0 {
 			redirectURL = e.Redirects[len(e.Redirects)-1].URL
+		}
+		if !opt.IncludeSecrets {
+			redirectURL = RedactSecrets(redirectURL)
 		}
 
 		resp := harResponse{
@@ -273,12 +291,12 @@ func mapToHARHeaders(m map[string]string) []harNameValue {
 }
 
 // ExportHAR exports all captured network entries as HAR 1.2 JSON.
-func (b *Browser) ExportHAR() ([]byte, error) {
-	return BuildHAR(b.Network())
+func (b *Browser) ExportHAR(opts ...HAROptions) ([]byte, error) {
+	return BuildHAR(b.Network(), opts...)
 }
 
 // ExportHAR exports captured network entries for this page as HAR 1.2 JSON.
-func (p *Page) ExportHAR() ([]byte, error) {
+func (p *Page) ExportHAR(opts ...HAROptions) ([]byte, error) {
 	all := p.b.Network()
 	filtered := make([]NetworkEntry, 0, len(all))
 	for _, e := range all {
@@ -286,5 +304,5 @@ func (p *Page) ExportHAR() ([]byte, error) {
 			filtered = append(filtered, e)
 		}
 	}
-	return BuildHAR(filtered)
+	return BuildHAR(filtered, opts...)
 }

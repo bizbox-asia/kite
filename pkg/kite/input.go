@@ -593,23 +593,28 @@ func (p *Page) SelectWith(ctx context.Context, ref string, opts SelectOptions) (
 		if (el.tagName.toLowerCase() !== 'select') return { error: 'not a select element' };
 		const norm = (s) => ci ? String(s).trim().toLowerCase() : String(s).trim();
 		const wanted = new Set(values.map(norm));
-		if (el.multiple) {
-			for (const opt of el.options) opt.selected = false;
-		}
-		let matched = 0;
 		const available = [];
+		const matchedOpts = [];
 		for (const opt of el.options) {
 			const text = (opt.textContent || '').trim();
 			available.push(opt.value + ' (' + text + ')');
 			if (wanted.has(norm(opt.value)) || wanted.has(norm(text))) {
-				const optDisabled = opt.disabled || (opt.parentElement && opt.parentElement.tagName === 'OPTGROUP' && opt.parentElement.disabled);
+				let optDisabled = opt.disabled;
+				let parent = opt.parentElement;
+				while (!optDisabled && parent) {
+					if (parent.tagName === 'OPTGROUP' && parent.disabled) optDisabled = true;
+					parent = parent.parentElement;
+				}
 				if (optDisabled) return { error: 'option ' + JSON.stringify(opt.value) + ' is disabled' };
-				opt.selected = true;
-				matched++;
+				matchedOpts.push(opt);
 				if (!el.multiple) break;
 			}
 		}
-		if (matched === 0) return { error: 'no option matched; available: ' + available.slice(0, 20).join(', ') };
+		if (matchedOpts.length === 0) return { error: 'no option matched; available: ' + available.slice(0, 20).join(', ') };
+		if (el.multiple) {
+			for (const opt of el.options) opt.selected = false;
+		}
+		for (const opt of matchedOpts) opt.selected = true;
 		el.dispatchEvent(new Event('input', { bubbles: true }));
 		el.dispatchEvent(new Event('change', { bubbles: true }));
 		return { values: [...el.selectedOptions].map(o => o.value) };

@@ -27,14 +27,20 @@ type Browser struct {
 	pages          map[string]*Page
 	sessionTargets map[string]string
 	childSessions  map[string]string
+	childTargets   map[string]string
 	ownedTargets   map[string]bool
 	attachInflight map[string]*attachCall
+	discoverOnce   sync.Once
 
 	log          *EventLog
 	routes       []routeRule
 	routesSnap   atomic.Pointer[[]routeRule]
 	routeMu      sync.RWMutex
 	fetchEnabled bool
+	urlPolicy    func(string) error
+
+	policyMu   sync.Mutex
+	policyErrs map[string]error
 
 	events         chan cdp.Event
 	priorityEvents chan cdp.Event
@@ -46,23 +52,22 @@ type Browser struct {
 	closeOnce      sync.Once
 	closeErr       error
 
-	userAgent      string
-	viewportW      int
-	viewportH      int
-	runtimeEvents  bool
-	humanInput     bool
-	timezone       string
-	locale         string
-	acceptLanguage string
-	extraHeaders   map[string]string
-	uploadRoots    []string
-	navigateSettle bool
-	maxBodyBytes   int
-	bypass         atomic.Pointer[autoBypassSettings]
+	userAgent          string
+	viewportW          int
+	viewportH          int
+	runtimeEvents      bool
+	humanInput         bool
+	timezone           string
+	locale             string
+	acceptLanguage     string
+	extraHeaders       map[string]string
+	uploadRoots        []string
+	navigateSettle     bool
+	maxBodyBytes       int
+	bodyCaptureDropped atomic.Uint64
+	bypass             atomic.Pointer[autoBypassSettings]
 
-	dialog   atomic.Pointer[DialogPolicy]
-	dialogMu sync.Mutex
-	dialogs  []DialogEvent
+	dialog atomic.Pointer[DialogPolicy]
 
 	traceMu     sync.Mutex
 	traceChunks []json.RawMessage
@@ -88,6 +93,7 @@ type DialogPolicy struct {
 
 // DialogEvent records one JavaScript dialog observed on a page.
 type DialogEvent struct {
+	Seq           int64   `json:"seq,omitempty"`
 	Type          string  `json:"type"`
 	Message       string  `json:"message"`
 	URL           string  `json:"url,omitempty"`
@@ -176,6 +182,7 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	b.uploadRoots = append([]string(nil), cfg.uploadRoots...)
 	b.navigateSettle = cfg.navigateSettle
 	b.maxBodyBytes = cfg.maxBodyBytes
+	b.urlPolicy = cfg.urlPolicy
 	b.ConfigureAutoBypass(AutoBypassConfig{
 		Enabled:     cfg.autoBypass,
 		Strategies:  append([]BypassStrategy(nil), cfg.bypassStrategies...),
@@ -493,8 +500,9 @@ func (b *Browser) pruneTarget(targetID, sessionID string) {
 		delete(b.sessionTargets, sessionID)
 	}
 	for childID, parentTarget := range b.childSessions {
-		if parentTarget == targetID {
+		if parentTarget == targetID || b.childTargets[childID] == targetID {
 			delete(b.childSessions, childID)
+			delete(b.childTargets, childID)
 		}
 	}
 	delete(b.ownedTargets, targetID)
@@ -556,7 +564,7 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 		{method: "Accessibility.enable"},
 		{method: "Target.setAutoAttach", params: map[string]any{
 			"autoAttach":             true,
-			"waitForDebuggerOnStart": false,
+			"waitForDebuggerOnStart": true,
 			"flatten":                true,
 		}},
 		{method: "Emulation.setFocusEmulationEnabled", params: struct {
@@ -655,7 +663,28 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 	if err := b.enableFetchForPage(ctx, p.SessionID); err != nil {
 		return nil, err
 	}
+	b.ensureTargetDiscovery(ctx)
 	return p, nil
+}
+
+func (b *Browser) ensureTargetDiscovery(ctx context.Context) {
+	b.discoverOnce.Do(func() {
+		_ = b.conn.Call(ctx, "", "Target.setDiscoverTargets", map[string]any{"discover": true}, nil)
+	})
+}
+
+func (b *Browser) adoptPopupTarget(targetID string) {
+	if targetID == "" || b == nil || b.conn == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := b.attach(ctx, targetID); err != nil {
+		return
+	}
+	b.mu.Lock()
+	b.ownedTargets[targetID] = true
+	b.mu.Unlock()
 }
 
 func (b *Browser) recordChildSession(parentSessionID, childSessionID, fallbackTargetID string) {
@@ -667,6 +696,9 @@ func (b *Browser) recordChildSession(parentSessionID, childSessionID, fallbackTa
 	if b.childSessions == nil {
 		b.childSessions = map[string]string{}
 	}
+	if b.childTargets == nil {
+		b.childTargets = map[string]string{}
+	}
 	parentTarget := b.sessionTargets[parentSessionID]
 	if parentTarget == "" {
 		parentTarget = b.childSessions[parentSessionID]
@@ -676,6 +708,107 @@ func (b *Browser) recordChildSession(parentSessionID, childSessionID, fallbackTa
 	}
 	if parentTarget != "" {
 		b.childSessions[childSessionID] = parentTarget
+	}
+	b.childTargets[childSessionID] = fallbackTargetID
+}
+
+func userAgentOverrideParams(userAgent, acceptLanguage string) map[string]any {
+	params := map[string]any{}
+	if userAgent != "" {
+		params["userAgent"] = userAgent
+		if md := userAgentMetadata(userAgent); md != nil {
+			params["userAgentMetadata"] = md
+			if plat := platformForUA(userAgent); plat != "" {
+				params["platform"] = plat
+			}
+		}
+	}
+	if acceptLanguage != "" {
+		params["acceptLanguage"] = acceptLanguage
+	}
+	return params
+}
+
+func (b *Browser) effectiveUserAgent(ctx context.Context) string {
+	if b.userAgent != "" {
+		return b.userAgent
+	}
+	var ver struct {
+		UserAgent string `json:"userAgent"`
+	}
+	if err := b.conn.Call(ctx, "", "Browser.getVersion", nil, &ver); err == nil &&
+		strings.Contains(ver.UserAgent, "HeadlessChrome") {
+		return strings.ReplaceAll(ver.UserAgent, "HeadlessChrome", "Chrome")
+	}
+	return ""
+}
+
+// initializeChildSession enables domains and propagates stealth overrides to a
+// target auto-attached by Target.setAutoAttach (worker, OOPIF, popup).
+func (b *Browser) initializeChildSession(childSessionID, targetType string, waitingForDebugger bool) {
+	if childSessionID == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	type childCmd struct {
+		method string
+		params any
+	}
+	cmds := []childCmd{
+		{method: "Network.enable"},
+	}
+	if b.runtimeEvents {
+		cmds = append(cmds,
+			childCmd{method: "Runtime.enable"},
+			childCmd{method: "Log.enable"},
+		)
+	}
+	if targetType == "iframe" || targetType == "page" || targetType == "webview" {
+		cmds = append(cmds, childCmd{method: "Page.enable"})
+	}
+	if b.timezone != "" {
+		cmds = append(cmds, childCmd{method: "Emulation.setTimezoneOverride", params: map[string]any{"timezoneId": b.timezone}})
+	}
+	if b.locale != "" {
+		cmds = append(cmds, childCmd{method: "Emulation.setLocaleOverride", params: map[string]any{"locale": b.locale}})
+	}
+	ua := b.effectiveUserAgent(ctx)
+	acceptLang := b.acceptLanguage
+	if acceptLang == "" && b.locale != "" {
+		acceptLang = acceptLanguageForLocale(b.locale)
+	}
+	if ua != "" || acceptLang != "" {
+		cmds = append(cmds, childCmd{
+			method: "Network.setUserAgentOverride",
+			params: userAgentOverrideParams(ua, acceptLang),
+		})
+	}
+	if len(b.extraHeaders) > 0 {
+		headers := make(map[string]string, len(b.extraHeaders))
+		for k, v := range b.extraHeaders {
+			headers[k] = v
+		}
+		cmds = append(cmds, childCmd{
+			method: "Network.setExtraHTTPHeaders",
+			params: map[string]any{"headers": headers},
+		})
+	}
+
+	var wg sync.WaitGroup
+	for _, c := range cmds {
+		wg.Add(1)
+		go func(c childCmd) {
+			defer wg.Done()
+			// Some domains are unavailable on workers; best effort so one
+			// unsupported override cannot prevent the target from running.
+			_ = b.conn.Call(ctx, childSessionID, c.method, c.params, nil)
+		}(c)
+	}
+	wg.Wait()
+	if waitingForDebugger {
+		_ = b.conn.Call(ctx, childSessionID, "Runtime.runIfWaitingForDebugger", nil, nil)
 	}
 }
 
@@ -712,15 +845,35 @@ func (b *Browser) eventLoop() {
 			}
 		}
 		switch e.Method {
-		case "Target.attachedToTarget":
-			var att struct {
-				SessionID  string `json:"sessionId"`
+		case "Target.targetCreated":
+			var created struct {
 				TargetInfo struct {
 					TargetID string `json:"targetId"`
+					Type     string `json:"type"`
+					OpenerID string `json:"openerId"`
+				} `json:"targetInfo"`
+			}
+			if json.Unmarshal(e.Params, &created) == nil && created.TargetInfo.Type == "page" &&
+				created.TargetInfo.TargetID != "" && created.TargetInfo.OpenerID != "" &&
+				b.IsOwned(created.TargetInfo.OpenerID) {
+				go b.adoptPopupTarget(created.TargetInfo.TargetID)
+			}
+		case "Target.attachedToTarget":
+			var att struct {
+				SessionID          string `json:"sessionId"`
+				WaitingForDebugger bool   `json:"waitingForDebugger"`
+				TargetInfo         struct {
+					TargetID string `json:"targetId"`
+					Type     string `json:"type"`
 				} `json:"targetInfo"`
 			}
 			if json.Unmarshal(e.Params, &att) == nil {
 				b.recordChildSession(e.SessionID, att.SessionID, att.TargetInfo.TargetID)
+				b.workerWG.Add(1)
+				go func(childSessionID, targetType string, waiting bool) {
+					defer b.workerWG.Done()
+					b.initializeChildSession(childSessionID, targetType, waiting)
+				}(att.SessionID, att.TargetInfo.Type, att.WaitingForDebugger)
 			}
 		case "Page.javascriptDialogOpening":
 			var d struct {
@@ -784,8 +937,15 @@ func (b *Browser) eventLoop() {
 				})
 				b.log.FinishRequest(done.RequestID)
 				if b.maxBodyBytes > 0 {
-					if entry, ok := b.log.NetworkByID(done.RequestID); ok && isTextLikeMIME(entry.MimeType) && entry.Body == "" {
-						b.captureBodyAsync(e.SessionID, done.RequestID)
+					if entry, ok := b.log.NetworkByID(done.RequestID); ok && entry.Body == "" {
+						if isTextLikeMIME(entry.MimeType) {
+							b.captureBodyAsync(e.SessionID, done.RequestID)
+						} else {
+							b.log.UpsertRequest(NetworkEntry{
+								ID:                done.RequestID,
+								BodyCaptureStatus: "skipped_mime",
+							})
+						}
 					}
 				}
 			}
@@ -801,6 +961,7 @@ func (b *Browser) eventLoop() {
 				_, isChild := b.childSessions[d.SessionID]
 				if isChild {
 					delete(b.childSessions, d.SessionID)
+					delete(b.childTargets, d.SessionID)
 				}
 				b.mu.Unlock()
 				if isChild {
@@ -969,13 +1130,49 @@ func (b *Browser) fileChooserChan(sessionID string) chan fileChooserEvent {
 	return ch
 }
 
+// MaxBodyBytes returns the configured eager response-body capture cap (0 when
+// capture is disabled).
+func (b *Browser) MaxBodyBytes() int {
+	if b == nil {
+		return 0
+	}
+	return b.maxBodyBytes
+}
+
+// BodyCaptureEnabled reports whether eager response-body capture is enabled.
+func (b *Browser) BodyCaptureEnabled() bool { return b.MaxBodyBytes() > 0 }
+
+// CaptureBodiesEnabled is an alias for BodyCaptureEnabled.
+func (b *Browser) CaptureBodiesEnabled() bool { return b.BodyCaptureEnabled() }
+
+// BodyCaptureDropped returns the number of eager body captures skipped
+// because the capture concurrency limit was saturated.
+func (b *Browser) BodyCaptureDropped() uint64 {
+	if b == nil {
+		return 0
+	}
+	return b.bodyCaptureDropped.Load()
+}
+
+// LatestSeq returns the latest unified event sequence number.
+func (b *Browser) LatestSeq() int64 {
+	if b == nil || b.log == nil {
+		return 0
+	}
+	return b.log.LatestSeq()
+}
+
 func (b *Browser) captureBodyAsync(sessionID, requestID string) {
 	if b.bodySem == nil {
+		b.bodyCaptureDropped.Add(1)
+		b.log.UpsertRequest(NetworkEntry{ID: requestID, BodyCaptureStatus: "dropped"})
 		return
 	}
 	select {
 	case b.bodySem <- struct{}{}:
 	default:
+		b.bodyCaptureDropped.Add(1)
+		b.log.UpsertRequest(NetworkEntry{ID: requestID, BodyCaptureStatus: "dropped"})
 		return
 	}
 	go func() {
@@ -987,18 +1184,26 @@ func (b *Browser) captureBodyAsync(sessionID, requestID string) {
 			Base64Encoded bool   `json:"base64Encoded"`
 		}
 		if err := b.conn.Call(ctx, sessionID, "Network.getResponseBody", map[string]any{"requestId": requestID}, &res); err != nil {
+			b.log.UpsertRequest(NetworkEntry{
+				ID:                requestID,
+				BodyCaptureStatus: "error",
+			})
 			return
 		}
 		body := res.Body
 		status := "ok"
-		if len(body) > b.maxBodyBytes {
+		truncated := false
+		if b.maxBodyBytes > 0 && len(body) > b.maxBodyBytes {
 			body = body[:b.maxBodyBytes]
 			status = "truncated"
+			truncated = true
 		}
 		b.log.UpsertRequest(NetworkEntry{
 			ID:                requestID,
 			Body:              body,
 			BodyBase64:        res.Base64Encoded,
+			BodySize:          len(body),
+			BodyTruncated:     truncated,
 			BodyCaptureStatus: status,
 		})
 	}()
@@ -1010,9 +1215,6 @@ func (b *Browser) ResetAllEvents() {
 	if b.log != nil {
 		b.log.Reset()
 	}
-	b.dialogMu.Lock()
-	b.dialogs = nil
-	b.dialogMu.Unlock()
 }
 
 func (b *Browser) resolveDialogPolicy(dialogType string) DialogPolicy {
@@ -1056,23 +1258,18 @@ func (b *Browser) recordDialogEvent(sessionID, targetID string, raw json.RawMess
 		SessionID:     sessionID,
 		Timestamp:     float64(time.Now().UnixMilli()) / 1000.0,
 	}
-	b.dialogMu.Lock()
-	if len(b.dialogs) >= eventCap {
-		copy(b.dialogs, b.dialogs[1:])
-		b.dialogs[len(b.dialogs)-1] = ev
-	} else {
-		b.dialogs = append(b.dialogs, ev)
+	if b.log == nil {
+		b.log = NewEventLog()
 	}
-	b.dialogMu.Unlock()
+	b.log.AddDialog(ev)
 }
 
 // Dialogs returns captured JavaScript dialog events in chronological order.
 func (b *Browser) Dialogs() []DialogEvent {
-	b.dialogMu.Lock()
-	defer b.dialogMu.Unlock()
-	out := make([]DialogEvent, len(b.dialogs))
-	copy(out, b.dialogs)
-	return out
+	if b == nil || b.log == nil {
+		return nil
+	}
+	return b.log.Dialogs()
 }
 
 // NavigateSettle reports whether navigations wait for adaptive DOM settle.

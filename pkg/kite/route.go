@@ -114,18 +114,11 @@ func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse)
 	snap := make([]routeRule, len(b.routes))
 	copy(snap, b.routes)
 	b.routesSnap.Store(&snap)
-	enable := !b.fetchEnabled
+	hasPolicy := b.urlPolicy != nil
 	b.fetchEnabled = true
-	params := fetchEnableParamsForRoutes(snap)
+	params := fetchEnableParamsForRoutesAndPolicy(snap, hasPolicy)
 	b.routeMu.Unlock()
 
-	if !enable {
-		// Re-scope existing sessions if patterns changed.
-		for _, session := range b.pageSessions() {
-			_ = b.conn.Call(ctx, session, "Fetch.enable", params, nil)
-		}
-		return nil
-	}
 	var firstErr error
 	for _, session := range b.pageSessions() {
 		if err := b.conn.Call(ctx, session, "Fetch.enable", params, nil); err != nil && firstErr == nil {
@@ -153,6 +146,31 @@ func fetchEnableParamsForRoutes(routes []routeRule) map[string]any {
 	return map[string]any{"patterns": patterns}
 }
 
+// fetchEnableParamsForRoutesAndPolicy adds a Document-wide pattern when a URL
+// policy is active so redirect targets are intercepted even when they do not
+// match any mocked route.
+func fetchEnableParamsForRoutesAndPolicy(routes []routeRule, enforceDocument bool) map[string]any {
+	var params map[string]any
+	if len(routes) == 0 {
+		params = map[string]any{"patterns": []map[string]any{}}
+	} else {
+		params = fetchEnableParamsForRoutes(routes)
+	}
+	if !enforceDocument {
+		return params
+	}
+	patterns, _ := params["patterns"].([]map[string]any)
+	for _, p := range patterns {
+		if p["urlPattern"] == "*" {
+			if _, hasType := p["resourceType"]; !hasType {
+				return params
+			}
+		}
+	}
+	patterns = append(patterns, map[string]any{"urlPattern": "*", "resourceType": "Document"})
+	return map[string]any{"patterns": patterns}
+}
+
 // pageSessions returns the CDP session id of every attached page.
 func (b *Browser) pageSessions() []string {
 	b.mu.Lock()
@@ -169,17 +187,18 @@ func (b *Browser) pageSessions() []string {
 // session.
 func (b *Browser) enableFetchForPage(ctx context.Context, session string) error {
 	b.routeMu.RLock()
-	enabled := b.fetchEnabled
+	enabled := b.fetchEnabled || len(b.routes) > 0 || b.urlPolicy != nil
 	var routes []routeRule
-	if enabled {
+	if len(b.routes) > 0 {
 		routes = make([]routeRule, len(b.routes))
 		copy(routes, b.routes)
 	}
+	hasPolicy := b.urlPolicy != nil
 	b.routeMu.RUnlock()
 	if !enabled {
 		return nil
 	}
-	return b.conn.Call(ctx, session, "Fetch.enable", fetchEnableParamsForRoutes(routes), nil)
+	return b.conn.Call(ctx, session, "Fetch.enable", fetchEnableParamsForRoutesAndPolicy(routes, hasPolicy), nil)
 }
 
 // Unroute removes one mocked pattern. Passing "" removes all routes.
@@ -196,10 +215,8 @@ func (b *Browser) Unroute(ctx context.Context, pattern string) error {
 		}
 		b.routes = kept
 	}
-	disable := len(b.routes) == 0 && b.fetchEnabled
-	if disable {
-		b.fetchEnabled = false
-	}
+	hasPolicy := b.urlPolicy != nil
+	disable := len(b.routes) == 0 && !hasPolicy && b.fetchEnabled
 	if len(b.routes) == 0 {
 		b.routesSnap.Store(nil)
 	} else {
@@ -207,12 +224,22 @@ func (b *Browser) Unroute(ctx context.Context, pattern string) error {
 		copy(snap, b.routes)
 		b.routesSnap.Store(&snap)
 	}
+	if disable {
+		b.fetchEnabled = false
+	}
+	snap := make([]routeRule, len(b.routes))
+	copy(snap, b.routes)
+	params := fetchEnableParamsForRoutesAndPolicy(snap, hasPolicy)
 	b.routeMu.Unlock()
 
 	if disable {
 		for _, session := range b.pageSessions() {
 			_ = b.conn.Call(ctx, session, "Fetch.disable", nil, nil)
 		}
+		return nil
+	}
+	for _, session := range b.pageSessions() {
+		_ = b.conn.Call(ctx, session, "Fetch.enable", params, nil)
 	}
 	return nil
 }
@@ -351,10 +378,52 @@ func (b *Browser) RouteList() []RouteInfo {
 }
 
 type routeJob struct {
-	sessionID string
-	requestID string
-	resp      RouteResponse
-	hasRoute  bool
+	sessionID  string
+	requestID  string
+	requestURL string
+	resp       RouteResponse
+	hasRoute   bool
+}
+
+func (b *Browser) validateURLPolicy(rawURL string) error {
+	b.routeMu.RLock()
+	fn := b.urlPolicy
+	b.routeMu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	return fn(rawURL)
+}
+
+func (b *Browser) setURLPolicyError(sessionID string, err error) {
+	if sessionID == "" || err == nil {
+		return
+	}
+	b.policyMu.Lock()
+	if b.policyErrs == nil {
+		b.policyErrs = map[string]error{}
+	}
+	b.policyErrs[sessionID] = err
+	b.policyMu.Unlock()
+}
+
+func (b *Browser) takeURLPolicyError(sessionID string) error {
+	b.policyMu.Lock()
+	defer b.policyMu.Unlock()
+	if b.policyErrs == nil {
+		return nil
+	}
+	err := b.policyErrs[sessionID]
+	delete(b.policyErrs, sessionID)
+	return err
+}
+
+func (b *Browser) clearURLPolicyError(sessionID string) {
+	b.policyMu.Lock()
+	if b.policyErrs != nil {
+		delete(b.policyErrs, sessionID)
+	}
+	b.policyMu.Unlock()
 }
 
 func (b *Browser) routeWorker() {
@@ -363,6 +432,17 @@ func (b *Browser) routeWorker() {
 		case <-b.stopEvents:
 			return
 		case job := <-b.routeJobs:
+			if err := b.validateURLPolicy(job.requestURL); err != nil {
+				wrapped := fmt.Errorf("navigation to %s blocked: %w", job.requestURL, err)
+				b.setURLPolicyError(job.sessionID, wrapped)
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = b.conn.Call(ctx, job.sessionID, "Fetch.failRequest", map[string]any{
+					"requestId":   job.requestID,
+					"errorReason": "BlockedByClient",
+				}, nil)
+				cancel()
+				continue
+			}
 			if !job.hasRoute {
 				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 				_ = b.conn.Call(ctx, job.sessionID, "Fetch.continueRequest", map[string]any{"requestId": job.requestID}, nil)
@@ -387,7 +467,7 @@ func (b *Browser) handleRequestPaused(sessionID string, raw json.RawMessage) {
 		return
 	}
 	resp, ok := b.matchRoute(e.Request.URL, e.Request.Method, e.ResourceType)
-	job := routeJob{sessionID: sessionID, requestID: e.RequestID, resp: resp, hasRoute: ok}
+	job := routeJob{sessionID: sessionID, requestID: e.RequestID, requestURL: e.Request.URL, resp: resp, hasRoute: ok}
 	if b.routeJobs != nil {
 		select {
 		case b.routeJobs <- job:
@@ -400,13 +480,60 @@ func (b *Browser) handleRequestPaused(sessionID string, raw json.RawMessage) {
 	}
 	if !ok {
 		go func() {
+			if err := b.validateURLPolicy(e.Request.URL); err != nil {
+				wrapped := fmt.Errorf("navigation to %s blocked: %w", e.Request.URL, err)
+				b.setURLPolicyError(sessionID, wrapped)
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = b.conn.Call(ctx, sessionID, "Fetch.failRequest", map[string]any{
+					"requestId":   e.RequestID,
+					"errorReason": "BlockedByClient",
+				}, nil)
+				return
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
 			_ = b.conn.Call(ctx, sessionID, "Fetch.continueRequest", map[string]any{"requestId": e.RequestID}, nil)
-			cancel()
 		}()
 		return
 	}
 	b.applyRoute(sessionID, e.RequestID, resp)
+}
+
+// SetURLPolicy installs a URL validation callback and applies it to existing
+// page sessions. It validates all intercepted HTTP(S) requests, including
+// redirect targets.
+func (b *Browser) SetURLPolicy(fn func(string) error) error {
+	return b.SetURLPolicyWithContext(context.Background(), fn)
+}
+
+// SetURLPolicyWithContext is SetURLPolicy with a context for enabling Fetch on
+// existing page sessions.
+func (b *Browser) SetURLPolicyWithContext(ctx context.Context, fn func(string) error) error {
+	b.routeMu.Lock()
+	b.urlPolicy = fn
+	hasPolicy := fn != nil
+	hasRoutes := len(b.routes) > 0
+	wasEnabled := b.fetchEnabled
+	b.fetchEnabled = hasPolicy || hasRoutes
+	snap := make([]routeRule, len(b.routes))
+	copy(snap, b.routes)
+	params := fetchEnableParamsForRoutesAndPolicy(snap, hasPolicy)
+	enabled := b.fetchEnabled
+	b.routeMu.Unlock()
+
+	for _, session := range b.pageSessions() {
+		if enabled {
+			if err := b.conn.Call(ctx, session, "Fetch.enable", params, nil); err != nil {
+				return err
+			}
+		} else if wasEnabled {
+			if err := b.conn.Call(ctx, session, "Fetch.disable", nil, nil); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // applyRoute runs the route action, honouring DelayMs off the event loop.

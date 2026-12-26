@@ -247,6 +247,7 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 
 	case "export_har":
 		allTabs, _ := args["all_tabs"].(bool)
+		harOpt := kite.HAROptions{IncludeSecrets: s.opts.IncludeSecrets}
 		var (
 			data []byte
 			err  error
@@ -256,13 +257,13 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 			if bErr != nil {
 				return toolError(bErr), true, nil
 			}
-			data, err = b.ExportHAR()
+			data, err = b.ExportHAR(harOpt)
 		} else {
 			p, pErr := s.currentPage(ctx)
 			if pErr != nil {
 				return toolError(pErr), true, nil
 			}
-			data, err = p.ExportHAR()
+			data, err = p.ExportHAR(harOpt)
 		}
 		if err != nil {
 			return toolError(err), true, nil
@@ -354,6 +355,9 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 			return toolError(err), true, nil
 		}
 		if err := validateNavigationURL(url, s.opts.AllowPrivateNet); err != nil {
+			return toolError(err), true, nil
+		}
+		if err := validateNavigationRedirects(ctx, url, s.opts.AllowPrivateNet); err != nil {
 			return toolError(err), true, nil
 		}
 		var opts kite.LighthouseOptions

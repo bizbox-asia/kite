@@ -152,7 +152,7 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 			if err != nil {
 				return toolError(err), true, nil
 			}
-			return toolText(txt), true, nil
+			return s.deliverTextOutput(args, fmt.Sprintf("clipboard/clipboard-%d.txt", time.Now().UnixNano()), txt), true, nil
 		case "write":
 			txt, err := argString(args, "text")
 			if err != nil {

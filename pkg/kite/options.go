@@ -34,6 +34,7 @@ type config struct {
 	navigateSettle   bool
 	identityOverride bool
 	maxBodyBytes     int
+	urlPolicy        func(string) error
 
 	autoBypass        bool
 	bypassStrategies  []BypassStrategy
@@ -148,6 +149,13 @@ func WithExtraHeaders(headers map[string]string) Option {
 // no root is configured, <cwd>/uploads is used.
 func WithUploadRoots(roots ...string) Option {
 	return func(c *config) { c.uploadRoots = append(c.uploadRoots, roots...) }
+}
+
+// WithURLPolicy installs a callback that validates every intercepted HTTP(S)
+// request URL (including navigation redirects). Returning an error blocks the
+// request before it reaches the target.
+func WithURLPolicy(fn func(string) error) Option {
+	return func(c *config) { c.urlPolicy = fn }
 }
 
 // WithCaptureBodies enables opt-in eager response-body capture up to

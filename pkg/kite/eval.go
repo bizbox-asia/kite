@@ -88,6 +88,89 @@ func (p *Page) evalMainReadOnly(ctx context.Context, script string, args ...any)
 	return p.evalInContext(ctx, 0, script, args...)
 }
 
+// EvalInFrame evaluates a JavaScript expression in the document of a frame
+// ref from Frames ("main", "f1", ...). Use "main" or an empty frame to
+// evaluate in the page's main world.
+func (p *Page) EvalInFrame(ctx context.Context, frame, script string, args ...any) (Value, error) {
+	if frame == "" || frame == "main" {
+		return p.Eval(ctx, script, args...)
+	}
+	if p.closed.Load() {
+		return Value{}, ErrPageClosed
+	}
+	frames, err := p.Frames(ctx)
+	if err != nil {
+		return Value{}, err
+	}
+	found := false
+	for _, f := range frames {
+		if f.Ref == frame {
+			found = true
+			break
+		}
+	}
+	if !found {
+		return Value{}, fmt.Errorf("evaluate: frame %q not found (run list_frames)", frame)
+	}
+	worldID, err := p.ensureIsolatedWorld(ctx)
+	if err != nil {
+		return Value{}, err
+	}
+	var objRes struct {
+		Result struct {
+			ObjectID string `json:"objectId"`
+		} `json:"result"`
+		ExceptionDetails *struct {
+			Text string `json:"text"`
+		} `json:"exceptionDetails"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", map[string]any{
+		"expression":    fmt.Sprintf(`window.__kite_frames && window.__kite_frames[%q]`, frame),
+		"contextId":     worldID,
+		"returnByValue": false,
+	}, &objRes); err != nil {
+		return Value{}, err
+	}
+	if objRes.ExceptionDetails != nil || objRes.Result.ObjectID == "" {
+		return Value{}, fmt.Errorf("evaluate: frame %q not found", frame)
+	}
+	defer p.releaseObject(objRes.Result.ObjectID)
+	var desc struct {
+		Node struct {
+			FrameID string `json:"frameId"`
+		} `json:"node"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "DOM.describeNode", map[string]any{
+		"objectId": objRes.Result.ObjectID,
+	}, &desc); err != nil {
+		return Value{}, err
+	}
+	if desc.Node.FrameID == "" {
+		return Value{}, fmt.Errorf("evaluate: frame %q has no frame id", frame)
+	}
+	var childWorld struct {
+		ExecutionContextID int `json:"executionContextId"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Page.createIsolatedWorld", map[string]any{
+		"frameId":             desc.Node.FrameID,
+		"worldName":           "",
+		"grantUniveralAccess": true,
+	}, &childWorld); err != nil {
+		return Value{}, err
+	}
+	v, err := p.evalInContext(ctx, childWorld.ExecutionContextID, script, args...)
+	if err != nil {
+		return Value{}, err
+	}
+	p.invalidateCache()
+	return v, nil
+}
+
+// EvalWithFrame is an alias for EvalInFrame.
+func (p *Page) EvalWithFrame(ctx context.Context, frame, script string, args ...any) (Value, error) {
+	return p.EvalInFrame(ctx, frame, script, args...)
+}
+
 func (p *Page) evalInternal(ctx context.Context, script string, args ...any) (Value, error) {
 	worldID, err := p.ensureIsolatedWorld(ctx)
 	if err != nil {

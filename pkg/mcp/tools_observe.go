@@ -6,17 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
 
-var bearerOrKeyRE = regexp.MustCompile(`(?i)\bBearer\s+[A-Za-z0-9._\-]+|\b(?:ghp|gho|github_pat|sk-live|sk-test|sk)-[A-Za-z0-9_\-]{6,}`)
-
 func redactTelemetryText(s string) string {
-	return bearerOrKeyRE.ReplaceAllString(s, "[redacted]")
+	return kite.RedactSecrets(s)
 }
 
 func redactHeaders(h map[string]string) map[string]string {
@@ -29,19 +26,167 @@ func redactHeaders(h map[string]string) map[string]string {
 		case "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "x-auth-token", "x-access-token":
 			out[k] = "[redacted]"
 		default:
-			out[k] = v
+			out[k] = kite.RedactSecrets(v)
 		}
 	}
 	return out
 }
 
 func redactNetworkEntry(e kite.NetworkEntry) kite.NetworkEntry {
+	e.URL = kite.RedactSecrets(e.URL)
 	e.RequestHeaders = redactHeaders(e.RequestHeaders)
 	e.ResponseHeaders = redactHeaders(e.ResponseHeaders)
-	if e.PostData != "" {
-		e.PostData = redactTelemetryText(e.PostData)
+	e.PostData = kite.RedactSecrets(e.PostData)
+	if e.Body != "" {
+		if e.BodyBase64 {
+			if decoded, err := base64.StdEncoding.DecodeString(e.Body); err == nil {
+				e.Body = base64.StdEncoding.EncodeToString([]byte(kite.RedactSecrets(string(decoded))))
+			}
+		} else {
+			e.Body = kite.RedactSecrets(e.Body)
+		}
+	}
+	for i := range e.Redirects {
+		e.Redirects[i].URL = kite.RedactSecrets(e.Redirects[i].URL)
+	}
+	e.Failed = kite.RedactSecrets(e.Failed)
+	return e
+}
+
+func redactConsoleEntry(e kite.ConsoleEntry) kite.ConsoleEntry {
+	e.Text = kite.RedactSecrets(e.Text)
+	e.URL = kite.RedactSecrets(e.URL)
+	e.Stack = kite.RedactSecrets(e.Stack)
+	if len(e.Args) > 0 {
+		args := make([]string, len(e.Args))
+		for i, a := range e.Args {
+			args[i] = kite.RedactSecrets(a)
+		}
+		e.Args = args
 	}
 	return e
+}
+
+func redactPageError(e kite.PageError) kite.PageError {
+	e.Text = kite.RedactSecrets(e.Text)
+	e.URL = kite.RedactSecrets(e.URL)
+	e.Stack = kite.RedactSecrets(e.Stack)
+	return e
+}
+
+func redactWebSocketFrame(f kite.WebSocketFrame) kite.WebSocketFrame {
+	f.URL = kite.RedactSecrets(f.URL)
+	f.Payload = kite.RedactSecrets(f.Payload)
+	return f
+}
+
+func redactObserveResult(bundle *kite.ObserveResult) {
+	if bundle == nil {
+		return
+	}
+	for i := range bundle.Console {
+		bundle.Console[i] = redactConsoleEntry(bundle.Console[i])
+	}
+	for i := range bundle.Errors {
+		bundle.Errors[i] = redactPageError(bundle.Errors[i])
+	}
+	for i := range bundle.Network {
+		bundle.Network[i] = redactNetworkEntry(bundle.Network[i])
+	}
+	for i := range bundle.WebSockets {
+		bundle.WebSockets[i] = redactWebSocketFrame(bundle.WebSockets[i])
+	}
+	for i := range bundle.Dialogs {
+		bundle.Dialogs[i].Message = kite.RedactSecrets(bundle.Dialogs[i].Message)
+		bundle.Dialogs[i].DefaultPrompt = kite.RedactSecrets(bundle.Dialogs[i].DefaultPrompt)
+		bundle.Dialogs[i].URL = kite.RedactSecrets(bundle.Dialogs[i].URL)
+	}
+}
+
+type networkEntryOutput struct {
+	kite.NetworkEntry
+	Enabled      bool   `json:"enabled"`
+	Dropped      uint64 `json:"dropped"`
+	BodyCapture  string `json:"body_capture"`
+	MaxBodyBytes int    `json:"max_body_bytes"`
+}
+
+type webSocketFrameOutput struct {
+	kite.WebSocketFrame
+	Enabled      bool   `json:"enabled"`
+	Dropped      uint64 `json:"dropped"`
+	BodyCapture  string `json:"body_capture"`
+	MaxBodyBytes int    `json:"max_body_bytes"`
+}
+
+func networkCaptureMeta(b *kite.Browser) (enabled bool, dropped uint64, maxBodyBytes int) {
+	if b == nil {
+		return false, 0, 0
+	}
+	return b.BodyCaptureEnabled(), b.BodyCaptureDropped(), b.MaxBodyBytes()
+}
+
+func wrapNetworkEntries(b *kite.Browser, entries []kite.NetworkEntry) []networkEntryOutput {
+	enabled, dropped, maxBodyBytes := networkCaptureMeta(b)
+	out := make([]networkEntryOutput, 0, len(entries))
+	for _, e := range entries {
+		status := e.BodyCaptureStatus
+		if status == "" {
+			if enabled {
+				status = "pending"
+			} else {
+				status = "disabled"
+			}
+		}
+		out = append(out, networkEntryOutput{
+			NetworkEntry: e,
+			Enabled:      enabled,
+			Dropped:      dropped,
+			BodyCapture:  status,
+			MaxBodyBytes: maxBodyBytes,
+		})
+	}
+	return out
+}
+
+func wrapWebSocketFrames(b *kite.Browser, frames []kite.WebSocketFrame) []webSocketFrameOutput {
+	enabled, dropped, maxBodyBytes := networkCaptureMeta(b)
+	status := "disabled"
+	if enabled {
+		status = "not_applicable"
+	}
+	out := make([]webSocketFrameOutput, 0, len(frames))
+	for _, f := range frames {
+		out = append(out, webSocketFrameOutput{
+			WebSocketFrame: f,
+			Enabled:        enabled,
+			Dropped:        dropped,
+			BodyCapture:    status,
+			MaxBodyBytes:   maxBodyBytes,
+		})
+	}
+	return out
+}
+
+func trimTail[T any](items []T, limit int) []T {
+	if limit > 0 && len(items) > limit {
+		return items[len(items)-limit:]
+	}
+	return items
+}
+
+func filterWebSocketFrames(frames []kite.WebSocketFrame, sinceSeq int64, urlContains string) []kite.WebSocketFrame {
+	out := make([]kite.WebSocketFrame, 0, len(frames))
+	for _, f := range frames {
+		if sinceSeq > 0 && f.Seq <= sinceSeq {
+			continue
+		}
+		if urlContains != "" && !strings.Contains(f.URL, urlContains) {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // callExtraObserve handles page observation tools: list_frames, wait, read,
@@ -312,6 +457,22 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		opts.CaseSensitive, _ = args["case_sensitive"].(bool)
 		opts.Frame, _ = args["frame"].(string)
+		meta, _ := args["metadata"].(bool)
+		if !meta {
+			meta, _ = args["with_line_numbers"].(bool)
+		}
+		opts.Metadata = meta
+		if meta {
+			matches, err := p.GrepMatches(ctx, pattern, opts)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			b, mErr := json.Marshal(matches)
+			if mErr != nil {
+				return toolError(mErr), true, nil
+			}
+			return s.deliverTextOutput(args, fmt.Sprintf("grep/grep-%d.json", time.Now().UnixNano()), string(b)), true, nil
+		}
 		lines, err := p.Grep(ctx, pattern, opts)
 		if err != nil {
 			return toolError(err), true, nil
@@ -346,6 +507,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 				return toolError(err), true, nil
 			}
 		}
+		limit := 0
+		if lim, ok := numberArg(args, "limit"); ok && lim > 0 {
+			limit = int(lim)
+		}
+		clearFlag, _ := args["clear"].(bool)
 		type consoleResult struct {
 			RuntimeEventsEnabled bool                `json:"runtime_events_enabled"`
 			Messages             []kite.ConsoleEntry `json:"messages"`
@@ -374,26 +540,26 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		for _, m := range b.Console() {
 			if match(m.Type) {
-				if !s.opts.IncludeSecrets {
-					m.Text = redactTelemetryText(m.Text)
-					if len(m.Args) > 0 {
-						redacted := make([]string, len(m.Args))
-						for i, a := range m.Args {
-							redacted[i] = redactTelemetryText(a)
-						}
-						m.Args = redacted
-					}
-				}
 				out.Messages = append(out.Messages, m)
 			}
 		}
 		for _, e := range b.Errors() {
 			if match(e.Level) {
-				if !s.opts.IncludeSecrets {
-					e.Text = redactTelemetryText(e.Text)
-				}
 				out.Errors = append(out.Errors, e)
 			}
+		}
+		out.Messages = trimTail(out.Messages, limit)
+		out.Errors = trimTail(out.Errors, limit)
+		if !s.opts.IncludeSecrets {
+			for i := range out.Messages {
+				out.Messages[i] = redactConsoleEntry(out.Messages[i])
+			}
+			for i := range out.Errors {
+				out.Errors[i] = redactPageError(out.Errors[i])
+			}
+		}
+		if clearFlag {
+			b.ResetEvents()
 		}
 		jb, mErr := json.Marshal(out)
 		if mErr != nil {
@@ -411,26 +577,9 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			sinceSeq = int64(n)
 		}
 		clearLogs, _ := args["clear"].(bool)
-		bundle := b.Observe(sinceSeq, clearLogs)
+		bundle := b.ObserveWithContext(ctx, sinceSeq, clearLogs)
 		if !s.opts.IncludeSecrets {
-			for i := range bundle.Console {
-				bundle.Console[i].Text = kite.RedactSecrets(bundle.Console[i].Text)
-			}
-			for i := range bundle.Errors {
-				bundle.Errors[i].Text = kite.RedactSecrets(bundle.Errors[i].Text)
-				bundle.Errors[i].URL = kite.RedactSecrets(bundle.Errors[i].URL)
-			}
-			for i := range bundle.Network {
-				bundle.Network[i].URL = kite.RedactSecrets(bundle.Network[i].URL)
-			}
-			for i := range bundle.WebSockets {
-				bundle.WebSockets[i].URL = kite.RedactSecrets(bundle.WebSockets[i].URL)
-				bundle.WebSockets[i].Payload = kite.RedactSecrets(bundle.WebSockets[i].Payload)
-			}
-			for i := range bundle.Dialogs {
-				bundle.Dialogs[i].Message = kite.RedactSecrets(bundle.Dialogs[i].Message)
-				bundle.Dialogs[i].DefaultPrompt = kite.RedactSecrets(bundle.Dialogs[i].DefaultPrompt)
-			}
+			redactObserveResult(&bundle)
 		}
 		jb, mErr := json.Marshal(bundle)
 		if mErr != nil {
@@ -448,30 +597,6 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if n, ok := numberArg(args, "since_seq"); ok && n > 0 {
 			sinceSeq = int64(n)
 		}
-		if typ == "websocket" {
-			ws := b.WebSockets()
-			if sinceSeq > 0 {
-				filtered := ws[:0]
-				for _, f := range ws {
-					if f.Seq > sinceSeq {
-						filtered = append(filtered, f)
-					}
-				}
-				ws = filtered
-			}
-			if !s.opts.IncludeSecrets {
-				for i := range ws {
-					ws[i].URL = kite.RedactSecrets(ws[i].URL)
-					ws[i].Payload = kite.RedactSecrets(ws[i].Payload)
-				}
-			}
-			jb, mErr := json.Marshal(ws)
-			if mErr != nil {
-				return toolError(mErr), true, nil
-			}
-			return s.deliverTextOutput(args, fmt.Sprintf("network/ws-%d.json", time.Now().UnixNano()), string(jb)), true, nil
-		}
-		entries := b.NetworkSince(sinceSeq)
 		urlContains := stringArg(args, "url_contains")
 		methodFilter := stringArg(args, "method")
 		rtFilter := stringArg(args, "resource_type")
@@ -479,8 +604,15 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if st, ok := numberArg(args, "status"); ok {
 			statusFilter = int(st)
 		}
+		limit := 0
+		if lim, ok := numberArg(args, "limit"); ok && lim > 0 {
+			limit = int(lim)
+		}
+		clearFlag, _ := args["clear"].(bool)
+
+		entries := b.NetworkSince(sinceSeq)
 		if urlContains != "" || methodFilter != "" || rtFilter != "" || statusFilter != 0 {
-			filtered := entries[:0]
+			filtered := make([]kite.NetworkEntry, 0, len(entries))
 			for _, e := range entries {
 				if urlContains != "" && !strings.Contains(e.URL, urlContains) {
 					continue
@@ -498,25 +630,52 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			}
 			entries = filtered
 		}
-		if lim, ok := numberArg(args, "limit"); ok && lim > 0 && int(lim) < len(entries) {
-			entries = entries[len(entries)-int(lim):]
-		}
+		entries = trimTail(entries, limit)
 		if !s.opts.IncludeSecrets {
 			for i := range entries {
 				entries[i] = redactNetworkEntry(entries[i])
 			}
 		}
-		var wsSnapshot []kite.WebSocketFrame
-		if typ == "all" {
-			wsSnapshot = b.WebSockets()
+
+		ws := make([]kite.WebSocketFrame, 0)
+		if typ == "websocket" || typ == "all" {
+			ws = filterWebSocketFrames(b.WebSockets(), sinceSeq, urlContains)
+			ws = trimTail(ws, limit)
+			if !s.opts.IncludeSecrets {
+				for i := range ws {
+					ws[i] = redactWebSocketFrame(ws[i])
+				}
+			}
 		}
-		if clearFlag, _ := args["clear"].(bool); clearFlag {
+
+		// Snapshot all requested data before clearing so clear=true never
+		// races with its own response.
+		if clearFlag {
 			b.ResetEvents()
 		}
+
+		if typ == "websocket" {
+			jb, mErr := json.Marshal(wrapWebSocketFrames(b, ws))
+			if mErr != nil {
+				return toolError(mErr), true, nil
+			}
+			return s.deliverTextOutput(args, fmt.Sprintf("network/ws-%d.json", time.Now().UnixNano()), string(jb)), true, nil
+		}
+		wrappedEntries := wrapNetworkEntries(b, entries)
 		if typ == "all" {
+			enabled, dropped, maxBodyBytes := networkCaptureMeta(b)
+			bodyCapture := "disabled"
+			if enabled {
+				bodyCapture = "enabled"
+			}
 			payload := map[string]any{
-				"http":      entries,
-				"websocket": wsSnapshot,
+				"http":           wrappedEntries,
+				"websocket":      wrapWebSocketFrames(b, ws),
+				"enabled":        enabled,
+				"dropped":        dropped,
+				"body_capture":   bodyCapture,
+				"max_body_bytes": maxBodyBytes,
+				"seq":            b.LatestSeq(),
 			}
 			jb, mErr := json.Marshal(payload)
 			if mErr != nil {
@@ -524,7 +683,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			}
 			return s.deliverTextOutput(args, fmt.Sprintf("network/all-%d.json", time.Now().UnixNano()), string(jb)), true, nil
 		}
-		jb, mErr := json.Marshal(entries)
+		jb, mErr := json.Marshal(wrappedEntries)
 		if mErr != nil {
 			return toolError(mErr), true, nil
 		}

@@ -56,6 +56,8 @@ func main() {
 	autoBypass := flag.Bool("auto-bypass", false, "opt in to automatic handling of detected CAPTCHA/anti-bot challenges via a registered bypass strategy (off by default = detect + human handoff only)")
 	bypassTimeout := flag.Duration("bypass-timeout", 0, "strict per-attempt timeout for --auto-bypass (0 = 5s default)")
 	bypassMaxAttempts := flag.Int("bypass-max-attempts", 0, "maximum --auto-bypass attempts per challenge (0 = 1 default, capped at 3)")
+	captureBodies := flag.Bool("capture-bodies", false, "capture response bodies eagerly for text-like responses (off by default)")
+	maxBodyBytes := flag.Int("max-body-bytes", 0, "per-response eager body capture cap in bytes (0 = 64 KiB default when --capture-bodies is set)")
 	flag.Parse()
 	if *showVersion {
 		fmt.Printf("kite-mcp %s\n", kite.Version)
@@ -122,6 +124,8 @@ func main() {
 		AutoBypass:         *autoBypass,
 		BypassTimeout:      *bypassTimeout,
 		BypassMaxAttempts:  *bypassMaxAttempts,
+		CaptureBodies:      *captureBodies,
+		MaxBodyBytes:       *maxBodyBytes,
 	}
 	server := kitemcp.New(mcpOpts)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

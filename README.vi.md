@@ -71,7 +71,7 @@ Tái dùng **1 tab** trên **15 repository GitHub live** (30 bước: `navigate`
 | `GetAttribute` (cache hit) | **64,58 ns** | Live CDP: 609,23 µs | **9.434×** |
 | `EvalBatch` (n=1000, 1 roundtrip) | **7,41 ms** | 1.000 `Eval` tuần tự: 520,92 ms | **70,31×** |
 | `Find` (snapshot cache) | **9,0 µs** | - | - |
-| `Grep` (snapshot cache) | **9,5 µs** | Content grep: 0,95 ms | **100×** |
+| `Grep` (snapshot cache) | **9,5 µs** | Content grep: 0,95 ms | - |
 | `Snapshot` (500 link) | **14,09 ms** | `AXTree` (500 link): 199,70 ms | **14,17×** |
 | `Read` (longread / 500 link) | **1,39 ms** / **8,08 ms** | - | - |
 | `Navigate` (settle mặc định vs không settle) | **190,89 ms** | Không settle: 102,43 ms | - |

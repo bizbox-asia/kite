@@ -206,10 +206,17 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			return toolError(err), nil
 		}
 		refArg, _ := args["ref"].(string)
+		frameArg, _ := args["frame"].(string)
 		var v kite.Value
-		if refArg != "" {
+		switch {
+		case frameArg != "" && frameArg != "main":
+			if refArg != "" {
+				return toolError(fmt.Errorf("evaluate: frame and ref are mutually exclusive")), nil
+			}
+			v, err = p.EvalInFrame(ctx, frameArg, script, evalArgs...)
+		case refArg != "":
 			v, err = p.EvalWithRef(ctx, refArg, script, evalArgs...)
-		} else {
+		default:
 			v, err = p.Eval(ctx, script, evalArgs...)
 		}
 		if err != nil {

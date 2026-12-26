@@ -71,7 +71,7 @@ Measured on Windows 10 (2× Intel Xeon E5-2697 v2, 24 cores / 48 logical), Go 1.
 | `GetAttribute` (cache hit) | **64.58 ns** | Live CDP: 609.23 µs | **9,434×** |
 | `EvalBatch` (n=1000, 1 roundtrip) | **7.41 ms** | 1,000 sequential `Eval`: 520.92 ms | **70.31×** |
 | `Find` (snapshot cache) | **9.0 µs** | - | - |
-| `Grep` (snapshot cache) | **9.5 µs** | Content grep: 0.95 ms | **100×** |
+| `Grep` (snapshot cache) | **9.5 µs** | Content grep: 0.95 ms | - |
 | `Snapshot` (500 links) | **14.09 ms** | `AXTree` (500 links): 199.70 ms | **14.17×** |
 | `Read` (longread / 500 links) | **1.39 ms** / **8.08 ms** | - | - |
 | `Navigate` (default settle vs no-settle) | **190.89 ms** | No-settle: 102.43 ms | - |
@@ -392,7 +392,8 @@ By default Kite **never auto-bypasses** challenges: `bypass_attempted=false`, `b
 - **Filesystem confinement (`os.Root`)**: All MCP file reads/writes are confined to `--output-dir` (default `<cwd>/tmp/`). Absolute paths (unless `--allow-absolute-paths`), `..` traversal, UNC/device paths, reserved Windows names, control characters, trailing dots/spaces, and symlink escapes are rejected.
 - **Least-privilege permissions**: Created files use mode `0600`; created directories use mode `0700`.
 - **Upload guardrails**: `upload_file` and `drop` only accept regular files inside `--upload-root` (max 20 files, max 10 MiB per file) and block sensitive filenames (`id_rsa`, `.env`, `Login Data`, `Cookies`, `*.pem`, etc.).
-- **Secret redaction**: Password inputs are masked as `[redacted]` in `snapshot` and `get_attribute` unless `--include-secrets` is explicitly passed. Auto-bypass audit log lines and `bypass_error` values are scrubbed with `kite.RedactCredentials` (URL userinfo, secret query/form parameters, bearer tokens).
+- **Secret redaction**: Password inputs are masked as `[redacted]` in `snapshot` and `get_attribute` unless `--include-secrets` is explicitly passed. Observe, network, console, and HAR outputs redact URL credentials/query secrets, auth/cookie headers, POST bodies, and response bodies by default; `--include-secrets` preserves raw values. Auto-bypass audit log lines and `bypass_error` values are scrubbed with `kite.RedactCredentials` (URL userinfo, secret query/form parameters, bearer tokens).
+- **SSRF navigation guard**: MCP navigations and document redirects are checked against `--allow-private-net`; loopback, private, link-local, and CGNAT targets are blocked before the target is loaded.
 - **Anti-detect & runtime hygiene**: `Runtime` and `Log` CDP domains are disabled by default (`--runtime-events` opts in) to avoid detection tells; WebRTC leak policies are applied automatically with `--proxy`.
 
 ---
@@ -423,8 +424,10 @@ By default Kite **never auto-bypasses** challenges: `bypass_attempted=false`, `b
 | `--allow-absolute-paths` | `false` | Allow absolute paths that still resolve inside `--output-dir`. |
 | `--overwrite` | `false` | Allow overwriting existing output files. |
 | `--upload-root` | `<cwd>/uploads` | Allowed root(s) for `upload_file` and `drop` (repeatable or comma-separated). |
-| `--include-secrets` | `false` | Expose plaintext password values in `snapshot`/`get_attribute` (unsafe; off by default). |
+| `--include-secrets` | `false` | Expose plaintext password values in `snapshot`/`get_attribute`, and preserve raw values in telemetry/HAR outputs (unsafe; off by default). |
 | `--allow-private-net` | `false` | Allow navigation to loopback, private, and link-local addresses (off by default to prevent SSRF). |
+| `--capture-bodies` | `false` | Eagerly capture response bodies for text-like responses (off by default). |
+| `--max-body-bytes` | `0` | Per-response eager body capture cap in bytes (`0` = 64 KiB default when `--capture-bodies` is set). |
 | `--allow-unsafe-args` | `false` | Allow Chromium flags in `--extra-args` that bypass Kite security/confinement controls. |
 | `--download-dir` | `""` | Opt in to browser downloads inside `--output-dir` (disabled by default). |
 | `--call-timeout` | `0` | Default per-call timeout for MCP `tools/call` (`0` = 30s default; negative disables). |

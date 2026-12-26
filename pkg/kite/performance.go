@@ -131,7 +131,7 @@ type WebVitalsReport struct {
 // WebVitals collects TTFB, FCP, LCP, CLS, and INP from the page's Performance
 // timeline without fabricating 0 for unmeasured vitals.
 func (p *Page) WebVitals(ctx context.Context) (WebVitalsReport, error) {
-	v, err := p.evalInternal(ctx, `() => {
+	v, err := p.evalInternal(ctx, `async () => {
 		const out = { ttfb: null, fcp: null, lcp: null, cls: null, inp: null };
 		try {
 			const nav = performance.getEntriesByType('navigation');
@@ -141,15 +141,52 @@ func (p *Page) WebVitals(ctx context.Context) (WebVitalsReport, error) {
 			for (const pe of performance.getEntriesByType('paint') || []) {
 				if (pe.name === 'first-contentful-paint') out.fcp = pe.startTime;
 			}
-			const lcps = performance.getEntriesByType('largest-contentful-paint') || [];
-			if (lcps.length > 0) out.lcp = lcps[lcps.length - 1].startTime;
-			const shifts = performance.getEntriesByType('layout-shift') || [];
-			if (shifts.length > 0) {
-				let cls = 0;
-				for (const s of shifts) { if (!s.hadRecentInput) cls += s.value; }
-				out.cls = cls;
-			}
 		} catch (_) {}
+		const lcpEntries = [];
+		const shiftEntries = [];
+		const eventEntries = [];
+		const observers = [];
+		const observe = (type, opts) => {
+			try {
+				const obs = new PerformanceObserver((list) => {
+					for (const e of list.getEntries()) collect(e);
+				});
+				obs.observe(Object.assign({ type, buffered: true }, opts || {}));
+				observers.push(obs);
+			} catch (_) {}
+		};
+		const collect = (e) => {
+			if (!e) return;
+			if (e.entryType === 'largest-contentful-paint') lcpEntries.push(e);
+			else if (e.entryType === 'layout-shift') shiftEntries.push(e);
+			else if (e.entryType === 'event' || e.entryType === 'first-input') eventEntries.push(e);
+		};
+		observe('largest-contentful-paint');
+		observe('layout-shift');
+		observe('event', { durationThreshold: 16 });
+		observe('first-input');
+		await new Promise((resolve) => setTimeout(resolve, 50));
+		for (const obs of observers) {
+			try {
+				for (const e of obs.takeRecords()) collect(e);
+				obs.disconnect();
+			} catch (_) {}
+		}
+		if (lcpEntries.length > 0) {
+			out.lcp = lcpEntries[lcpEntries.length - 1].startTime;
+		}
+		if (shiftEntries.length > 0) {
+			let cls = 0;
+			for (const s of shiftEntries) { if (!s.hadRecentInput) cls += s.value; }
+			out.cls = cls;
+		}
+		if (eventEntries.length > 0) {
+			let inp = null;
+			for (const e of eventEntries) {
+				if (typeof e.duration === 'number' && (inp === null || e.duration > inp)) inp = e.duration;
+			}
+			if (inp !== null) out.inp = inp;
+		}
 		return out;
 	}`)
 	if err != nil {

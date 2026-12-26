@@ -89,29 +89,42 @@ func (p *Page) Navigate(ctx context.Context, url string) error {
 	}
 	p.opMu.Lock()
 	defer p.opMu.Unlock()
+	p.b.clearURLPolicyError(p.SessionID)
 	var res struct {
 		ErrorText string `json:"errorText"`
 		LoaderID  string `json:"loaderId"`
 	}
 	if err := p.b.conn.Call(ctx, p.SessionID, "Page.navigate", map[string]any{"url": url}, &res); err != nil {
+		if pe := p.b.takeURLPolicyError(p.SessionID); pe != nil {
+			return pe
+		}
 		return err
 	}
 	p.resetIsolatedWorld()
 	if res.ErrorText != "" {
+		if pe := p.b.takeURLPolicyError(p.SessionID); pe != nil {
+			return pe
+		}
 		return fmt.Errorf("navigate %s: %s", url, res.ErrorText)
 	}
 	p.invalidateCache()
 	p.bumpSnapGen()
+	var waitErr error
 	if p.b.NavigateSettle() {
-		return p.WaitReady(ctx)
-	}
-	if res.LoaderID != "" {
+		waitErr = p.WaitReady(ctx)
+	} else if res.LoaderID != "" {
 		if err := p.waitLoader(ctx, res.LoaderID); err != nil {
-			return err
+			waitErr = err
+		} else {
+			_, waitErr = p.waitDocumentComplete(ctx)
 		}
+	} else {
+		_, waitErr = p.waitDocumentComplete(ctx)
 	}
-	_, err := p.waitDocumentComplete(ctx)
-	return err
+	if pe := p.b.takeURLPolicyError(p.SessionID); pe != nil {
+		return pe
+	}
+	return waitErr
 }
 
 // waitDocumentComplete waits until document.readyState == "complete" and

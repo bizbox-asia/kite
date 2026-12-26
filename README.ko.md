@@ -65,7 +65,7 @@ Kite는 **WebSocket 또는 Pipe CDP**로 Chromium과 직접 통신하는 단일 
 | `GetAttribute` (캐시 히트) | **64.58 ns** | Live CDP: 609.23 µs | **9,434×** |
 | `EvalBatch` (n=1000, 1왕복) | **7.41 ms** | 순차 `Eval` 1,000회: 520.92 ms | **70.31×** |
 | `Find` (스냅샷 캐시) | **9.0 µs** | - | - |
-| `Grep` (스냅샷 캐시) | **9.5 µs** | 본문 grep: 0.95 ms | **100×** |
+| `Grep` (스냅샷 캐시) | **9.5 µs** | 본문 grep: 0.95 ms | - |
 | `Snapshot` (500링크) | **14.09 ms** | `AXTree` (500링크): 199.70 ms | **14.17×** |
 | `Read` (장문 / 500링크) | **1.39 ms** / **8.08 ms** | - | - |
 | `Navigate` (기본 settle vs no-settle) | **190.89 ms** | No-settle: 102.43 ms | - |
