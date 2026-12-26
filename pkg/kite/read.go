@@ -454,6 +454,12 @@ func readFooter(start, end, total int, hasMore bool) string {
 // paginateRead slices full by rune offset and rune count, adjusting the end
 // so links and fenced code blocks are not split, and appends a footer when
 // pagination is in effect.
+// PaginateRead slices full markdown by rune offset and maxChars with rune-safe
+// link/code-fence boundaries.
+func PaginateRead(full string, offset, maxChars int) string {
+	return paginateRead(full, offset, maxChars)
+}
+
 func paginateRead(full string, offset, maxChars int) string {
 	runes := []rune(full)
 	total := len(runes)

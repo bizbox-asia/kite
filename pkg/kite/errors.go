@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+
+	"github.com/bizbox-asia/kite/internal/cdp"
 )
 
 // ErrorCode is a stable snake_case machine-readable error category.
@@ -64,6 +66,12 @@ func ClassifyError(err error) *KiteError {
 	msg := err.Error()
 	lower := strings.ToLower(msg)
 
+	var cdpErr *cdp.Error
+	if errors.As(err, &cdpErr) {
+		retryable := strings.Contains(lower, "cannot find context") || strings.Contains(lower, "execution context") || strings.Contains(lower, "session")
+		return &KiteError{Code: ErrCodeCDPError, Message: msg, Retryable: retryable, Err: err}
+	}
+
 	switch {
 	case errors.Is(err, context.DeadlineExceeded) || strings.Contains(lower, "timed out") || strings.Contains(lower, "timeout"):
 		return &KiteError{Code: ErrCodeTimeout, Message: msg, Retryable: true, Hint: "Retry with a larger timeout_ms", Err: err}
@@ -90,9 +98,11 @@ func ClassifyError(err error) *KiteError {
 		return &KiteError{Code: ErrCodeLeakDetected, Message: msg, Retryable: false, Err: err}
 	case strings.Contains(lower, "navigate ") || strings.Contains(lower, "net::err_"):
 		return &KiteError{Code: ErrCodeNavigationFailed, Message: msg, Retryable: true, Err: err}
+	case strings.Contains(lower, "429") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "too many requests"):
+		return &KiteError{Code: ErrCodeRateLimited, Message: msg, Retryable: true, Err: err}
 	case strings.Contains(lower, "not found"):
 		return &KiteError{Code: ErrCodeNotFound, Message: msg, Retryable: false, Err: err}
-	case strings.Contains(lower, "outside") || strings.Contains(lower, "traversal") || strings.Contains(lower, "path"):
+	case strings.Contains(lower, "outside") || strings.Contains(lower, "traversal") || strings.Contains(lower, "invalid path") || strings.Contains(lower, "escape segment") || strings.Contains(lower, "symlink"):
 		return &KiteError{Code: ErrCodePathRejected, Message: msg, Retryable: false, Err: err}
 	case strings.Contains(lower, "blocked") || strings.Contains(lower, "refusing") || strings.Contains(lower, "denied") || strings.Contains(lower, "unsafe"):
 		return &KiteError{Code: ErrCodePolicyDenied, Message: msg, Retryable: false, Err: err}

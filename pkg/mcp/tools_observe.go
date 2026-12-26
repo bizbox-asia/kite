@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -260,37 +261,10 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			if previewMax == 0 {
 				previewMax = 4000
 			}
-			preview, err := p.Read(ctx, kite.ReadOptions{
-				Selector:      selector,
-				Offset:        offset,
-				MaxChars:      previewMax,
-				ClosedDetails: closedDetails,
-				IncludeHidden: includeHidden,
-				Frame:         frameArg,
-				Mode:          modeArg,
-				Metadata:      metadata,
-				WithRefs:      withRefs,
-			})
-			if err != nil {
-				return toolError(err), true, nil
-			}
+			preview := kite.PaginateRead(full, offset, previewMax)
 			return toolText(fmt.Sprintf("Saved to %s (%d bytes)\n\n%s", path, len(full), preview)), true, nil
 		}
-		md, err := p.Read(ctx, kite.ReadOptions{
-			Selector:      selector,
-			Offset:        offset,
-			MaxChars:      maxChars,
-			ClosedDetails: closedDetails,
-			IncludeHidden: includeHidden,
-			Frame:         frameArg,
-			Mode:          modeArg,
-			Metadata:      metadata,
-			WithRefs:      withRefs,
-		})
-		if err != nil {
-			return toolError(err), true, nil
-		}
-		return toolText(md), true, nil
+		return toolText(kite.PaginateRead(full, offset, maxChars)), true, nil
 
 	case "extract":
 		p, err := s.currentPage(ctx)
@@ -532,13 +506,17 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 				entries[i] = redactNetworkEntry(entries[i])
 			}
 		}
+		var wsSnapshot []kite.WebSocketFrame
+		if typ == "all" {
+			wsSnapshot = b.WebSockets()
+		}
 		if clearFlag, _ := args["clear"].(bool); clearFlag {
 			b.ResetEvents()
 		}
 		if typ == "all" {
 			payload := map[string]any{
 				"http":      entries,
-				"websocket": b.WebSockets(),
+				"websocket": wsSnapshot,
 			}
 			jb, mErr := json.Marshal(payload)
 			if mErr != nil {
@@ -577,11 +555,17 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			entry = redactNetworkEntry(entry)
 		}
 		if bodyPath := stringArg(args, "body_path"); bodyPath != "" {
-			saved, err := s.pathPolicy().WriteFile(bodyPath, []byte(entry.Body))
+			rawBody := []byte(entry.Body)
+			if entry.BodyBase64 {
+				if decoded, dErr := base64.StdEncoding.DecodeString(entry.Body); dErr == nil {
+					rawBody = decoded
+				}
+			}
+			saved, err := s.pathPolicy().WriteFile(bodyPath, rawBody)
 			if err != nil {
 				return toolError(err), true, nil
 			}
-			return toolText(fmt.Sprintf("Saved response body (%d bytes) to %s", len(entry.Body), saved)), true, nil
+			return toolText(fmt.Sprintf("Saved response body (%d bytes) to %s", len(rawBody), saved)), true, nil
 		}
 		jb, mErr := json.Marshal(entry)
 		if mErr != nil {

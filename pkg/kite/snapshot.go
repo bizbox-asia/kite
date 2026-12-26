@@ -474,6 +474,11 @@ func (p *Page) trySnapshotCache(ctx context.Context, opt SnapshotOptions) (Snaps
 		return Snapshot{}, 0, false
 	}
 	snap.CacheHit = true
+	if len(snap.Nodes) > 0 {
+		nodes := make([]Node, len(snap.Nodes))
+		copy(nodes, snap.Nodes)
+		snap.Nodes = nodes
+	}
 	return snap, st.N, true
 }
 
@@ -514,6 +519,13 @@ func (p *Page) recordRefGens(nodes []Node, scoped bool) uint64 {
 	for _, n := range nodes {
 		if n.Ref != "" {
 			p.refGen[n.Ref] = p.snapGen
+		}
+	}
+	if !scoped {
+		for k, g := range p.refGen {
+			if g+1 < p.snapGen {
+				delete(p.refGen, k)
+			}
 		}
 	}
 	return p.snapGen

@@ -116,22 +116,41 @@ func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse)
 	b.routesSnap.Store(&snap)
 	enable := !b.fetchEnabled
 	b.fetchEnabled = true
+	params := fetchEnableParamsForRoutes(snap)
 	b.routeMu.Unlock()
 
 	if !enable {
+		// Re-scope existing sessions if patterns changed.
+		for _, session := range b.pageSessions() {
+			_ = b.conn.Call(ctx, session, "Fetch.enable", params, nil)
+		}
 		return nil
 	}
 	var firstErr error
 	for _, session := range b.pageSessions() {
-		if err := b.conn.Call(ctx, session, "Fetch.enable", fetchEnableParams(), nil); err != nil && firstErr == nil {
+		if err := b.conn.Call(ctx, session, "Fetch.enable", params, nil); err != nil && firstErr == nil {
 			firstErr = err
 		}
 	}
 	return firstErr
 }
 
-func fetchEnableParams() map[string]any {
-	return map[string]any{"patterns": []map[string]any{{"urlPattern": "*"}}}
+func fetchEnableParamsForRoutes(routes []routeRule) map[string]any {
+	if len(routes) == 0 || len(routes) > 32 {
+		return map[string]any{"patterns": []map[string]any{{"urlPattern": "*"}}}
+	}
+	patterns := make([]map[string]any, 0, len(routes))
+	for _, r := range routes {
+		if r.pattern == "" || r.pattern == "*" || strings.Contains(r.pattern, "?") {
+			return map[string]any{"patterns": []map[string]any{{"urlPattern": "*"}}}
+		}
+		p := map[string]any{"urlPattern": r.pattern}
+		if r.resp.ResourceType != "" {
+			p["resourceType"] = r.resp.ResourceType
+		}
+		patterns = append(patterns, p)
+	}
+	return map[string]any{"patterns": patterns}
 }
 
 // pageSessions returns the CDP session id of every attached page.
@@ -151,11 +170,16 @@ func (b *Browser) pageSessions() []string {
 func (b *Browser) enableFetchForPage(ctx context.Context, session string) error {
 	b.routeMu.RLock()
 	enabled := b.fetchEnabled
+	var routes []routeRule
+	if enabled {
+		routes = make([]routeRule, len(b.routes))
+		copy(routes, b.routes)
+	}
 	b.routeMu.RUnlock()
 	if !enabled {
 		return nil
 	}
-	return b.conn.Call(ctx, session, "Fetch.enable", fetchEnableParams(), nil)
+	return b.conn.Call(ctx, session, "Fetch.enable", fetchEnableParamsForRoutes(routes), nil)
 }
 
 // Unroute removes one mocked pattern. Passing "" removes all routes.

@@ -3,7 +3,10 @@ package kite
 import (
 	"context"
 	"encoding/base64"
+	"fmt"
 )
+
+const defaultMaxScreenshotDim = 16384
 
 // ScreenshotOptions controls CaptureScreenshot.
 type ScreenshotOptions struct {
@@ -15,6 +18,8 @@ type ScreenshotOptions struct {
 	Format string
 	// Quality (0-100) applies to jpeg/webp only.
 	Quality int
+	// MaxDimension caps FullPage width/height in CSS pixels (default 16384).
+	MaxDimension int
 }
 
 // Screenshot captures the viewport (or the whole page) as PNG bytes.
@@ -29,9 +34,18 @@ func (p *Page) CaptureScreenshot(ctx context.Context, opts ScreenshotOptions) ([
 	if format == "" {
 		format = "png"
 	}
+	switch format {
+	case "png", "jpeg", "webp":
+	default:
+		return nil, fmt.Errorf("screenshot: unsupported format %q (want png, jpeg, or webp)", format)
+	}
 	params := map[string]any{"format": format, "fromSurface": true}
 	if opts.Quality > 0 && format != "png" {
-		params["quality"] = opts.Quality
+		q := opts.Quality
+		if q > 100 {
+			q = 100
+		}
+		params["quality"] = q
 	}
 	switch {
 	case opts.Ref != "":
@@ -51,10 +65,21 @@ func (p *Page) CaptureScreenshot(ctx context.Context, opts ScreenshotOptions) ([
 		if err := p.b.conn.Call(ctx, p.SessionID, "Page.getLayoutMetrics", nil, &metrics); err != nil {
 			return nil, err
 		}
+		maxDim := opts.MaxDimension
+		if maxDim <= 0 {
+			maxDim = defaultMaxScreenshotDim
+		}
+		w, h := metrics.CSSContentSize.Width, metrics.CSSContentSize.Height
+		if w > float64(maxDim) {
+			w = float64(maxDim)
+		}
+		if h > float64(maxDim) {
+			h = float64(maxDim)
+		}
 		params["clip"] = map[string]any{
 			"x": 0, "y": 0,
-			"width":  metrics.CSSContentSize.Width,
-			"height": metrics.CSSContentSize.Height,
+			"width":  w,
+			"height": h,
 			"scale":  1,
 		}
 		params["captureBeyondViewport"] = true

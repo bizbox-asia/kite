@@ -191,8 +191,14 @@ func BuildHAR(entries []NetworkEntry, opts ...HAROptions) ([]byte, error) {
 		}
 
 		redirectURL := ""
-		if len(e.Redirects) > 0 {
-			redirectURL = e.URL
+		for k, v := range e.ResponseHeaders {
+			if strings.EqualFold(k, "location") {
+				redirectURL = v
+				break
+			}
+		}
+		if redirectURL == "" && len(e.Redirects) > 0 {
+			redirectURL = e.Redirects[len(e.Redirects)-1].URL
 		}
 
 		resp := harResponse{
