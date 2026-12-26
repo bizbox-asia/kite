@@ -18,7 +18,9 @@ func TestCIWorkflowStructure(t *testing.T) {
 	text := string(data)
 	for _, want := range []string{
 		"push:", "pull_request:",
-		"gofmt -l .", "go vet ./...", "go mod tidy -diff",
+		"permissions:", "contents: read",
+		"gofmt -l .", "go vet ./...", "go mod tidy -diff", "gendocs -check",
+		"govulncheck ./...",
 		"windows-latest", "ubuntu-latest", "macos-latest",
 		"npm install -g lighthouse", "ffmpeg",
 		"go test ./... -count=1 -timeout 10m",

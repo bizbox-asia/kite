@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   lint:
     runs-on: ubuntu-latest
@@ -18,6 +21,8 @@ jobs:
         run: go vet ./...
       - name: Go mod tidy
         run: go mod tidy -diff
+      - name: Check tool docs
+        run: go run ./cmd/gendocs -check
 
   test:
     strategy:
@@ -63,6 +68,23 @@ jobs:
           go-version: '1.27.x'
       - name: Race detector
         run: go test -race ./... -count=1 -timeout 20m
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.x'
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: Vulnerability scan
+        run: govulncheck ./...
+      - name: Fuzz smoke
+        run: |
+          go test ./pkg/kite -run=^$ -fuzz=FuzzMatchGlob -fuzztime=3s
+          go test ./pkg/kite -run=^$ -fuzz=FuzzRedactSecrets -fuzztime=3s
+          go test ./pkg/mcp -run=^$ -fuzz=FuzzValidateToolArgs -fuzztime=3s
 
   build:
     strategy:

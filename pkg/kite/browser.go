@@ -60,17 +60,17 @@ type Browser struct {
 	dpr                 float64
 	hardwareConcurrency int
 	geolocation         *Geolocation
-	runtimeEvents      bool
-	humanInput         bool
-	timezone           string
-	locale             string
-	acceptLanguage     string
-	extraHeaders       map[string]string
-	uploadRoots        []string
-	navigateSettle     bool
-	maxBodyBytes       int
-	bodyCaptureDropped atomic.Uint64
-	bypass             atomic.Pointer[autoBypassSettings]
+	runtimeEvents       bool
+	humanInput          bool
+	timezone            string
+	locale              string
+	acceptLanguage      string
+	extraHeaders        map[string]string
+	uploadRoots         []string
+	navigateSettle      bool
+	maxBodyBytes        int
+	bodyCaptureDropped  atomic.Uint64
+	bypass              atomic.Pointer[autoBypassSettings]
 
 	dialog atomic.Pointer[DialogPolicy]
 

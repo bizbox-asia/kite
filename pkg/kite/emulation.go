@@ -476,7 +476,9 @@ func (p *Page) ResetIdentity(ctx context.Context) error {
 		func() error {
 			return p.b.conn.Call(ctx, p.SessionID, "Emulation.setHardwareConcurrencyOverride", map[string]any{"hardwareConcurrency": 0}, nil)
 		},
-		func() error { return p.b.conn.Call(ctx, p.SessionID, "Emulation.setEmulatedMedia", map[string]any{}, nil) },
+		func() error {
+			return p.b.conn.Call(ctx, p.SessionID, "Emulation.setEmulatedMedia", map[string]any{}, nil)
+		},
 		func() error { return p.SetExtraHeaders(ctx, nil) },
 	} {
 		if err := fn(); err != nil {
