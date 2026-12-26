@@ -30,8 +30,8 @@ var originalToolNames = map[string]bool{
 
 func TestToolAnnotationsComplete(t *testing.T) {
 	defs := toolDefs()
-	if len(defs) != 74 {
-		t.Fatalf("tools = %d, want 74", len(defs))
+	if len(defs) != 75 {
+		t.Fatalf("tools = %d, want 75", len(defs))
 	}
 	for _, d := range defs {
 		if d.Title == "" {
@@ -123,8 +123,8 @@ func TestMCPToolsAnnotations(t *testing.T) {
 	defer h.stop()
 	h.initialize()
 	tools := listTools(t, h, 1)
-	if len(tools) != 74 {
-		t.Fatalf("tools = %d, want 74", len(tools))
+	if len(tools) != 75 {
+		t.Fatalf("tools = %d, want 75", len(tools))
 	}
 	counts := map[string]int{}
 	byName := map[string]map[string]any{}
@@ -155,8 +155,8 @@ func TestMCPToolsAnnotations(t *testing.T) {
 			counts["idempotent"]++
 		}
 	}
-	if counts["readOnly"] != 24 || counts["destructive"] != 15 || counts["idempotent"] != 6 {
-		t.Fatalf("annotation counts = %+v, want readOnly=24 destructive=15 idempotent=6", counts)
+	if counts["readOnly"] != 24 || counts["destructive"] != 16 || counts["idempotent"] != 6 {
+		t.Fatalf("annotation counts = %+v, want readOnly=24 destructive=16 idempotent=6", counts)
 	}
 	ann := func(name string) map[string]any {
 		a, _ := byName[name]["annotations"].(map[string]any)

@@ -27,6 +27,12 @@ type RouteResponse struct {
 	Method string
 	// ResourceType optionally restricts matching to a CDP ResourceType (e.g. Image).
 	ResourceType string
+	// IsBase64 indicates Body is base64-encoded binary data.
+	IsBase64 bool
+	// ContinueHeaders overrides request headers when Action == "continue".
+	ContinueHeaders map[string]string
+	// ContinuePostData overrides request body when Action == "continue".
+	ContinuePostData string
 }
 
 // RouteInfo describes one registered route.
@@ -108,8 +114,9 @@ func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse)
 			b.routeMu.Unlock()
 			return fmt.Errorf("route: max route limit (%d) reached", maxRouteRules)
 		}
-		b.routes = append(b.routes, routeRule{pattern: pattern, resp: resp})
+		b.routes = append([]routeRule{{pattern: pattern, resp: resp}}, b.routes...)
 	}
+	sortRoutesBySpecificity(b.routes)
 	snap := make([]routeRule, len(b.routes))
 	copy(snap, b.routes)
 	b.routesSnap.Store(&snap)
@@ -119,7 +126,7 @@ func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse)
 	b.routeMu.Unlock()
 
 	var firstErr error
-	for _, session := range b.pageSessions() {
+	for _, session := range b.allFetchSessions() {
 		if err := b.conn.Call(ctx, session, "Fetch.enable", params, nil); err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -170,6 +177,20 @@ func fetchEnableParamsForRoutesAndPolicy(routes []routeRule, enforceDocument boo
 	return map[string]any{"patterns": patterns}
 }
 
+// allFetchSessions returns the CDP session id of every attached page and child session.
+func (b *Browser) allFetchSessions() []string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]string, 0, len(b.pages)+len(b.childSessions))
+	for _, p := range b.pages {
+		out = append(out, p.SessionID)
+	}
+	for cs := range b.childSessions {
+		out = append(out, cs)
+	}
+	return out
+}
+
 // pageSessions returns the CDP session id of every attached page.
 func (b *Browser) pageSessions() []string {
 	b.mu.Lock()
@@ -202,6 +223,11 @@ func (b *Browser) enableFetchForPage(ctx context.Context, session string) error 
 
 // Unroute removes one mocked pattern. Passing "" removes all routes.
 func (b *Browser) Unroute(ctx context.Context, pattern string) error {
+	return b.UnrouteRule(ctx, pattern, "", "")
+}
+
+// UnrouteRule removes routes matching pattern (and optional method / resourceType).
+func (b *Browser) UnrouteRule(ctx context.Context, pattern, method, resourceType string) error {
 	if pattern != "" {
 		norm, err := normalizeGlobPattern(pattern)
 		if err != nil {
@@ -210,12 +236,15 @@ func (b *Browser) Unroute(ctx context.Context, pattern string) error {
 		pattern = norm
 	}
 	b.routeMu.Lock()
-	if pattern == "" {
+	if pattern == "" && method == "" && resourceType == "" {
 		b.routes = nil
 	} else {
 		kept := b.routes[:0]
 		for _, r := range b.routes {
-			if r.pattern != pattern {
+			matchPat := pattern == "" || r.pattern == pattern
+			matchMeth := method == "" || strings.EqualFold(r.resp.Method, method)
+			matchRT := resourceType == "" || strings.EqualFold(r.resp.ResourceType, resourceType)
+			if !(matchPat && matchMeth && matchRT) {
 				kept = append(kept, r)
 			}
 		}
@@ -239,12 +268,12 @@ func (b *Browser) Unroute(ctx context.Context, pattern string) error {
 	b.routeMu.Unlock()
 
 	if disable {
-		for _, session := range b.pageSessions() {
+		for _, session := range b.allFetchSessions() {
 			_ = b.conn.Call(ctx, session, "Fetch.disable", nil, nil)
 		}
 		return nil
 	}
-	for _, session := range b.pageSessions() {
+	for _, session := range b.allFetchSessions() {
 		_ = b.conn.Call(ctx, session, "Fetch.enable", params, nil)
 	}
 	return nil
@@ -406,7 +435,7 @@ func (b *Browser) BlockResources(ctx context.Context, opts ResourceBlockOptions)
 	b.routeMu.Unlock()
 
 	var firstErr error
-	for _, session := range b.pageSessions() {
+	for _, session := range b.allFetchSessions() {
 		if err := b.conn.Call(ctx, session, "Fetch.enable", params, nil); err != nil && firstErr == nil {
 			firstErr = err
 		}
@@ -489,26 +518,38 @@ func (b *Browser) routeWorker() {
 		case <-b.stopEvents:
 			return
 		case job := <-b.routeJobs:
-			if err := b.validateURLPolicy(job.requestURL); err != nil {
-				wrapped := fmt.Errorf("navigation to %s blocked: %w", job.requestURL, err)
-				b.setURLPolicyError(job.sessionID, wrapped)
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				_ = b.conn.Call(ctx, job.sessionID, "Fetch.failRequest", map[string]any{
-					"requestId":   job.requestID,
-					"errorReason": "BlockedByClient",
-				}, nil)
-				cancel()
-				continue
-			}
-			if !job.hasRoute {
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				_ = b.conn.Call(ctx, job.sessionID, "Fetch.continueRequest", map[string]any{"requestId": job.requestID}, nil)
-				cancel()
-				continue
-			}
-			b.applyRoute(job.sessionID, job.requestID, job.resp)
+			b.dispatchRouteJob(job)
 		}
 	}
+}
+
+func (b *Browser) dispatchRouteJob(job routeJob) {
+	if err := b.validateURLPolicy(job.requestURL); err != nil {
+		wrapped := fmt.Errorf("navigation to %s blocked: %w", job.requestURL, err)
+		errSess := job.sessionID
+		if parentTarget := b.targetForSession(job.sessionID); parentTarget != "" {
+			b.mu.Lock()
+			if pg := b.pages[parentTarget]; pg != nil {
+				errSess = pg.SessionID
+			}
+			b.mu.Unlock()
+		}
+		b.setURLPolicyError(errSess, wrapped)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = b.conn.Call(ctx, job.sessionID, "Fetch.failRequest", map[string]any{
+			"requestId":   job.requestID,
+			"errorReason": "BlockedByClient",
+		}, nil)
+		cancel()
+		return
+	}
+	if !job.hasRoute {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_ = b.conn.Call(ctx, job.sessionID, "Fetch.continueRequest", map[string]any{"requestId": job.requestID}, nil)
+		cancel()
+		return
+	}
+	b.applyRoute(job.sessionID, job.requestID, job.resp)
 }
 
 func (b *Browser) handleRequestPaused(sessionID string, raw json.RawMessage) {
@@ -532,29 +573,10 @@ func (b *Browser) handleRequestPaused(sessionID string, raw json.RawMessage) {
 		case <-b.stopEvents:
 			return
 		default:
-			// Queue saturated: handle off eventLoop without blocking.
+			// Queue saturated: handle off eventLoop without skipping URL policy.
 		}
 	}
-	if !ok {
-		go func() {
-			if err := b.validateURLPolicy(e.Request.URL); err != nil {
-				wrapped := fmt.Errorf("navigation to %s blocked: %w", e.Request.URL, err)
-				b.setURLPolicyError(sessionID, wrapped)
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				_ = b.conn.Call(ctx, sessionID, "Fetch.failRequest", map[string]any{
-					"requestId":   e.RequestID,
-					"errorReason": "BlockedByClient",
-				}, nil)
-				return
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = b.conn.Call(ctx, sessionID, "Fetch.continueRequest", map[string]any{"requestId": e.RequestID}, nil)
-		}()
-		return
-	}
-	go b.applyRoute(sessionID, e.RequestID, resp)
+	go b.dispatchRouteJob(job)
 }
 
 // SetURLPolicy installs a URL validation callback and applies it to existing
@@ -579,7 +601,7 @@ func (b *Browser) SetURLPolicyWithContext(ctx context.Context, fn func(string) e
 	enabled := b.fetchEnabled
 	b.routeMu.Unlock()
 
-	for _, session := range b.pageSessions() {
+	for _, session := range b.allFetchSessions() {
 		if enabled {
 			if err := b.conn.Call(ctx, session, "Fetch.enable", params, nil); err != nil {
 				return err
@@ -670,7 +692,23 @@ func (b *Browser) applyRouteNow(sessionID, requestID string, resp RouteResponse)
 		}, nil)
 		return
 	case "continue":
-		_ = b.conn.Call(ctx, sessionID, "Fetch.continueRequest", map[string]any{"requestId": requestID}, nil)
+		params := map[string]any{"requestId": requestID}
+		if len(resp.ContinueHeaders) > 0 {
+			hdrs := make([]map[string]string, 0, len(resp.ContinueHeaders))
+			keys := make([]string, 0, len(resp.ContinueHeaders))
+			for k := range resp.ContinueHeaders {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				hdrs = append(hdrs, map[string]string{"name": k, "value": resp.ContinueHeaders[k]})
+			}
+			params["headers"] = hdrs
+		}
+		if resp.ContinuePostData != "" {
+			params["postData"] = base64.StdEncoding.EncodeToString([]byte(resp.ContinuePostData))
+		}
+		_ = b.conn.Call(ctx, sessionID, "Fetch.continueRequest", params, nil)
 		return
 	}
 	code := resp.Status
@@ -678,10 +716,39 @@ func (b *Browser) applyRouteNow(sessionID, requestID string, resp RouteResponse)
 		code = 200
 	}
 	headers, body := routeFulfillPayload(resp)
+	bodyB64 := ""
+	if resp.IsBase64 {
+		bodyB64 = resp.Body
+	} else {
+		bodyB64 = base64.StdEncoding.EncodeToString([]byte(body))
+	}
 	_ = b.conn.Call(ctx, sessionID, "Fetch.fulfillRequest", map[string]any{
 		"requestId":       requestID,
 		"responseCode":    code,
 		"responseHeaders": headers,
-		"body":            base64.StdEncoding.EncodeToString([]byte(body)),
+		"body":            bodyB64,
 	}, nil)
+}
+
+func sortRoutesBySpecificity(routes []routeRule) {
+	score := func(r routeRule) int {
+		s := 0
+		if r.pattern != "*" {
+			s += 100
+			if !strings.Contains(r.pattern, "*") {
+				s += 100
+			}
+			s += len(strings.ReplaceAll(r.pattern, "*", ""))
+		}
+		if r.resp.Method != "" {
+			s += 20
+		}
+		if r.resp.ResourceType != "" {
+			s += 10
+		}
+		return s
+	}
+	sort.SliceStable(routes, func(i, j int) bool {
+		return score(routes[i]) > score(routes[j])
+	})
 }

@@ -77,6 +77,7 @@ var toolTitles = map[string]string{
 	"session":               "Manage browser sessions",
 	"check_challenge":       "Check bot challenge",
 	"web_vitals":            "Get Web Vitals",
+	"batch":                 "Run action batch",
 }
 
 var readOnlyTools = map[string]bool{
@@ -93,7 +94,7 @@ var destructiveTools = map[string]bool{
 	"close_browser": true, "clear_cookies": true, "unroute": true,
 	"upload_file": true, "drag": true, "drop": true, "evaluate": true, "evaluate_batch": true,
 	"handle_dialog": true, "load_state": true, "tabs": true, "session": true,
-	"profile_create": true, "clipboard": true, "permissions": true,
+	"profile_create": true, "clipboard": true, "permissions": true, "batch": true,
 }
 
 var idempotentTools = map[string]bool{

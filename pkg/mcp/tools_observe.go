@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
@@ -32,6 +33,18 @@ func redactHeaders(h map[string]string) map[string]string {
 	return out
 }
 
+func isTextLikeBody(mimeType string, decoded []byte) bool {
+	m := strings.ToLower(strings.TrimSpace(mimeType))
+	if m == "" {
+		return utf8.Valid(decoded)
+	}
+	return strings.HasPrefix(m, "text/") ||
+		strings.Contains(m, "json") ||
+		strings.Contains(m, "xml") ||
+		strings.Contains(m, "javascript") ||
+		strings.Contains(m, "x-www-form-urlencoded")
+}
+
 func redactNetworkEntry(e kite.NetworkEntry) kite.NetworkEntry {
 	e.URL = kite.RedactSecrets(e.URL)
 	e.RequestHeaders = redactHeaders(e.RequestHeaders)
@@ -40,7 +53,9 @@ func redactNetworkEntry(e kite.NetworkEntry) kite.NetworkEntry {
 	if e.Body != "" {
 		if e.BodyBase64 {
 			if decoded, err := base64.StdEncoding.DecodeString(e.Body); err == nil {
-				e.Body = base64.StdEncoding.EncodeToString([]byte(kite.RedactSecrets(string(decoded))))
+				if isTextLikeBody(e.MimeType, decoded) {
+					e.Body = base64.StdEncoding.EncodeToString([]byte(kite.RedactSecrets(string(decoded))))
+				}
 			}
 		} else {
 			e.Body = kite.RedactSecrets(e.Body)
@@ -397,7 +412,8 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			res.StructuredContent = map[string]any{"saved_to": path, "bytes": len(full)}
 			return res, true, nil
 		}
-		if len(full) > maxInline {
+		chunk := kite.PaginateRead(full, offset, maxChars)
+		if len(chunk) > maxInline {
 			autoRel := fmt.Sprintf("reads/read-%d.md", time.Now().UnixNano())
 			path, err := policy.WriteFile(autoRel, []byte(full))
 			if err != nil {
@@ -417,7 +433,6 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			}
 			return res, true, nil
 		}
-		chunk := kite.PaginateRead(full, offset, maxChars)
 		res := toolText(chunk)
 		sc := map[string]any{"markdown": chunk}
 		if structured, _ := args["structured"].(bool); structured {
@@ -746,11 +761,16 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if lim, ok := numberArg(args, "limit"); ok && lim > 0 {
 			limit = int(lim)
 		}
+		var sinceSeq int64
+		if n, ok := numberArg(args, "since_seq"); ok && n > 0 {
+			sinceSeq = int64(n)
+		}
 		clearFlag, _ := args["clear"].(bool)
 		type consoleResult struct {
 			RuntimeEventsEnabled bool                `json:"runtime_events_enabled"`
 			Messages             []kite.ConsoleEntry `json:"messages"`
 			Errors               []kite.PageError    `json:"errors"`
+			Seq                  int64               `json:"seq"`
 			Warning              string              `json:"warning,omitempty"`
 		}
 		out := consoleResult{
@@ -773,12 +793,14 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		match := func(level string) bool {
 			return len(want) == 0 || want[strings.ToLower(level)]
 		}
-		for _, m := range b.Console() {
+		rawMsgs, rawErrs, seq := b.TakeConsole(sinceSeq, clearFlag)
+		out.Seq = seq
+		for _, m := range rawMsgs {
 			if match(m.Type) {
 				out.Messages = append(out.Messages, m)
 			}
 		}
-		for _, e := range b.Errors() {
+		for _, e := range rawErrs {
 			if match(e.Level) {
 				out.Errors = append(out.Errors, e)
 			}
@@ -793,14 +815,15 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 				out.Errors[i] = redactPageError(out.Errors[i])
 			}
 		}
-		if clearFlag {
-			b.ResetEvents()
-		}
 		jb, mErr := json.Marshal(out)
 		if mErr != nil {
 			return toolError(mErr), true, nil
 		}
-		return s.deliverTextOutput(args, fmt.Sprintf("console/console-%d.json", time.Now().UnixNano()), string(jb)), true, nil
+		res := s.deliverTextOutput(args, fmt.Sprintf("console/console-%d.json", time.Now().UnixNano()), string(jb))
+		if !res.IsError && res.StructuredContent == nil {
+			res.StructuredContent = out
+		}
+		return res, true, nil
 
 	case "observe":
 		b, err := s.ensureBrowser(ctx)
@@ -849,7 +872,9 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		clearFlag, _ := args["clear"].(bool)
 
-		entries := b.NetworkSince(sinceSeq)
+		clearHTTP := clearFlag && (typ == "http" || typ == "all")
+		clearWS := clearFlag && (typ == "websocket" || typ == "all")
+		entries, allWS, seq := b.TakeNetwork(sinceSeq, clearHTTP, clearWS)
 		if urlContains != "" || methodFilter != "" || rtFilter != "" || statusFilter != 0 {
 			filtered := make([]kite.NetworkEntry, 0, len(entries))
 			for _, e := range entries {
@@ -878,7 +903,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 
 		ws := make([]kite.WebSocketFrame, 0)
 		if typ == "websocket" || typ == "all" {
-			ws = filterWebSocketFrames(b.WebSockets(), sinceSeq, urlContains)
+			ws = filterWebSocketFrames(allWS, sinceSeq, urlContains)
 			ws = trimTail(ws, limit)
 			if !s.opts.IncludeSecrets {
 				for i := range ws {
@@ -887,18 +912,17 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			}
 		}
 
-		// Snapshot all requested data before clearing so clear=true never
-		// races with its own response.
-		if clearFlag {
-			b.ResetEvents()
-		}
-
 		if typ == "websocket" {
-			jb, mErr := json.Marshal(wrapWebSocketFrames(b, ws))
+			wrappedWS := wrapWebSocketFrames(b, ws)
+			jb, mErr := json.Marshal(wrappedWS)
 			if mErr != nil {
 				return toolError(mErr), true, nil
 			}
-			return s.deliverTextOutput(args, fmt.Sprintf("network/ws-%d.json", time.Now().UnixNano()), string(jb)), true, nil
+			res := s.deliverTextOutput(args, fmt.Sprintf("network/ws-%d.json", time.Now().UnixNano()), string(jb))
+			if !res.IsError && res.StructuredContent == nil {
+				res.StructuredContent = map[string]any{"entries": wrappedWS, "seq": seq}
+			}
+			return res, true, nil
 		}
 		wrappedEntries := wrapNetworkEntries(b, entries)
 		if typ == "all" {
@@ -914,19 +938,27 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 				"dropped":        dropped,
 				"body_capture":   bodyCapture,
 				"max_body_bytes": maxBodyBytes,
-				"seq":            b.LatestSeq(),
+				"seq":            seq,
 			}
 			jb, mErr := json.Marshal(payload)
 			if mErr != nil {
 				return toolError(mErr), true, nil
 			}
-			return s.deliverTextOutput(args, fmt.Sprintf("network/all-%d.json", time.Now().UnixNano()), string(jb)), true, nil
+			res := s.deliverTextOutput(args, fmt.Sprintf("network/all-%d.json", time.Now().UnixNano()), string(jb))
+			if !res.IsError && res.StructuredContent == nil {
+				res.StructuredContent = payload
+			}
+			return res, true, nil
 		}
 		jb, mErr := json.Marshal(wrappedEntries)
 		if mErr != nil {
 			return toolError(mErr), true, nil
 		}
-		return s.deliverTextOutput(args, fmt.Sprintf("network/requests-%d.json", time.Now().UnixNano()), string(jb)), true, nil
+		res := s.deliverTextOutput(args, fmt.Sprintf("network/requests-%d.json", time.Now().UnixNano()), string(jb))
+		if !res.IsError && res.StructuredContent == nil {
+			res.StructuredContent = map[string]any{"entries": wrappedEntries, "seq": seq}
+		}
+		return res, true, nil
 
 	case "get_network_request":
 		id, err := argString(args, "id")

@@ -256,7 +256,7 @@ func TestToolNames(t *testing.T) {
 		"web_vitals":          true,
 		"evaluate_batch":      true,
 		"profile_create":      true, "profile_show": true, "profile_export": true, "profile_list": true,
-		"permissions": true, "clipboard": true, "observe": true,
+		"permissions": true, "clipboard": true, "observe": true, "batch": true,
 	}
 
 	defs := toolDefs()
@@ -777,13 +777,13 @@ func TestToolErrorStructuredContent(t *testing.T) {
 }
 
 func TestToolsListGoldenSchemaAndNewToolsCoverage(t *testing.T) {
-	h, srvURL := newHarness(t)
+	h, srvURL := newHarnessWith(t, Options{OutputDir: t.TempDir()})
 	defer h.stop()
 	h.initialize()
 
 	tools := listTools(t, h, 1)
-	if len(tools) != 74 {
-		t.Fatalf("tools/list len = %d, want 74", len(tools))
+	if len(tools) != 75 {
+		t.Fatalf("tools/list len = %d, want 75", len(tools))
 	}
 	for _, tool := range tools {
 		name, _ := tool["name"].(string)

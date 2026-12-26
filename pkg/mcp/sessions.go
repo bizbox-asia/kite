@@ -93,6 +93,16 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 			return toolError(err)
 		}
 		profileDir, _ := args["profile_dir"].(string)
+		proxy, _ := args["proxy"].(string)
+		tz, _ := args["timezone"].(string)
+		loc, _ := args["locale"].(string)
+		ua, _ := args["user_agent"].(string)
+		if s.opts.CDPEndpoint != "" && (profileDir != "" || proxy != "" || tz != "" || loc != "" || ua != "") {
+			return toolError(&kite.KiteError{
+				Code:    kite.ErrCodeInvalidArg,
+				Message: "session open: profile_dir/proxy/timezone/locale/user_agent are not supported in attach mode",
+			})
+		}
 		opts := append([]kite.Option(nil), s.opts.BrowserOptions...)
 		if profileDir != "" {
 			resolved, err := s.profilePathPolicy().EnsureDir(profileDir)
@@ -105,16 +115,16 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 				opts = append(opts, kite.WithIdentityOverride(true))
 			}
 		}
-		if proxy, _ := args["proxy"].(string); proxy != "" {
+		if proxy != "" {
 			opts = append(opts, kite.WithProxy(proxy))
 		}
-		if tz, _ := args["timezone"].(string); tz != "" {
+		if tz != "" {
 			opts = append(opts, kite.WithTimezone(tz))
 		}
-		if loc, _ := args["locale"].(string); loc != "" {
+		if loc != "" {
 			opts = append(opts, kite.WithLocale(loc))
 		}
-		if ua, _ := args["user_agent"].(string); ua != "" {
+		if ua != "" {
 			opts = append(opts, kite.WithUserAgent(ua))
 		}
 		s.mu.Lock()
@@ -140,7 +150,16 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 				pages:      map[string]*kite.Page{},
 			}
 			s.sessions[id] = sess
-		} else if profileDir != "" {
+		} else if profileDir != "" && profileDir != sess.profileDir {
+			sess.mu.Lock()
+			alive := sess.browser != nil && sess.browser.Alive()
+			sess.mu.Unlock()
+			if alive {
+				return toolError(&kite.KiteError{
+					Code:    kite.ErrCodeInvalidArg,
+					Message: fmt.Sprintf("session %q is already running; close it before changing profile_dir", id),
+				})
+			}
 			sess.profileDir = profileDir
 			sess.opts = opts
 		}

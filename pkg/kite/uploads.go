@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-var refPattern = regexp.MustCompile(`^e\d+$`)
+var refPattern = regexp.MustCompile(`^[et]\d+$`)
 
 const (
 	maxUploadFiles = 20
@@ -147,6 +147,11 @@ func ResolveUploadFiles(roots []string, paths []string) ([]string, error) {
 
 // SetFiles sets the files of an <input type=file> identified by ref.
 func (p *Page) SetFiles(ctx context.Context, ref string, paths []string) error {
+	if p.closed.Load() {
+		return ErrPageClosed
+	}
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	if err := p.checkRefGen(ref); err != nil {
 		return err
 	}

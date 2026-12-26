@@ -7,7 +7,20 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
+
+func isTextLikeBody(mimeType string, decoded []byte) bool {
+	m := strings.ToLower(strings.TrimSpace(mimeType))
+	if m == "" {
+		return utf8.Valid(decoded)
+	}
+	return strings.HasPrefix(m, "text/") ||
+		strings.Contains(m, "json") ||
+		strings.Contains(m, "xml") ||
+		strings.Contains(m, "javascript") ||
+		strings.Contains(m, "x-www-form-urlencoded")
+}
 
 type harDocument struct {
 	Log harLog `json:"log"`
@@ -187,7 +200,9 @@ func BuildHAR(entries []NetworkEntry, opts ...HAROptions) ([]byte, error) {
 		if !opt.IncludeSecrets && bodyText != "" {
 			if e.BodyBase64 {
 				if decoded, err := base64.StdEncoding.DecodeString(bodyText); err == nil {
-					bodyText = base64.StdEncoding.EncodeToString([]byte(RedactSecrets(string(decoded))))
+					if isTextLikeBody(e.MimeType, decoded) {
+						bodyText = base64.StdEncoding.EncodeToString([]byte(RedactSecrets(string(decoded))))
+					}
 				}
 			} else {
 				bodyText = RedactSecrets(bodyText)

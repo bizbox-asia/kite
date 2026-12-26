@@ -595,7 +595,7 @@ func TestCheckOptionalTool(t *testing.T) {
 }
 
 func TestCheckCDPErrors(t *testing.T) {
-	if c := checkCDP(context.Background(), "http://127.0.0.1:9222", time.Second, Connect); c.Status != StatusError || !strings.Contains(c.Message, "ws://") {
+	if c := checkCDP(context.Background(), "ftp://127.0.0.1:9222", time.Second, Connect); c.Status != StatusError || !strings.Contains(c.Message, "ws://") {
 		t.Fatalf("invalid scheme = %+v", c)
 	}
 	failConnect := func(context.Context, string) (*Browser, error) { return nil, errors.New("boom") }

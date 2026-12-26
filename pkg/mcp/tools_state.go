@@ -126,10 +126,14 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		}
 		origin, _ := args["origin"].(string)
 		var perms []string
-		if raw, ok := args["permissions"].([]any); ok {
-			for _, item := range raw {
-				if s, ok := item.(string); ok && s != "" {
-					perms = append(perms, s)
+		if raw, ok := args["permissions"]; ok && raw != nil {
+			decoded, err := decodeArg[[]string](args, "permissions")
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			for _, item := range decoded {
+				if item != "" {
+					perms = append(perms, item)
 				}
 			}
 		}
@@ -303,11 +307,11 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		abs, err := s.pathPolicy().ReadPath(path)
+		data, abs, err := s.pathPolicy().ReadFile(path)
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		if err := p.LoadState(ctx, abs); err != nil {
+		if err := p.LoadStateBytes(ctx, data); err != nil {
 			return toolError(err), true, nil
 		}
 		return toolText("Loaded " + abs), true, nil
@@ -422,6 +426,9 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
+		if !s.opts.IncludeSecrets {
+			id = redactProfileIdentity(id)
+		}
 		return jsonText(id), true, nil
 
 	case "profile_export":
@@ -436,6 +443,9 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		id, err := kite.ReadProfileIdentity(dir)
 		if err != nil {
 			return toolError(err), true, nil
+		}
+		if !s.opts.IncludeSecrets {
+			id = redactProfileIdentity(id)
 		}
 		out, _ := args["out"].(string)
 		if out == "" {
@@ -482,6 +492,9 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 			if err != nil {
 				continue
 			}
+			if !s.opts.IncludeSecrets {
+				id = redactProfileIdentity(id)
+			}
 			out = append(out, profileListEntry{ProfileID: id.ProfileID, Dir: dir, Timezone: id.Timezone, Locale: id.Locale, Proxy: id.Proxy})
 		}
 		sort.Slice(out, func(i, j int) bool { return out[i].Dir < out[j].Dir })
@@ -510,6 +523,16 @@ type pageRow struct {
 	Current bool   `json:"current"`
 	Window  int    `json:"window"`
 	Owned   bool   `json:"owned"`
+}
+
+func redactProfileIdentity(id kite.ProfileIdentity) kite.ProfileIdentity {
+	if id.Proxy != "" {
+		id.Proxy = kite.RedactCredentials(id.Proxy)
+	}
+	if len(id.Headers) > 0 {
+		id.Headers = redactHeaders(id.Headers)
+	}
+	return id
 }
 
 func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
@@ -554,10 +577,16 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 			if pg != nil {
 				window, _ = pg.WindowID(ctx)
 			}
+			tabURL := tgt.URL
+			tabTitle := tgt.Title
+			if !s.opts.IncludeSecrets {
+				tabURL = kite.RedactSecrets(tabURL)
+				tabTitle = kite.RedactSecrets(tabTitle)
+			}
 			rows = append(rows, pageRow{
 				ID:      tgt.TargetID,
-				URL:     tgt.URL,
-				Title:   tgt.Title,
+				URL:     tabURL,
+				Title:   tabTitle,
 				Current: tgt.TargetID == currentID,
 				Window:  window,
 				Owned:   tgt.Owned,

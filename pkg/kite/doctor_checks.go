@@ -67,8 +67,9 @@ func checkBrowserFile(name, path, source string) DoctorCheck {
 
 func checkCDP(ctx context.Context, endpoint string, timeout time.Duration, connect func(context.Context, string) (*Browser, error)) DoctorCheck {
 	const name = "cdp"
-	if !strings.HasPrefix(endpoint, "ws://") && !strings.HasPrefix(endpoint, "wss://") {
-		return DoctorCheck{Name: name, Status: StatusError, Message: fmt.Sprintf("invalid CDP endpoint %q: must start with ws:// or wss://", endpoint)}
+	if !strings.HasPrefix(endpoint, "ws://") && !strings.HasPrefix(endpoint, "wss://") &&
+		!strings.HasPrefix(endpoint, "http://") && !strings.HasPrefix(endpoint, "https://") {
+		return DoctorCheck{Name: name, Status: StatusError, Message: fmt.Sprintf("invalid CDP endpoint %q: must start with ws://, wss://, http://, or https://", endpoint)}
 	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

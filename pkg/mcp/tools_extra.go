@@ -133,6 +133,9 @@ func (s *Server) ensureBrowserSession(ctx context.Context) (*kite.Browser, *brow
 		_ = b.Close()
 		return nil, sess, err
 	}
+	if s.opts.DownloadDir == "" && s.opts.CDPEndpoint == "" {
+		_ = b.SetDownloadDir(ctx, "")
+	}
 	s.configureAutoBypass(b)
 
 	s.mu.Lock()
@@ -417,13 +420,45 @@ func validateNavigationRedirects(ctx context.Context, rawURL string, allowPrivat
 	if allowPrivate {
 		return nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, rawURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
 	}
+	req.Header.Set("Range", "bytes=0-0")
 	var blocked error
+	tr := &http.Transport{
+		DialContext: func(dctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, splitErr := net.SplitHostPort(addr)
+			if splitErr != nil {
+				return nil, splitErr
+			}
+			if ip := net.ParseIP(host); ip != nil {
+				if isBlockedSSRFIP(ip) {
+					blocked = ssrfPolicyError("navigation to blocked IP %q is blocked", host)
+					return nil, blocked
+				}
+				return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(dctx, network, addr)
+			}
+			ips, lErr := net.DefaultResolver.LookupIPAddr(dctx, host)
+			if lErr != nil {
+				return nil, lErr
+			}
+			for _, ip := range ips {
+				if isBlockedSSRFIP(ip.IP) {
+					blocked = ssrfPolicyError("navigation to %q resolved to blocked IP %q", host, ip.IP.String())
+					return nil, blocked
+				}
+			}
+			if len(ips) == 0 {
+				return nil, fmt.Errorf("no IP addresses for %q", host)
+			}
+			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(dctx, network, net.JoinHostPort(ips[0].IP.String(), port))
+		},
+	}
+	defer tr.CloseIdleConnections()
 	client := &http.Client{
-		Timeout: 5 * time.Second,
+		Timeout:   5 * time.Second,
+		Transport: tr,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
 			if len(via) >= 10 {
 				return fmt.Errorf("stopped after 10 redirects")

@@ -76,9 +76,12 @@ type Browser struct {
 
 	dialog atomic.Pointer[DialogPolicy]
 
-	traceMu     sync.Mutex
-	traceChunks []json.RawMessage
-	traceDone   chan struct{}
+	traceMu       sync.Mutex
+	traceChunks   []json.RawMessage
+	traceState    string
+	traceBytes    int
+	traceOverflow bool
+	traceDone     chan struct{}
 
 	downloadsMu   sync.Mutex
 	downloads     map[string]*DownloadEntry
@@ -588,6 +591,17 @@ func (b *Browser) PagesForSession(ownerSession string) []*Page {
 func (b *Browser) Close() error {
 	b.closeOnce.Do(func() {
 		close(b.stopEvents)
+		var errs []error
+		if b.managed {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			if err := b.conn.Call(ctx, "", "Browser.close", nil, nil); err != nil {
+				errs = append(errs, err)
+			}
+			cancel()
+		}
+		if err := b.conn.Close(); err != nil {
+			errs = append(errs, err)
+		}
 		done := make(chan struct{})
 		go func() {
 			b.eventLoopWG.Wait()
@@ -596,18 +610,7 @@ func (b *Browser) Close() error {
 		}()
 		select {
 		case <-done:
-		case <-time.After(3 * time.Second):
-		}
-		var errs []error
-		if b.managed {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-			if err := b.conn.Call(ctx, "", "Browser.close", nil, nil); err != nil {
-				errs = append(errs, err)
-			}
-			cancel()
-		}
-		if err := b.conn.Close(); err != nil {
-			errs = append(errs, err)
+		case <-time.After(2 * time.Second):
 		}
 		if b.proc != nil {
 			if err := b.proc.Close(); err != nil {
@@ -631,6 +634,7 @@ type attachCall struct {
 }
 
 func (b *Browser) pruneTarget(targetID, sessionID string) {
+	var prunedChildren []string
 	b.mu.Lock()
 	if p, ok := b.pages[targetID]; ok {
 		p.closed.Store(true)
@@ -646,12 +650,41 @@ func (b *Browser) pruneTarget(targetID, sessionID string) {
 		if parentTarget == targetID || b.childTargets[childID] == targetID {
 			delete(b.childSessions, childID)
 			delete(b.childTargets, childID)
+			prunedChildren = append(prunedChildren, childID)
 		}
 	}
 	delete(b.ownedTargets, targetID)
 	b.mu.Unlock()
+
+	if sessionID != "" || len(prunedChildren) > 0 {
+		b.fileChooserMu.Lock()
+		if sessionID != "" && b.fileChoosers != nil {
+			delete(b.fileChoosers, sessionID)
+		}
+		for _, cid := range prunedChildren {
+			if b.fileChoosers != nil {
+				delete(b.fileChoosers, cid)
+			}
+		}
+		b.fileChooserMu.Unlock()
+
+		b.policyMu.Lock()
+		if sessionID != "" && b.policyErrs != nil {
+			delete(b.policyErrs, sessionID)
+		}
+		for _, cid := range prunedChildren {
+			if b.policyErrs != nil {
+				delete(b.policyErrs, cid)
+			}
+		}
+		b.policyMu.Unlock()
+	}
+
 	if sessionID != "" {
 		b.log.ClearSessionInflight(sessionID)
+	}
+	for _, cid := range prunedChildren {
+		b.log.ClearSessionInflight(cid)
 	}
 }
 
@@ -1002,6 +1035,7 @@ func (b *Browser) initializeChildSession(childSessionID, targetType string, wait
 		}(c)
 	}
 	wg.Wait()
+	_ = b.enableFetchForPage(ctx, childSessionID)
 	if waitingForDebugger {
 		_ = b.conn.Call(ctx, childSessionID, "Runtime.runIfWaitingForDebugger", nil, nil)
 	}
@@ -1308,6 +1342,16 @@ func (b *Browser) WebSockets() []WebSocketFrame { return b.log.WebSockets() }
 
 // ResetEvents clears captured console, error, network, and WebSocket logs.
 func (b *Browser) ResetEvents() { b.log.Reset() }
+
+// TakeConsole atomically returns console messages and errors since sinceSeq and optionally clears them.
+func (b *Browser) TakeConsole(sinceSeq int64, clear bool) ([]ConsoleEntry, []PageError, int64) {
+	return b.log.TakeConsole(sinceSeq, clear)
+}
+
+// TakeNetwork atomically returns network entries and WebSocket frames since sinceSeq and optionally clears requested streams.
+func (b *Browser) TakeNetwork(sinceSeq int64, clearHTTP, clearWS bool) ([]NetworkEntry, []WebSocketFrame, int64) {
+	return b.log.TakeNetwork(sinceSeq, clearHTTP, clearWS)
+}
 
 // NetworkRequest returns one captured request by id.
 func (b *Browser) NetworkRequest(id string) (NetworkEntry, bool) { return b.log.NetworkByID(id) }

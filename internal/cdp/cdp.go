@@ -10,7 +10,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -100,8 +102,15 @@ func redactWSURL(raw string) string {
 	return u.String()
 }
 
-// Dial connects to a DevTools WebSocket endpoint.
+// Dial connects to a DevTools WebSocket (or http/https /json/version discovery) endpoint.
 func Dial(ctx context.Context, wsURL string) (*Conn, error) {
+	if u, err := url.Parse(wsURL); err == nil && (strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) {
+		resolved, rErr := resolveCDPWebSocketURL(ctx, wsURL)
+		if rErr != nil {
+			return nil, rErr
+		}
+		wsURL = resolved
+	}
 	d := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
 	ws, _, err := d.DialContext(ctx, wsURL, nil)
 	if err != nil {
@@ -109,6 +118,50 @@ func Dial(ctx context.Context, wsURL string) (*Conn, error) {
 	}
 	ws.SetReadLimit(defaultMaxMessageBytes)
 	return newConn(&wsTransport{ws: ws}), nil
+}
+
+func resolveCDPWebSocketURL(ctx context.Context, raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", err
+	}
+	u.Path = "/json/version"
+	u.RawQuery = ""
+	cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(cctx, http.MethodGet, u.String(), nil)
+	if err != nil {
+		return "", err
+	}
+	cli := &http.Client{
+		Timeout: 5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	resp, err := cli.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("cdp discovery %s: %w", redactWSURL(raw), err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("cdp discovery %s: status %d", redactWSURL(raw), resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if err != nil {
+		return "", err
+	}
+	var info struct {
+		WebSocketDebuggerURL string `json:"webSocketDebuggerUrl"`
+	}
+	if err := json.Unmarshal(body, &info); err != nil {
+		return "", fmt.Errorf("cdp discovery parse: %w", err)
+	}
+	wu, err := url.Parse(info.WebSocketDebuggerURL)
+	if err != nil || (!strings.EqualFold(wu.Scheme, "ws") && !strings.EqualFold(wu.Scheme, "wss")) {
+		return "", fmt.Errorf("cdp discovery: invalid webSocketDebuggerUrl %q", info.WebSocketDebuggerURL)
+	}
+	return info.WebSocketDebuggerURL, nil
 }
 
 // NewPipe speaks CDP over a pair of pipes (NUL-delimited JSON), as used by

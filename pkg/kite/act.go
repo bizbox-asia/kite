@@ -10,13 +10,15 @@ import (
 
 // ActOptions tunes Page.Act.
 type ActOptions struct {
-	Ref      string
-	Value    string
-	Expect   *ExpectOptions
-	Timeout  time.Duration
-	Snapshot bool
-	MaxChars int
-	Force    bool
+	Ref             string
+	Value           string
+	Expect          *ExpectOptions
+	Timeout         time.Duration
+	Snapshot        bool
+	SnapshotOptions *SnapshotOptions
+	DiffOnly        bool
+	MaxChars        int
+	Force           bool
 }
 
 // ActResult is the structured outcome of Page.Act.
@@ -130,6 +132,22 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 			if err := p.ClickWith(ctx, opts.Ref, ClickOptions{Force: opts.Force}, timeout); err != nil {
 				return res, fmt.Errorf("act %s: %w", action, err)
 			}
+			if action == "check" || action == "uncheck" {
+				wantChecked := action == "check"
+				v2, err2 := p.EvalWithRef(ctx, opts.Ref, `el => {
+					const aria = el.getAttribute && el.getAttribute('aria-checked');
+					if (aria === 'true') return true;
+					if (aria === 'false') return false;
+					return !!el.checked;
+				}`)
+				if err2 != nil {
+					return res, fmt.Errorf("act %s: verify checked: %w", action, err2)
+				}
+				var gotChecked bool
+				if err2 := v2.Unmarshal(&gotChecked); err2 != nil || gotChecked != wantChecked {
+					return res, fmt.Errorf("act %s: element %s checked=%v, want %v", action, opts.Ref, gotChecked, wantChecked)
+				}
+			}
 		}
 		res.Result = strings.ToUpper(action[:1]) + action[1:] + "ed " + opts.Ref
 		if action == "toggle" {
@@ -167,25 +185,34 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 	res.ExpectOK = expectErr == nil
 
 	if opts.Snapshot {
-		snap, err := p.Snapshot(ctx)
+		var snapOpts []SnapshotOptions
+		if opts.SnapshotOptions != nil {
+			snapOpts = append(snapOpts, *opts.SnapshotOptions)
+		}
+		snap, err := p.Snapshot(ctx, snapOpts...)
 		if err != nil {
 			if expectErr != nil {
 				return res, fmt.Errorf("act %s: expect failed: %w", action, expectErr)
 			}
 			return res, fmt.Errorf("act %s: snapshot: %w", action, err)
 		}
-		res.Snapshot = snap.String()
-		if opts.MaxChars > 0 {
-			runes := []rune(res.Snapshot)
-			if len(runes) > opts.MaxChars {
-				res.Snapshot = string(runes[:opts.MaxChars]) + "…[truncated]"
+		res.Diff = diffSnapshots(before, hasBefore, snap.Nodes)
+		if !opts.DiffOnly || !hasBefore {
+			res.Snapshot = snap.String()
+			if opts.MaxChars > 0 {
+				runes := []rune(res.Snapshot)
+				if len(runes) > opts.MaxChars {
+					res.Snapshot = string(runes[:opts.MaxChars]) + "…[truncated]"
+				}
 			}
 		}
-		res.Diff = diffSnapshots(before, hasBefore, snap.Nodes)
 	}
 
-	res.ConsoleErrors = newConsoleErrors(p.b.ConsoleSince(seqBefore), 0)
-	res.NetworkErrors = newNetworkErrors(p.b.NetworkSince(seqBefore), 0)
+	if !p.b.RuntimeEventsEnabled() {
+		_ = p.CollectConsoleAndErrors(ctx)
+	}
+	res.ConsoleErrors = filterConsoleForPage(newConsoleErrors(p.b.ConsoleSince(seqBefore), 0), p)
+	res.NetworkErrors = filterNetworkForPage(newNetworkErrors(p.b.NetworkSince(seqBefore), 0), p)
 
 	if expectErr != nil {
 		msg := fmt.Sprintf("act %s: expect failed: %v", action, expectErr)
@@ -261,33 +288,61 @@ func diffSnapshots(before []Node, hasBefore bool, after []Node) string {
 	if !hasBefore {
 		return ""
 	}
-	beforeByRef := make(map[string]Node, len(before))
-	for _, n := range before {
-		if n.Ref != "" {
-			beforeByRef[n.Ref] = n
+	keyFor := func(nodes []Node) map[string]Node {
+		occ := make(map[string]int, len(nodes))
+		out := make(map[string]Node, len(nodes))
+		for _, n := range nodes {
+			if n.Ref == "" && n.Selector == "" && n.Name == "" {
+				continue
+			}
+			base := n.Selector
+			if base == "" {
+				base = n.Role + "\x00" + n.Name
+			}
+			idx := occ[base]
+			occ[base] = idx + 1
+			k := fmt.Sprintf("%s\x00%d", base, idx)
+			out[k] = n
 		}
+		return out
 	}
-	afterByRef := make(map[string]Node, len(after))
+	beforeMap := keyFor(before)
+	afterMap := keyFor(after)
+	occ := make(map[string]int, len(after))
 	var lines []string
 	for _, n := range after {
-		if n.Ref == "" {
+		if n.Ref == "" && n.Selector == "" && n.Name == "" {
 			continue
 		}
-		afterByRef[n.Ref] = n
-		old, ok := beforeByRef[n.Ref]
+		base := n.Selector
+		if base == "" {
+			base = n.Role + "\x00" + n.Name
+		}
+		idx := occ[base]
+		occ[base] = idx + 1
+		k := fmt.Sprintf("%s\x00%d", base, idx)
+		old, ok := beforeMap[k]
 		if !ok {
 			lines = append(lines, "+ "+n.render())
 			continue
 		}
-		if old.Value != n.Value || old.Checked != n.Checked || old.Disabled != n.Disabled {
+		if nodeState(old) != nodeState(n) {
 			lines = append(lines, fmt.Sprintf("~ %s: %s -> %s", n.Ref, nodeState(old), nodeState(n)))
 		}
 	}
+	occB := make(map[string]int, len(before))
 	for _, n := range before {
-		if n.Ref == "" {
+		if n.Ref == "" && n.Selector == "" && n.Name == "" {
 			continue
 		}
-		if _, ok := afterByRef[n.Ref]; !ok {
+		base := n.Selector
+		if base == "" {
+			base = n.Role + "\x00" + n.Name
+		}
+		idx := occB[base]
+		occB[base] = idx + 1
+		k := fmt.Sprintf("%s\x00%d", base, idx)
+		if _, ok := afterMap[k]; !ok {
 			lines = append(lines, "- "+n.render())
 		}
 	}
@@ -295,7 +350,42 @@ func diffSnapshots(before []Node, hasBefore bool, after []Node) string {
 }
 
 func nodeState(n Node) string {
-	return fmt.Sprintf("value=%q checked=%v disabled=%v", n.Value, n.Checked, n.Disabled)
+	return fmt.Sprintf("value=%q checked=%v disabled=%v expanded=%v selected=%v pressed=%v required=%v invalid=%v",
+		n.Value, n.Checked, n.Disabled, n.Expanded, n.Selected, n.Pressed, n.Required, n.Invalid)
+}
+
+func filterConsoleForPage(in []ConsoleEntry, p *Page) []ConsoleEntry {
+	if p == nil {
+		return in
+	}
+	var out []ConsoleEntry
+	for _, e := range in {
+		if e.TargetID != "" && p.TargetID != "" && e.TargetID != p.TargetID {
+			continue
+		}
+		if e.TargetID == "" && e.SessionID != "" && p.SessionID != "" && e.SessionID != p.SessionID {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
+}
+
+func filterNetworkForPage(in []NetworkEntry, p *Page) []NetworkEntry {
+	if p == nil {
+		return in
+	}
+	var out []NetworkEntry
+	for _, e := range in {
+		if e.TargetID != "" && p.TargetID != "" && e.TargetID != p.TargetID {
+			continue
+		}
+		if e.TargetID == "" && e.SessionID != "" && p.SessionID != "" && e.SessionID != p.SessionID {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func newConsoleErrors(all []ConsoleEntry, before int) []ConsoleEntry {

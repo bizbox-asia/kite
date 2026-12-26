@@ -66,17 +66,35 @@ func TestProxyfwdSOCKS5CacheHitNoProxyAuthAndDynamicHopByHop(t *testing.T) {
 				}
 				_, _ = conn.Write([]byte{1, 0}) // auth ok
 
-				reqHdr := make([]byte, 5)
+				reqHdr := make([]byte, 4)
 				if _, err := io.ReadFull(r, reqHdr); err != nil {
 					return
 				}
-				domLen := int(reqHdr[4])
-				dom := make([]byte, domLen+2)
-				if _, err := io.ReadFull(r, dom); err != nil {
+				var host string
+				var port uint16
+				switch reqHdr[3] {
+				case 1:
+					addr := make([]byte, 6)
+					if _, err := io.ReadFull(r, addr); err != nil {
+						return
+					}
+					host = net.IP(addr[:4]).String()
+					port = binary.BigEndian.Uint16(addr[4:])
+				case 3:
+					lb := make([]byte, 1)
+					if _, err := io.ReadFull(r, lb); err != nil {
+						return
+					}
+					domLen := int(lb[0])
+					dom := make([]byte, domLen+2)
+					if _, err := io.ReadFull(r, dom); err != nil {
+						return
+					}
+					host = string(dom[:domLen])
+					port = binary.BigEndian.Uint16(dom[domLen:])
+				default:
 					return
 				}
-				host := string(dom[:domLen])
-				port := binary.BigEndian.Uint16(dom[domLen:])
 				up, err := net.DialTimeout("tcp", net.JoinHostPort(host, itoa(int(port))), 2*time.Second)
 				if err != nil {
 					return

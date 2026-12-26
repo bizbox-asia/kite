@@ -171,11 +171,19 @@ func (f *Forwarder) trackTunnel(c net.Conn, add bool) {
 	f.mu.Unlock()
 }
 
+func normalizeProxyHost(h string) string {
+	h = strings.ToLower(strings.TrimSpace(h))
+	h = strings.TrimPrefix(h, "[")
+	h = strings.TrimSuffix(h, "]")
+	return strings.TrimSuffix(h, ".")
+}
+
 func (f *Forwarder) upstreamFor(host string) (string, bool) {
 	h := host
 	if bare, _, err := net.SplitHostPort(host); err == nil {
 		h = bare
 	}
+	h = normalizeProxyHost(h)
 	for _, b := range f.cfg.Bypass {
 		if matchHostGlob(b, h) {
 			return "", true
@@ -190,8 +198,8 @@ func (f *Forwarder) upstreamFor(host string) (string, bool) {
 }
 
 func matchHostGlob(pat, host string) bool {
-	pat = strings.ToLower(strings.TrimSpace(pat))
-	host = strings.ToLower(strings.TrimSpace(host))
+	pat = normalizeProxyHost(pat)
+	host = normalizeProxyHost(host)
 	if pat == "" {
 		return false
 	}
@@ -249,7 +257,7 @@ func (f *Forwarder) handleConnect(w http.ResponseWriter, r *http.Request, target
 		http.Error(w, "hijack unsupported", http.StatusInternalServerError)
 		return
 	}
-	clientConn, _, err := hj.Hijack()
+	clientConn, brw, err := hj.Hijack()
 	if err != nil {
 		_ = upConn.Close()
 		return
@@ -263,6 +271,12 @@ func (f *Forwarder) handleConnect(w http.ResponseWriter, r *http.Request, target
 	f.trackTunnel(clientConn, true)
 	f.trackTunnel(upConn, true)
 	_, _ = io.WriteString(clientConn, "HTTP/1.1 200 Connection Established\r\n\r\n")
+	if brw != nil && brw.Reader.Buffered() > 0 {
+		buffered := make([]byte, brw.Reader.Buffered())
+		if n, rErr := brw.Reader.Read(buffered); rErr == nil && n > 0 {
+			_, _ = upConn.Write(buffered[:n])
+		}
+	}
 	clientIdle := idleConn{Conn: clientConn, idle: idle}
 	upIdle := idleConn{Conn: upConn, idle: idle}
 	var wg sync.WaitGroup
@@ -460,7 +474,13 @@ func dialSOCKS5(ctx context.Context, u *url.URL, targetHost string) (net.Conn, e
 	if err != nil {
 		return nil, err
 	}
-	_ = c.SetDeadline(time.Now().Add(15 * time.Second))
+	stopCancel := context.AfterFunc(ctx, func() { _ = c.Close() })
+	defer stopCancel()
+	dl := time.Now().Add(15 * time.Second)
+	if ctxDL, ok := ctx.Deadline(); ok && ctxDL.Before(dl) {
+		dl = ctxDL
+	}
+	_ = c.SetDeadline(dl)
 	var methods []byte
 	if u.User != nil {
 		methods = []byte{5, 1, 2} // username/password
@@ -501,10 +521,24 @@ func dialSOCKS5(ctx context.Context, u *url.URL, targetHost string) (net.Conn, e
 			return nil, errors.New("socks5 authentication failed")
 		}
 	}
-	// Send CONNECT with ATYP=0x03 (domain name -> remote DNS resolution)
-	req := make([]byte, 0, 7+len(host))
-	req = append(req, 5, 1, 0, 3, byte(len(host)))
-	req = append(req, host...)
+	// Send CONNECT with ATYP=0x01/0x04 for IP literals, 0x03 for hostnames (remote DNS resolution)
+	var req []byte
+	if ip := net.ParseIP(host); ip != nil {
+		if ip4 := ip.To4(); ip4 != nil {
+			req = make([]byte, 0, 10)
+			req = append(req, 5, 1, 0, 1)
+			req = append(req, ip4...)
+		} else {
+			ip16 := ip.To16()
+			req = make([]byte, 0, 22)
+			req = append(req, 5, 1, 0, 4)
+			req = append(req, ip16...)
+		}
+	} else {
+		req = make([]byte, 0, 7+len(host))
+		req = append(req, 5, 1, 0, 3, byte(len(host)))
+		req = append(req, host...)
+	}
 	req = append(req, byte(port>>8), byte(port))
 	if _, err := c.Write(req); err != nil {
 		_ = c.Close()

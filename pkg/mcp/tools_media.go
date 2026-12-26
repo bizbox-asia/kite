@@ -45,13 +45,16 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		if inline, _ := args["inline"].(bool); inline && len(data) <= 2*1024*1024 {
-			return ToolResult{
-				Content: []Content{
-					{Type: "text", Text: "Saved to " + path},
-					{Type: "image", Data: base64.StdEncoding.EncodeToString(data), MimeType: "image/" + format},
-				},
-			}, true, nil
+		if inline, _ := args["inline"].(bool); inline {
+			if len(data) <= 2*1024*1024 {
+				return ToolResult{
+					Content: []Content{
+						{Type: "text", Text: "Saved to " + path},
+						{Type: "image", Data: base64.StdEncoding.EncodeToString(data), MimeType: "image/" + format},
+					},
+				}, true, nil
+			}
+			return toolText(fmt.Sprintf("Saved to %s (inline image omitted: %d bytes > 2097152 limit; read from file or use format=jpeg/webp)", path, len(data))), true, nil
 		}
 		return toolText("Saved to " + path), true, nil
 
@@ -388,25 +391,21 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 			pathArg = fmt.Sprintf("lighthouse/lh-%d.json", time.Now().UnixNano())
 		}
 		policy := s.pathPolicy()
-		absPath, err := policy.OutputPath(pathArg)
+		tmpDir, err := os.MkdirTemp("", "kite-lh-*")
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		if !policy.AllowOverwrite {
-			if _, statErr := os.Stat(absPath); statErr == nil {
-				return toolError(fmt.Errorf("open output %q: file exists", pathArg)), true, nil
-			}
-		}
-		if dir := filepath.Dir(absPath); dir != "" && dir != "." {
-			if err := os.MkdirAll(dir, 0o700); err != nil {
-				return toolError(err), true, nil
-			}
-		}
-		report, err := kite.LighthouseAudit(ctx, url, absPath, opts)
+		defer func() { _ = os.RemoveAll(tmpDir) }()
+		tmpOut := filepath.Join(tmpDir, "report.json")
+		report, err := kite.LighthouseAudit(ctx, url, tmpOut, opts)
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return toolText(fmt.Sprintf("Saved Lighthouse report (%d bytes) to %s", len(report), absPath)), true, nil
+		savedPath, err := policy.WriteFile(pathArg, report)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		return toolText(fmt.Sprintf("Saved Lighthouse report (%d bytes) to %s", len(report), savedPath)), true, nil
 
 	}
 	return ToolResult{}, false, nil

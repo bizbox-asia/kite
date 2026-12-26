@@ -3,8 +3,9 @@ package mcp
 func toolDefs() []Tool {
 	defs := []Tool{
 		{
-			Name:        "navigate",
-			Description: "Navigate the current tab to an http(s) URL, optionally returning parsed page content or structured data in the same call.",
+			Name:         "navigate",
+			Description:  "Navigate the current tab to an http(s) URL, optionally returning parsed page content or structured data in the same call.",
+			OutputSchema: genericOutputSchema("Navigation outcome and optional on_load data"),
 			InputSchema: objectSchema(map[string]any{
 				"url":       stringProp("URL to open"),
 				"return":    enumProp("Optional on-load content to return: none (default), metadata, read, snapshot, extract, or auto", "none", "metadata", "read", "snapshot", "extract", "auto"),
@@ -443,9 +444,10 @@ func toolDefs() []Tool {
 			Name:        "list_console_messages",
 			Description: "Return captured console messages and page errors (exceptions, network/CSP log entries).",
 			InputSchema: objectSchema(mergeProps(map[string]any{
-				"levels": stringsArrayProp("Optional levels to filter by, e.g. [\"error\"]"),
-				"limit":  numberProp("Max messages to return"),
-				"clear":  boolProp("Clear captured logs after reading"),
+				"since_seq": numberProp("Only return messages/errors with seq > since_seq"),
+				"levels":    stringsArrayProp("Optional levels to filter by, e.g. [\"error\"]"),
+				"limit":     numberProp("Max messages to return"),
+				"clear":     boolProp("Clear captured console/error logs after reading"),
 			}, outputDeliveryProps())),
 		},
 		{
@@ -671,18 +673,24 @@ func toolDefs() []Tool {
 			InputSchema: objectSchema(map[string]any{}),
 		},
 		{
-			Name:        "act",
-			Description: "Perform one action, wait for settle, optionally verify an expectation, capture a snapshot/diff and new console/network errors in one call.",
+			Name:         "act",
+			Description:  "Perform one action, wait for settle, optionally verify an expectation, capture a snapshot/diff and new console/network errors in one call.",
+			OutputSchema: genericOutputSchema("Action outcome, snapshot/diff, and console/network errors"),
 			InputSchema: objectSchema(map[string]any{
-				"action": enumProp("Action to perform", "click", "fill", "press", "select", "check", "uncheck", "toggle"),
-				"ref":    stringProp("Ref from snapshot"),
-				"value":  stringProp("Text to fill, key to press, or option to select"),
-				"force":  boolProp("Skip occlusion hit-test for click actions"),
+				"action":        enumProp("Action to perform", "click", "fill", "press", "select", "check", "uncheck", "toggle"),
+				"ref":           stringProp("Ref from snapshot"),
+				"selector":      stringProp("CSS selector fallback when ref is omitted"),
+				"text":          stringProp("Visible text fallback when ref and selector are omitted"),
+				"value":         stringProp("Text to fill, key to press, or option to select"),
+				"force":         boolProp("Skip occlusion hit-test for click actions"),
+				"snapshot_mode": enumProp("Snapshot detail mode: full (default), interactive, compact, diff, or none", "full", "interactive", "compact", "diff", "none"),
+				"max_inline":    map[string]any{"type": "number", "minimum": 1024, "maximum": 4194304, "description": "Auto-save snapshot when it exceeds this many bytes (default 65536)"},
 				"expect": map[string]any{
 					"type":        "object",
 					"description": "Expectation to poll after the action",
 					"properties": map[string]any{
 						"selector":   stringProp("CSS selector that must match"),
+						"ref":        stringProp("Ref to assert against (defaults to act's ref)"),
 						"text":       stringProp("Substring that must appear in body innerText"),
 						"count":      numberProp("Exact selector count"),
 						"value":      stringProp("Expected value of ref"),
@@ -776,14 +784,38 @@ func toolDefs() []Tool {
 			}, "action"),
 		},
 		{
-			Name:        "check_challenge",
-			Description: "Check whether the current page presents a CAPTCHA or anti-bot challenge. Requires human handoff by default; with --auto-bypass enabled, runs the configured bypass strategy and reports the bypass outcome.",
-			InputSchema: objectSchema(map[string]any{}),
+			Name:         "check_challenge",
+			Description:  "Check whether the current page presents a CAPTCHA or anti-bot challenge. Requires human handoff by default; with --auto-bypass enabled, runs the configured bypass strategy and reports the bypass outcome.",
+			OutputSchema: genericOutputSchema("Challenge detection and bypass status"),
+			InputSchema:  objectSchema(map[string]any{}),
 		},
 		{
-			Name:        "web_vitals",
-			Description: "Collect Core Web Vitals (TTFB, FCP, LCP, CLS, INP) for the current page.",
-			InputSchema: objectSchema(map[string]any{}),
+			Name:         "web_vitals",
+			Description:  "Collect Core Web Vitals (TTFB, FCP, LCP, CLS, INP) for the current page.",
+			OutputSchema: genericOutputSchema("Core Web Vitals report"),
+			InputSchema:  objectSchema(map[string]any{}),
+		},
+		{
+			Name:        "batch",
+			Description: "Execute up to 25 UI/navigation/wait actions sequentially in a single call, returning per-step results, one trailing snapshot/diff, and redacted errors.",
+			InputSchema: objectSchema(map[string]any{
+				"steps": map[string]any{
+					"type":        "array",
+					"description": "Ordered action steps ({tool, args}), max 25",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"tool": enumProp("Step tool name", "navigate", "click", "fill", "type", "press_key", "select_option", "hover", "scroll", "wait", "expect", "fill_form", "act"),
+							"args": map[string]any{"type": "object", "additionalProperties": true, "description": "Arguments for the step tool"},
+						},
+						"required": []string{"tool"},
+					},
+				},
+				"stop_on_error": boolProp("Stop immediately on first failing step (default true)"),
+				"snapshot":      boolProp("Capture a trailing snapshot after all steps complete (default true)"),
+				"snapshot_mode": enumProp("Trailing snapshot mode: compact (default), interactive, full, diff, or none", "compact", "interactive", "full", "diff", "none"),
+				"max_inline":    map[string]any{"type": "number", "minimum": 1024, "maximum": 4194304, "description": "Auto-save trailing snapshot when it exceeds this many bytes (default 65536)"},
+			}, "steps"),
 		},
 	}
 	annotateTools(defs)

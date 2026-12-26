@@ -332,7 +332,7 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		out := make([]any, len(vals))
 		for i, r := range vals {
 			if !r.OK {
-				out[i] = map[string]any{"error": r.Error}
+				out[i] = map[string]any{"error": scrubErrorText(r.Error)}
 				continue
 			}
 			if len(r.Value) > 0 {
@@ -507,7 +507,10 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		opts.Selector, _ = args["selector"].(string)
 		opts.Text, _ = args["text"].(string)
 		opts.Ref, _ = args["ref"].(string)
-		opts.Value, _ = args["value"].(string)
+		if v, ok := args["value"].(string); ok {
+			opts.Value = v
+			opts.HasValue = true
+		}
 		opts.Frame, _ = args["frame"].(string)
 		if c, ok := numberArg(args, "count"); ok {
 			opts.Count = int(c)

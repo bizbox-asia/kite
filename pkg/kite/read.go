@@ -88,53 +88,114 @@ func diffReadLines(prev, curr string) string {
 	}
 	prevLines := strings.Split(prev, "\n")
 	currLines := strings.Split(curr, "\n")
-	n, m := len(prevLines), len(currLines)
-	if n*m > 2000000 {
-		// Bounded fallback for huge documents.
+	// Trim common prefix and suffix in O(N+M)
+	start := 0
+	for start < len(prevLines) && start < len(currLines) && prevLines[start] == currLines[start] {
+		start++
+	}
+	endP, endC := len(prevLines), len(currLines)
+	for endP > start && endC > start && prevLines[endP-1] == currLines[endC-1] {
+		endP--
+		endC--
+	}
+	a := prevLines[start:endP]
+	b := currLines[start:endC]
+	n, m := len(a), len(b)
+	if n == 0 && m == 0 {
+		return ""
+	}
+	if n == 0 {
+		out := make([]string, m)
+		for i, l := range b {
+			out[i] = "+ " + l
+		}
+		return strings.Join(out, "\n")
+	}
+	if m == 0 {
+		out := make([]string, n)
+		for i, l := range a {
+			out[i] = "- " + l
+		}
+		return strings.Join(out, "\n")
+	}
+	// Myers O((N+M)D) diff
+	maxD := n + m
+	if maxD > 4096 {
+		maxD = 4096
+	}
+	v := make([]int, 2*maxD+1)
+	offset := maxD
+	trace := make([][]int, 0, 64)
+	foundD := -1
+	for d := 0; d <= maxD; d++ {
+		snap := make([]int, len(v))
+		copy(snap, v)
+		trace = append(trace, snap)
+		for k := -d; k <= d; k += 2 {
+			var x int
+			if k == -d || (k != d && v[k-1+offset] < v[k+1+offset]) {
+				x = v[k+1+offset]
+			} else {
+				x = v[k-1+offset] + 1
+			}
+			y := x - k
+			for x < n && y < m && a[x] == b[y] {
+				x++
+				y++
+			}
+			v[k+offset] = x
+			if x >= n && y >= m {
+				foundD = d
+				break
+			}
+		}
+		if foundD >= 0 {
+			break
+		}
+	}
+	if foundD < 0 {
 		var out []string
-		for _, l := range prevLines {
+		for _, l := range a {
 			out = append(out, "- "+l)
 		}
-		for _, l := range currLines {
+		for _, l := range b {
 			out = append(out, "+ "+l)
 		}
 		return strings.Join(out, "\n")
 	}
-	// Classic LCS DP (n*m <= 2M) for order-preserving line diff.
-	dp := make([][]int, n+1)
-	for i := range dp {
-		dp[i] = make([]int, m+1)
+	// Backtrack edits
+	type editOp struct {
+		kind byte
+		line string
 	}
-	for i := n - 1; i >= 0; i-- {
-		for j := m - 1; j >= 0; j-- {
-			if prevLines[i] == currLines[j] {
-				dp[i][j] = dp[i+1][j+1] + 1
-			} else if dp[i+1][j] >= dp[i][j+1] {
-				dp[i][j] = dp[i+1][j]
-			} else {
-				dp[i][j] = dp[i][j+1]
-			}
-		}
-	}
-	var out []string
-	i, j := 0, 0
-	for i < n && j < m {
-		if prevLines[i] == currLines[j] {
-			i++
-			j++
-		} else if dp[i+1][j] >= dp[i][j+1] {
-			out = append(out, "- "+prevLines[i])
-			i++
+	var ops []editOp
+	x, y := n, m
+	for d := foundD; d > 0; d-- {
+		vp := trace[d]
+		k := x - y
+		var prevK int
+		if k == -d || (k != d && vp[k-1+offset] < vp[k+1+offset]) {
+			prevK = k + 1
 		} else {
-			out = append(out, "+ "+currLines[j])
-			j++
+			prevK = k - 1
+		}
+		prevX := vp[prevK+offset]
+		prevY := prevX - prevK
+		for x > prevX && y > prevY {
+			x--
+			y--
+		}
+		if x == prevX {
+			y--
+			ops = append(ops, editOp{'+', b[y]})
+		} else {
+			x--
+			ops = append(ops, editOp{'-', a[x]})
 		}
 	}
-	for ; i < n; i++ {
-		out = append(out, "- "+prevLines[i])
-	}
-	for ; j < m; j++ {
-		out = append(out, "+ "+currLines[j])
+	out := make([]string, 0, len(ops))
+	for i := len(ops) - 1; i >= 0; i-- {
+		out = append(out, string(ops[i].kind)+" "+ops[i].line)
 	}
 	return strings.Join(out, "\n")
 }

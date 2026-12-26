@@ -131,15 +131,15 @@ func ValidateExtraArgs(args []string, allowUnsafe bool) error {
 		"--crash-dumps-dir",
 		"--disk-cache-dir",
 	}
-	for _, raw := range args {
-		a := strings.TrimSpace(raw)
+	for i := 0; i < len(args); i++ {
+		a := strings.TrimSpace(args[i])
 		if a == "" {
 			continue
 		}
 		lower := strings.ToLower(a)
 		for _, p := range denyPrefixes {
 			if lower == p || strings.HasPrefix(lower, p+"=") {
-				return fmt.Errorf("unsafe browser flag %q rejected (pass --allow-unsafe-args to override)", raw)
+				return fmt.Errorf("unsafe browser flag %q rejected (pass --allow-unsafe-args to override)", rawArgOr(args[i]))
 			}
 		}
 		if strings.HasPrefix(lower, "--proxy-server=") {
@@ -147,10 +147,17 @@ func ValidateExtraArgs(args []string, allowUnsafe bool) error {
 			if strings.Contains(val, "@") {
 				return fmt.Errorf("unsafe --proxy-server with embedded credentials rejected (use Kite proxy option instead)")
 			}
+		} else if lower == "--proxy-server" && i+1 < len(args) {
+			if strings.Contains(args[i+1], "@") {
+				return fmt.Errorf("unsafe --proxy-server with embedded credentials rejected (use Kite proxy option instead)")
+			}
+			i++
 		}
 	}
 	return nil
 }
+
+func rawArgOr(s string) string { return s }
 
 // ScrubEnv filters environ to a minimal allowlist of OS/browser variables so
 // host API keys and tokens are not inherited by child processes.
@@ -501,9 +508,13 @@ func launchArgs(opts Options, dir string, debugPort int) []string {
 	}
 	proxy := opts.Proxy
 	if proxy == "" {
-		for _, a := range opts.ExtraArgs {
+		for i, a := range opts.ExtraArgs {
 			if strings.HasPrefix(a, "--proxy-server=") {
 				proxy = strings.TrimPrefix(a, "--proxy-server=")
+				break
+			}
+			if strings.EqualFold(strings.TrimSpace(a), "--proxy-server") && i+1 < len(opts.ExtraArgs) {
+				proxy = opts.ExtraArgs[i+1]
 				break
 			}
 		}

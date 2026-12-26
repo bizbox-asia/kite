@@ -11,15 +11,23 @@ import (
 	"time"
 )
 
+const (
+	maxTraceBytes        = 128 << 20
+	maxHeapSnapshotBytes = 128 << 20
+)
+
 // StartTrace begins a browser-wide performance trace. Categories are Chrome
 // trace categories; empty uses Chrome's default set.
 func (b *Browser) StartTrace(ctx context.Context, categories ...string) error {
 	b.traceMu.Lock()
-	if b.traceDone != nil {
+	if b.traceState == "running" {
 		b.traceMu.Unlock()
 		return errors.New("trace already running")
 	}
 	b.traceChunks = nil
+	b.traceBytes = 0
+	b.traceOverflow = false
+	b.traceState = "running"
 	b.traceDone = make(chan struct{})
 	b.traceMu.Unlock()
 
@@ -29,6 +37,7 @@ func (b *Browser) StartTrace(ctx context.Context, categories ...string) error {
 	}
 	if err := b.conn.Call(ctx, "", "Tracing.start", params, nil); err != nil {
 		b.traceMu.Lock()
+		b.traceState = ""
 		b.traceDone = nil
 		b.traceMu.Unlock()
 		return err
@@ -40,28 +49,41 @@ func (b *Browser) StartTrace(ctx context.Context, categories ...string) error {
 // array. It always returns within the context deadline.
 func (b *Browser) StopTrace(ctx context.Context) (json.RawMessage, error) {
 	b.traceMu.Lock()
+	state := b.traceState
 	done := b.traceDone
 	b.traceMu.Unlock()
-	if done == nil {
+	if state == "" || done == nil {
 		return nil, errors.New("no trace running")
 	}
-	if err := b.conn.Call(ctx, "", "Tracing.end", nil, nil); err != nil {
-		return nil, err
-	}
-	select {
-	case <-done:
-	case <-ctx.Done():
-		b.traceMu.Lock()
-		b.traceChunks = nil
-		b.traceDone = nil
-		b.traceMu.Unlock()
-		return nil, ctx.Err()
+	if state == "running" {
+		if err := b.conn.Call(ctx, "", "Tracing.end", nil, nil); err != nil {
+			return nil, err
+		}
+		select {
+		case <-done:
+		case <-ctx.Done():
+			b.traceMu.Lock()
+			b.traceChunks = nil
+			b.traceBytes = 0
+			b.traceState = ""
+			b.traceDone = nil
+			b.traceMu.Unlock()
+			return nil, ctx.Err()
+		}
 	}
 	b.traceMu.Lock()
 	chunks := b.traceChunks
+	overflow := b.traceOverflow
 	b.traceChunks = nil
+	b.traceBytes = 0
+	b.traceOverflow = false
+	b.traceState = ""
+	b.traceDone = nil
 	b.traceMu.Unlock()
 
+	if overflow {
+		return nil, fmt.Errorf("trace exceeded %d byte cap", maxTraceBytes)
+	}
 	var buf bytes.Buffer
 	buf.WriteByte('[')
 	for i, c := range chunks {
@@ -85,12 +107,19 @@ func (b *Browser) collectTrace(raw json.RawMessage) {
 	}
 	const maxTraceChunks = 100_000
 	b.traceMu.Lock()
-	if len(b.traceChunks) < maxTraceChunks {
+	if b.traceState == "running" && !b.traceOverflow && len(b.traceChunks) < maxTraceChunks {
 		rem := maxTraceChunks - len(b.traceChunks)
 		if len(e.Value) > rem {
 			e.Value = e.Value[:rem]
 		}
-		b.traceChunks = append(b.traceChunks, e.Value...)
+		for _, item := range e.Value {
+			if b.traceBytes+len(item) > maxTraceBytes {
+				b.traceOverflow = true
+				break
+			}
+			b.traceChunks = append(b.traceChunks, item)
+			b.traceBytes += len(item)
+		}
 	}
 	b.traceMu.Unlock()
 }
@@ -238,9 +267,11 @@ func (p *Page) WebVitals(ctx context.Context) (WebVitalsReport, error) {
 
 func (b *Browser) finishTrace() {
 	b.traceMu.Lock()
-	if b.traceDone != nil {
-		close(b.traceDone)
-		b.traceDone = nil
+	if b.traceState == "running" {
+		b.traceState = "complete"
+		if b.traceDone != nil {
+			close(b.traceDone)
+		}
 	}
 	b.traceMu.Unlock()
 }
@@ -373,6 +404,8 @@ func (p *Page) HeapSnapshot(ctx context.Context) (json.RawMessage, error) {
 	}
 	p.heapOn = true
 	p.heapChunks = nil
+	p.heapBytes = 0
+	p.heapTruncated = false
 	done := make(chan struct{})
 	p.heapDone = done
 	p.heapMu.Unlock()
@@ -381,6 +414,8 @@ func (p *Page) HeapSnapshot(ctx context.Context) (json.RawMessage, error) {
 		p.heapMu.Lock()
 		p.heapOn = false
 		p.heapChunks = nil
+		p.heapBytes = 0
+		p.heapTruncated = false
 		p.heapDone = nil
 		p.heapMu.Unlock()
 	}
@@ -407,15 +442,28 @@ func (p *Page) HeapSnapshot(ctx context.Context) (json.RawMessage, error) {
 
 	p.heapMu.Lock()
 	chunks := p.heapChunks
+	totalBytes := p.heapBytes
+	truncated := p.heapTruncated
 	p.heapChunks = nil
+	p.heapBytes = 0
+	p.heapTruncated = false
 	p.heapOn = false
+	p.heapDone = nil
 	p.heapMu.Unlock()
 
-	data := strings.Join(chunks, "")
-	if !json.Valid([]byte(data)) {
-		return nil, fmt.Errorf("heap snapshot: invalid JSON (%d bytes)", len(data))
+	if truncated {
+		return nil, fmt.Errorf("heap snapshot exceeded %d byte cap", maxHeapSnapshotBytes)
 	}
-	return json.RawMessage(data), nil
+	var buf bytes.Buffer
+	buf.Grow(totalBytes)
+	for _, c := range chunks {
+		buf.WriteString(c)
+	}
+	raw := buf.Bytes()
+	if !json.Valid(raw) {
+		return nil, fmt.Errorf("heap snapshot: invalid JSON (%d bytes)", len(raw))
+	}
+	return json.RawMessage(raw), nil
 }
 
 // collectHeapChunk appends one heap snapshot chunk. It runs on the CDP read
@@ -432,8 +480,13 @@ func (b *Browser) collectHeapChunk(sessionID string, raw json.RawMessage) {
 		return
 	}
 	pg.heapMu.Lock()
-	if pg.heapOn {
-		pg.heapChunks = append(pg.heapChunks, e.Chunk)
+	if pg.heapOn && !pg.heapTruncated {
+		if pg.heapBytes+len(e.Chunk) > maxHeapSnapshotBytes {
+			pg.heapTruncated = true
+		} else {
+			pg.heapChunks = append(pg.heapChunks, e.Chunk)
+			pg.heapBytes += len(e.Chunk)
+		}
 	}
 	pg.heapMu.Unlock()
 }

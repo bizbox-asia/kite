@@ -295,14 +295,28 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			inflightMu.Unlock()
 			wg.Add(1)
 			go func(r request, cctx context.Context, cfn context.CancelFunc, key string) {
-				sem <- struct{}{}
-				defer func() { <-sem }()
 				defer wg.Done()
 				defer func() {
 					inflightMu.Lock()
 					delete(inflight, key)
 					inflightMu.Unlock()
 					cfn()
+				}()
+				select {
+				case sem <- struct{}{}:
+				case <-cctx.Done():
+					return
+				}
+				defer func() { <-sem }()
+				defer func() {
+					if rec := recover(); rec != nil {
+						s.logStderr("mcp tools/call panic: %v", rec)
+						write(&response{
+							JSONRPC: "2.0",
+							ID:      r.ID,
+							Result:  toolError(fmt.Errorf("internal panic: %v", rec)),
+						})
+					}
 				}()
 				if resp := s.handle(cctx, r); resp != nil {
 					write(resp)
@@ -333,12 +347,26 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 		}
 		resp.Result = map[string]any{
 			"protocolVersion": proto,
-			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": s.opts.ServerName, "version": s.opts.ServerVersion},
-			"instructions":    "Use navigate to open pages, snapshot or read to inspect content, and act/click/fill with [ref=eN] handles (or selector/text) to interact. File outputs are confined to --output-dir.",
+			"capabilities": map[string]any{
+				"tools":     map[string]any{},
+				"resources": map[string]any{},
+			},
+			"serverInfo":   map[string]any{"name": s.opts.ServerName, "version": s.opts.ServerVersion},
+			"instructions": "Use navigate to open pages, snapshot or read to inspect content, and act/click/fill with [ref=eN] handles (or selector/text) to interact. File outputs are confined to --output-dir.",
 		}
 	case "ping":
 		resp.Result = map[string]any{}
+	case "resources/list":
+		resp.Result = map[string]any{"resources": s.listResources()}
+	case "resources/templates/list":
+		resp.Result = map[string]any{"resourceTemplates": s.listResourceTemplates()}
+	case "resources/read":
+		res, rpcErr := s.readResource(ctx, req.Params)
+		if rpcErr != nil {
+			resp.Error = rpcErr
+		} else {
+			resp.Result = res
+		}
 	case "tools/list":
 		resp.Result = map[string]any{"tools": s.tools}
 	case "tools/call":
@@ -468,9 +496,18 @@ func (s *Server) toolTimeout(name string, args map[string]any) time.Duration {
 		base = 30 * time.Second
 	}
 	switch name {
-	case "navigate", "go_back", "go_forward", "reload", "wait", "lighthouse_audit", "screencast_stop", "trace_stop", "act":
+	case "navigate", "go_back", "go_forward", "reload", "wait", "lighthouse_audit", "screencast_stop", "trace_stop", "act", "batch",
+		"pdf", "heap_snapshot", "export_har", "screenshot":
 		if base < 3*time.Minute {
 			base = 3 * time.Minute
+		}
+	case "read":
+		if args != nil {
+			ss, _ := numberArg(args, "scroll_steps")
+			wm, _ := numberArg(args, "wait_ms")
+			if (ss > 0 || wm > 0) && base < 3*time.Minute {
+				base = 3 * time.Minute
+			}
 		}
 	case "extract":
 		if args != nil && args["pagination"] != nil && base < 3*time.Minute {

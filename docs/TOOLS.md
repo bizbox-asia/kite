@@ -1,6 +1,6 @@
 # Kite MCP Tools
 
-Total: 74 tools.
+Total: 75 tools.
 
 ### `navigate`
 
@@ -51,6 +51,15 @@ Input schema:
   "required": [
     "url"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Navigation outcome and optional on_load data",
   "type": "object"
 }
 ```
@@ -1973,7 +1982,7 @@ Input schema:
 {
   "properties": {
     "clear": {
-      "description": "Clear captured logs after reading",
+      "description": "Clear captured console/error logs after reading",
       "type": "boolean"
     },
     "levels": {
@@ -2006,6 +2015,10 @@ Input schema:
     "save_to": {
       "description": "Write full output to this path (relative to --output-dir)",
       "type": "string"
+    },
+    "since_seq": {
+      "description": "Only return messages/errors with seq \u003e since_seq",
+      "type": "number"
     }
   },
   "type": "object"
@@ -2918,6 +2931,10 @@ Input schema:
           "description": "Frame ref (main, f1, ...)",
           "type": "string"
         },
+        "ref": {
+          "description": "Ref to assert against (defaults to act's ref)",
+          "type": "string"
+        },
         "selector": {
           "description": "CSS selector that must match",
           "type": "string"
@@ -2949,13 +2966,38 @@ Input schema:
       "description": "Truncate the returned snapshot to this many runes",
       "type": "number"
     },
+    "max_inline": {
+      "description": "Auto-save snapshot when it exceeds this many bytes (default 65536)",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
     "ref": {
       "description": "Ref from snapshot",
+      "type": "string"
+    },
+    "selector": {
+      "description": "CSS selector fallback when ref is omitted",
       "type": "string"
     },
     "snapshot": {
       "description": "Capture a fresh snapshot after the action (default true)",
       "type": "boolean"
+    },
+    "snapshot_mode": {
+      "description": "Snapshot detail mode: full (default), interactive, compact, diff, or none",
+      "enum": [
+        "full",
+        "interactive",
+        "compact",
+        "diff",
+        "none"
+      ],
+      "type": "string"
+    },
+    "text": {
+      "description": "Visible text fallback when ref and selector are omitted",
+      "type": "string"
     },
     "timeout_ms": {
       "description": "Timeout for action/expect in ms (default 5000)",
@@ -2969,6 +3011,15 @@ Input schema:
   "required": [
     "action"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Action outcome, snapshot/diff, and console/network errors",
   "type": "object"
 }
 ```
@@ -3281,6 +3332,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "Challenge detection and bypass status",
+  "type": "object"
+}
+```
+
 ### `web_vitals`
 
 - Title: Get Web Vitals
@@ -3292,6 +3352,94 @@ Input schema:
 ```json
 {
   "properties": {},
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Core Web Vitals report",
+  "type": "object"
+}
+```
+
+### `batch`
+
+- Title: Run action batch
+- Description: Execute up to 25 UI/navigation/wait actions sequentially in a single call, returning per-step results, one trailing snapshot/diff, and redacted errors.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "max_inline": {
+      "description": "Auto-save trailing snapshot when it exceeds this many bytes (default 65536)",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "snapshot": {
+      "description": "Capture a trailing snapshot after all steps complete (default true)",
+      "type": "boolean"
+    },
+    "snapshot_mode": {
+      "description": "Trailing snapshot mode: compact (default), interactive, full, diff, or none",
+      "enum": [
+        "compact",
+        "interactive",
+        "full",
+        "diff",
+        "none"
+      ],
+      "type": "string"
+    },
+    "steps": {
+      "description": "Ordered action steps ({tool, args}), max 25",
+      "items": {
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "description": "Arguments for the step tool",
+            "type": "object"
+          },
+          "tool": {
+            "description": "Step tool name",
+            "enum": [
+              "navigate",
+              "click",
+              "fill",
+              "type",
+              "press_key",
+              "select_option",
+              "hover",
+              "scroll",
+              "wait",
+              "expect",
+              "fill_form",
+              "act"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "stop_on_error": {
+      "description": "Stop immediately on first failing step (default true)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "steps"
+  ],
   "type": "object"
 }
 ```

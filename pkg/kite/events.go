@@ -425,6 +425,44 @@ func (l *EventLog) Reset() {
 	l.clearLocked()
 }
 
+// TakeConsole atomically returns console messages and page errors with Seq > sinceSeq, optionally clearing only console/error buffers.
+func (l *EventLog) TakeConsole(sinceSeq int64, clear bool) ([]ConsoleEntry, []PageError, int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	msgs := filterSince(l.console, l.consoleHead, eventCap, sinceSeq, func(c ConsoleEntry) int64 { return c.Seq })
+	errs := filterSince(l.errors, l.errorHead, eventCap, sinceSeq, func(e PageError) int64 { return e.Seq })
+	seq := l.seqCounter
+	if clear {
+		l.console = l.console[:0]
+		l.consoleHead = 0
+		l.errors = l.errors[:0]
+		l.errorHead = 0
+	}
+	return msgs, errs, seq
+}
+
+// TakeNetwork atomically returns HTTP and WebSocket entries with Seq > sinceSeq, optionally clearing only requested streams.
+func (l *EventLog) TakeNetwork(sinceSeq int64, clearHTTP, clearWS bool) ([]NetworkEntry, []WebSocketFrame, int64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	httpEntries := filterSince(l.network, l.head, eventCap, sinceSeq, func(e NetworkEntry) int64 { return e.Seq })
+	wsFrames := filterSince(l.ws, l.wsHead, eventCap, sinceSeq, func(w WebSocketFrame) int64 { return w.Seq })
+	seq := l.seqCounter
+	if clearHTTP {
+		l.network = l.network[:0]
+		l.head = 0
+		l.byID = make(map[string]int, eventCap)
+		l.bodyBytes = 0
+	}
+	if clearWS {
+		l.ws = l.ws[:0]
+		l.wsHead = 0
+		l.wsURLs = nil
+		l.wsURLOrder = nil
+	}
+	return httpEntries, wsFrames, seq
+}
+
 func (l *EventLog) clearLocked() {
 	l.console = l.console[:0]
 	l.consoleHead = 0

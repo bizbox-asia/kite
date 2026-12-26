@@ -276,8 +276,13 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 		}
 		b.WriteByte('\n')
 	}
-	gen := p.recordRefGens(raw.Nodes, opt.Selector != "" || opt.Ref != "" || (opt.Frame != "" && opt.Frame != "main"))
-	p.setCache(cache, cachedNodes, opt.IncludeSensitiveValues)
+	isScoped := opt.Selector != "" || opt.Ref != "" || (opt.Frame != "" && opt.Frame != "main")
+	gen := p.recordRefGens(raw.Nodes, isScoped)
+	if isScoped {
+		p.mergeCache(cache, cachedNodes, opt.IncludeSensitiveValues)
+	} else {
+		p.setCache(cache, cachedNodes, opt.IncludeSensitiveValues)
+	}
 	snap := Snapshot{
 		URL:           raw.URL,
 		Title:         raw.Title,
@@ -405,6 +410,28 @@ func (p *Page) setCache(cache map[string]int, nodes []cachedNode, includeSensiti
 	p.mu.Lock()
 	p.cache = cache
 	p.cacheNodes = nodes
+	p.includeSensitive = includeSensitive
+	p.mu.Unlock()
+}
+
+func (p *Page) mergeCache(cache map[string]int, nodes []cachedNode, includeSensitive bool) {
+	p.mu.Lock()
+	if p.cache == nil {
+		p.cache = cache
+		p.cacheNodes = nodes
+		p.includeSensitive = includeSensitive
+		p.mu.Unlock()
+		return
+	}
+	for ref, idx := range cache {
+		cn := nodes[idx]
+		if oldIdx, exists := p.cache[ref]; exists {
+			p.cacheNodes[oldIdx] = cn
+		} else {
+			p.cache[ref] = len(p.cacheNodes)
+			p.cacheNodes = append(p.cacheNodes, cn)
+		}
+	}
 	p.includeSensitive = includeSensitive
 	p.mu.Unlock()
 }

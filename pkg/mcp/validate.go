@@ -177,7 +177,13 @@ func validateNestedObject(toolName, prefix string, schema map[string]any, obj ma
 			return invalidArgErr(toolName, prefix+"."+req, "is required")
 		}
 	}
+	addlBool, hasAddlBool := schema["additionalProperties"].(bool)
 	addlSchema, hasAddlMap := schema["additionalProperties"].(map[string]any)
+	propNames := make([]string, 0, len(props))
+	for k := range props {
+		propNames = append(propNames, k)
+	}
+	sort.Strings(propNames)
 	for k, v := range obj {
 		if v == nil {
 			continue
@@ -191,6 +197,15 @@ func validateNestedObject(toolName, prefix string, schema map[string]any, obj ma
 		} else if hasAddlMap {
 			if err := validatePropValue(toolName, prefix+"."+k, addlSchema, v); err != nil {
 				return err
+			}
+		} else if !(hasAddlBool && addlBool) && len(props) > 0 {
+			hint := ""
+			if suggestion := nearestKey(k, propNames); suggestion != "" {
+				hint = fmt.Sprintf(" (did you mean %q?)", suggestion)
+			}
+			return &kite.KiteError{
+				Code:    kite.ErrCodeInvalidArg,
+				Message: fmt.Sprintf("%s: unknown parameter %q%s", toolName, prefix+"."+k, hint),
 			}
 		}
 	}

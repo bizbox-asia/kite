@@ -15,11 +15,46 @@ type fillField struct {
 	Value string `json:"value"`
 }
 
-// actExpectArg decodes the act tool's nested expect object, where timeout_ms is
-// expressed in milliseconds and converted to ExpectOptions.Timeout.
+// actExpectArg decodes the act tool's nested expect object, preserving
+// presence for count/value/timeout_ms and defaulting ref to act's ref.
 type actExpectArg struct {
-	kite.ExpectOptions
-	TimeoutMs float64 `json:"timeout_ms"`
+	Selector  string   `json:"selector"`
+	Count     *int     `json:"count"`
+	Text      string   `json:"text"`
+	Ref       string   `json:"ref"`
+	Value     *string  `json:"value"`
+	Visible   *bool    `json:"visible"`
+	Enabled   *bool    `json:"enabled"`
+	Checked   *bool    `json:"checked"`
+	Frame     string   `json:"frame"`
+	TimeoutMs *float64 `json:"timeout_ms"`
+}
+
+func (a actExpectArg) toExpectOptions(defaultRef string) kite.ExpectOptions {
+	opts := kite.ExpectOptions{
+		Selector: a.Selector,
+		Text:     a.Text,
+		Ref:      a.Ref,
+		Visible:  a.Visible,
+		Enabled:  a.Enabled,
+		Checked:  a.Checked,
+		Frame:    a.Frame,
+	}
+	if a.Count != nil {
+		opts.Count = *a.Count
+		opts.HasCount = true
+	}
+	if a.Value != nil {
+		opts.Value = *a.Value
+		opts.HasValue = true
+	}
+	if a.TimeoutMs != nil && *a.TimeoutMs > 0 {
+		opts.Timeout = time.Duration(*a.TimeoutMs * float64(time.Millisecond))
+	}
+	if opts.Ref == "" && opts.Selector == "" && opts.Text == "" {
+		opts.Ref = defaultRef
+	}
+	return opts
 }
 
 // callExtraInteract handles navigation, input and form tools: go_back,
@@ -370,6 +405,15 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		var opts kite.ActOptions
 		opts.Ref, _ = args["ref"].(string)
 		opts.Value, _ = args["value"].(string)
+		selArg, _ := args["selector"].(string)
+		textArg, _ := args["text"].(string)
+		if opts.Ref == "" && (selArg != "" || textArg != "") {
+			resolved, rErr := p.ResolveTargetRef(ctx, "", selArg, textArg)
+			if rErr != nil {
+				return toolError(rErr), true, nil
+			}
+			opts.Ref = resolved
+		}
 		if raw, ok := args["force"]; ok && raw != nil {
 			force, isBool := raw.(bool)
 			if !isBool {
@@ -382,13 +426,11 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			if err != nil {
 				return toolError(err), true, nil
 			}
-			if exp.TimeoutMs < 0 {
+			if exp.TimeoutMs != nil && *exp.TimeoutMs < 0 {
 				return toolError(errors.New("act: expect.timeout_ms must be > 0")), true, nil
 			}
-			if exp.TimeoutMs > 0 {
-				exp.ExpectOptions.Timeout = time.Duration(exp.TimeoutMs * float64(time.Millisecond))
-			}
-			opts.Expect = &exp.ExpectOptions
+			eo := exp.toExpectOptions(opts.Ref)
+			opts.Expect = &eo
 		}
 		if raw, ok := args["timeout_ms"]; ok && raw != nil {
 			ms, isNum := numberArg(args, "timeout_ms")
@@ -405,12 +447,32 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			}
 			opts.Snapshot = v
 		}
+		if sm, _ := args["snapshot_mode"].(string); sm != "" {
+			switch sm {
+			case "none":
+				opts.Snapshot = false
+			case "diff":
+				opts.DiffOnly = true
+			case "compact":
+				opts.SnapshotOptions = &kite.SnapshotOptions{Compact: true, IncludeSensitiveValues: s.opts.IncludeSecrets}
+			case "interactive":
+				opts.SnapshotOptions = &kite.SnapshotOptions{Mode: "interactive", IncludeSensitiveValues: s.opts.IncludeSecrets}
+			case "full":
+				opts.SnapshotOptions = &kite.SnapshotOptions{Mode: "full", IncludeSensitiveValues: s.opts.IncludeSecrets}
+			}
+		} else {
+			opts.SnapshotOptions = &kite.SnapshotOptions{IncludeSensitiveValues: s.opts.IncludeSecrets}
+		}
 		if raw, ok := args["max_chars"]; ok && raw != nil {
 			n, isNum := numberArg(args, "max_chars")
 			if !isNum || n < 0 {
 				return toolError(errors.New("act: max_chars must be >= 0")), true, nil
 			}
 			opts.MaxChars = int(n)
+		}
+		maxInline, miErr := parseMaxInlineArg(args)
+		if miErr != nil {
+			return toolError(miErr), true, nil
 		}
 		res, err := p.Act(ctx, action, opts)
 		if err != nil {
@@ -423,9 +485,152 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			}
 			return toolError(errors.New(msg)), true, nil
 		}
+		if !s.opts.IncludeSecrets {
+			for i := range res.ConsoleErrors {
+				res.ConsoleErrors[i] = redactConsoleEntry(res.ConsoleErrors[i])
+			}
+			for i := range res.NetworkErrors {
+				res.NetworkErrors[i] = redactNetworkEntry(res.NetworkErrors[i])
+			}
+		}
+		if len(res.Snapshot) > maxInline {
+			if savedPath, wErr := s.pathPolicy().WriteFile(fmt.Sprintf("snapshots/act-%d.txt", time.Now().UnixNano()), []byte(res.Snapshot)); wErr == nil {
+				res.Snapshot = fmt.Sprintf("Saved to %s (%d bytes)", savedPath, len(res.Snapshot))
+			}
+		}
 		result := jsonText(res)
 		result.StructuredContent = res
 		return result, true, nil
+
+	case "batch":
+		type batchStep struct {
+			Tool string         `json:"tool"`
+			Args map[string]any `json:"args"`
+		}
+		steps, err := decodeArg[[]batchStep](args, "steps")
+		if err != nil {
+			return toolError(fmt.Errorf("batch: steps: %w", err)), true, nil
+		}
+		if len(steps) == 0 || len(steps) > 25 {
+			return toolError(&kite.KiteError{Code: kite.ErrCodeInvalidArg, Message: "batch: steps must contain 1..25 items"}), true, nil
+		}
+		stopOnErr := true
+		if v, ok := args["stop_on_error"].(bool); ok {
+			stopOnErr = v
+		}
+		wantSnap := true
+		if v, ok := args["snapshot"].(bool); ok {
+			wantSnap = v
+		}
+		snapMode := stringOr(args, "snapshot_mode", "compact")
+		if snapMode == "none" {
+			wantSnap = false
+		}
+		maxInline, miErr := parseMaxInlineArg(args)
+		if miErr != nil {
+			return toolError(miErr), true, nil
+		}
+		allowed := map[string]bool{
+			"navigate": true, "click": true, "fill": true, "type": true,
+			"press_key": true, "select_option": true, "hover": true, "scroll": true,
+			"wait": true, "expect": true, "fill_form": true, "act": true,
+		}
+		for i, st := range steps {
+			if !allowed[st.Tool] {
+				return toolError(&kite.KiteError{Code: kite.ErrCodeInvalidArg, Message: fmt.Sprintf("batch: step %d tool %q is not allowed", i, st.Tool)}), true, nil
+			}
+			tl, ok := s.toolByName(st.Tool)
+			if !ok {
+				return toolError(&kite.KiteError{Code: kite.ErrCodeInvalidArg, Message: fmt.Sprintf("batch: unknown tool %q", st.Tool)}), true, nil
+			}
+			if st.Args == nil {
+				st.Args = map[string]any{}
+			}
+			if vErr := validateToolArgs(tl, st.Args); vErr != nil {
+				return toolError(vErr), true, nil
+			}
+		}
+
+		b, err := s.ensureBrowser(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		seqBefore := b.LatestSeq()
+		stepResults := make([]map[string]any, 0, len(steps))
+		allOK := true
+		for i, st := range steps {
+			t0 := time.Now()
+			stArgs := st.Args
+			if stArgs == nil {
+				stArgs = map[string]any{}
+			}
+			r, rpcErr := s.callTool(ctx, st.Tool, stArgs)
+			dur := time.Since(t0).Milliseconds()
+			okStep := rpcErr == nil && !r.IsError
+			entry := map[string]any{
+				"index":       i,
+				"tool":        st.Tool,
+				"ok":          okStep,
+				"duration_ms": dur,
+			}
+			if rpcErr != nil {
+				entry["error"] = scrubErrorText(rpcErr.Message)
+				allOK = false
+			} else if r.IsError {
+				msg := ""
+				if len(r.Content) > 0 {
+					msg = r.Content[0].Text
+				}
+				entry["error"] = scrubErrorText(msg)
+				allOK = false
+			} else if len(r.Content) > 0 {
+				entry["result"] = r.Content[0].Text
+			}
+			stepResults = append(stepResults, entry)
+			if !okStep && stopOnErr {
+				break
+			}
+		}
+
+		var snapText string
+		if wantSnap {
+			if p, pErr := s.currentPage(ctx); pErr == nil {
+				sOpts := kite.SnapshotOptions{IncludeSensitiveValues: s.opts.IncludeSecrets}
+				switch snapMode {
+				case "compact":
+					sOpts.Compact = true
+				case "interactive":
+					sOpts.Mode = "interactive"
+				case "diff":
+					sOpts.Diff = true
+				}
+				if snap, sErr := p.Snapshot(ctx, sOpts); sErr == nil {
+					snapText = snap.String()
+					if len(snapText) > maxInline {
+						if savedPath, wErr := s.pathPolicy().WriteFile(fmt.Sprintf("snapshots/batch-%d.txt", time.Now().UnixNano()), []byte(snapText)); wErr == nil {
+							snapText = fmt.Sprintf("Saved to %s (%d bytes)", savedPath, len(snapText))
+						}
+					}
+				}
+			}
+		}
+
+		obs := b.ObserveWithContext(ctx, seqBefore, false)
+		if !s.opts.IncludeSecrets {
+			redactObserveResult(&obs)
+		}
+		payload := map[string]any{
+			"ok":       allOK,
+			"steps":    stepResults,
+			"snapshot": snapText,
+			"observe":  obs,
+		}
+		out := jsonText(payload)
+		out.StructuredContent = payload
+		if !allOK {
+			out.IsError = true
+		}
+		return out, true, nil
 
 	}
 	return ToolResult{}, false, nil

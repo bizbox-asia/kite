@@ -57,11 +57,14 @@ type Page struct {
 	screencastOn     bool
 	screencastFormat string
 	screencastFrames []string
+	screencastBytes  int
 
-	heapMu     sync.Mutex
-	heapOn     bool
-	heapChunks []string
-	heapDone   chan struct{}
+	heapMu        sync.Mutex
+	heapOn        bool
+	heapChunks    []string
+	heapBytes     int
+	heapTruncated bool
+	heapDone      chan struct{}
 
 	seedMu       sync.Mutex
 	storageSeeds []storageSeed
@@ -201,6 +204,9 @@ func (p *Page) waitLoader(ctx context.Context, loaderID string) error {
 	for {
 		got, err := p.frameLoaderID(ctx)
 		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrPageClosed) {
+				return err
+			}
 			return nil
 		}
 		if got == loaderID {

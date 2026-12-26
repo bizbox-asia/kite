@@ -364,7 +364,7 @@ fmt.Printf("detected=%v provider=%s bypass=%s handoff=%v\n",
 
 ## MCP Tools Overview
 
-Kite exposes **74 tools** with full JSON schemas and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). See [`docs/TOOLS.md`](docs/TOOLS.md) for the complete reference.
+Kite exposes **75 tools** with full JSON schemas and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). See [`docs/TOOLS.md`](docs/TOOLS.md) for the complete reference.
 
 | Category | Tools |
 | :--- | :--- |

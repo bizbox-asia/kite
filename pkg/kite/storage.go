@@ -352,6 +352,12 @@ func (p *Page) LoadState(ctx context.Context, path string) error {
 	if err != nil {
 		return err
 	}
+	return p.LoadStateBytes(ctx, b)
+}
+
+// LoadStateBytes restores cookies and per-origin web storage from raw JSON bytes.
+func (p *Page) LoadStateBytes(ctx context.Context, b []byte) error {
+	const maxStateBytes = 10 * 1024 * 1024
 	if len(b) > maxStateBytes {
 		return fmt.Errorf("load state: file exceeds %d bytes", maxStateBytes)
 	}

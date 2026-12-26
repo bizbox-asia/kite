@@ -88,11 +88,20 @@ func (p *Page) StopScreencast(ctx context.Context, dir string) ([]string, error)
 	}
 	p.screencastOn = false
 	frames := p.screencastFrames
+	bytesCount := p.screencastBytes
 	format := p.screencastFormat
 	p.screencastFrames = nil
+	p.screencastBytes = 0
 	p.screencastMu.Unlock()
 
 	if err := p.b.conn.Call(ctx, p.SessionID, "Page.stopScreencast", nil, nil); err != nil {
+		p.screencastMu.Lock()
+		if !p.screencastOn && len(p.screencastFrames) == 0 {
+			p.screencastOn = true
+			p.screencastFrames = frames
+			p.screencastBytes = bytesCount
+		}
+		p.screencastMu.Unlock()
 		return nil, err
 	}
 	if dir == "" {
@@ -129,12 +138,9 @@ func (b *Browser) collectScreencastFrame(sessionID string, raw json.RawMessage) 
 	if p := b.pageForSession(sessionID); p != nil {
 		p.screencastMu.Lock()
 		if p.screencastOn && len(p.screencastFrames) < maxScreencastFrames {
-			totalBytes := 0
-			for _, f := range p.screencastFrames {
-				totalBytes += len(f)
-			}
-			if totalBytes+len(e.Data) <= maxScreencastBytes {
+			if p.screencastBytes+len(e.Data) <= maxScreencastBytes {
 				p.screencastFrames = append(p.screencastFrames, e.Data)
+				p.screencastBytes += len(e.Data)
 			}
 		}
 		p.screencastMu.Unlock()

@@ -202,8 +202,12 @@ func (p *Page) elementCenter(ctx context.Context, ref string, force bool) (float
 		if (el.closest && el.closest('[aria-hidden="true"]')) return { reason: 'aria-hidden' };
 		let r = el.getBoundingClientRect();
 		if (r.width === 0 && r.height === 0) return { reason: 'zero-size' };
-		el.scrollIntoView({ block: 'center', inline: 'center' });
-		r = el.getBoundingClientRect();
+		const vw = window.innerWidth || document.documentElement.clientWidth || 0;
+		const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+		if (r.top < 0 || r.left < 0 || r.bottom > vh || r.right > vw) {
+			el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' });
+			r = el.getBoundingClientRect();
+		}
 		let x = r.left + r.width / 2;
 		let y = r.top + r.height / 2;
 		let win = el.ownerDocument && el.ownerDocument.defaultView;
@@ -229,21 +233,29 @@ func (p *Page) elementCenter(ctx context.Context, ref string, force bool) (float
 				}
 				return tag + id + cls;
 			};
+			const deepElementFromPoint = (rootDoc, x0, y0) => {
+				let cur = rootDoc.elementFromPoint
+					? rootDoc.elementFromPoint(x0, y0)
+					: (rootDoc.elementsFromPoint ? rootDoc.elementsFromPoint(x0, y0)[0] : null);
+				while (cur && cur.shadowRoot && cur.shadowRoot.elementFromPoint) {
+					const inner = cur.shadowRoot.elementFromPoint(x0, y0);
+					if (!inner || inner === cur) break;
+					cur = inner;
+				}
+				return cur;
+			};
 			let doc = el.ownerDocument || document;
 			let view = doc.defaultView || window;
 			let px = r.left + r.width / 2;
 			let py = r.top + r.height / 2;
 			let expected = el;
 			while (true) {
-				const top = doc.elementFromPoint
-					? doc.elementFromPoint(px, py)
-					: (doc.elementsFromPoint ? doc.elementsFromPoint(px, py)[0] : null);
+				const top = deepElementFromPoint(doc, px, py);
 				if (!top) return { reason: 'obscured by unknown' };
 				const ok = top === expected ||
 					(expected.contains && expected.contains(top)) ||
 					(top.contains && top.contains(expected)) ||
 					(top.control && top.control === expected) ||
-					(top.shadowRoot && top.shadowRoot.contains(expected)) ||
 					(top.getRootNode && top.getRootNode().host === expected);
 				if (!ok) return { reason: 'obscured by ' + describe(top) };
 				if (view === window) break;
