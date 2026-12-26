@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite: Go Browser Automation & 71-Tool MCP Server" width="760" />
+<img src="../assets/kite-hero.jpg" alt="Kite: Go Browser Automation & 71-Tool MCP Server" width="760" />
 
 # Kite
 
 **Lõi tự động hóa trình duyệt viết bằng Go và MCP server 71 tool xây dựng trên Chrome DevTools Protocol (CDP).**
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#tổng-quan-71-mcp-tool) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#yêu-cầu-hệ-thống) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#yêu-cầu-hệ-thống)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](../../go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](../../LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#tổng-quan-71-mcp-tool) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#yêu-cầu-hệ-thống) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#yêu-cầu-hệ-thống)
 
-[Tại sao chọn Kite](#-tại-sao-chọn-kite) · [Benchmark](#-benchmark) · [Năng lực lõi](#-năng-lực-lõi) · [Cài đặt nhanh](#-cài-đặt-nhanh) · [Doctor](#doctor) · [Cấu hình MCP](#-cấu-hình-mcp-client) · [Go SDK](#-dùng-từ-go) · [71 MCP Tool](#-tổng-quan-71-mcp-tool)
+[Tại sao chọn Kite](#-tại-sao-chọn-kite) · [Benchmark](#-benchmark) · [Năng lực lõi](#-năng-lực-lõi) · [Cài đặt nhanh](#-cài-đặt-nhanh) · [Tính năng](../../FEATURES.vi.md) · [Doctor](#doctor) · [Cấu hình MCP](#-cấu-hình-mcp-client) · [Go SDK](#-dùng-từ-go) · [71 MCP Tool](#-tổng-quan-71-mcp-tool)
 
-[English](README.md) · **Tiếng Việt** · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
+[English](../../README.md) · **Tiếng Việt** · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [한국어](../ko/README.md) · [Bahasa Indonesia](../id/README.md) · [Español](../es/README.md) · [Français](../fr/README.md) · [Deutsch](../de/README.md) · [Português](../pt-BR/README.md) · [Русский](../ru/README.md)
 
 </div>
 
@@ -32,7 +32,7 @@ Kite là một binary Go tĩnh duy nhất giao tiếp trực tiếp với Chromi
 
 <div align="center">
 
-<img src="docs/assets/kite-architecture.jpg" alt="Kite Architecture & Performance Benchmarks" width="760" />
+<img src="../assets/kite-architecture.jpg" alt="Kite Architecture & Performance Benchmarks" width="760" />
 
 </div>
 
@@ -40,7 +40,7 @@ Kite là một binary Go tĩnh duy nhất giao tiếp trực tiếp với Chromi
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Benchmark" width="760" />
+<img src="../assets/kite-vs-browseros.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Benchmark" width="760" />
 
 </div>
 
@@ -58,13 +58,13 @@ Tái dùng **1 tab** trên **15 repository GitHub live** (30 bước: `navigate`
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros-full.jpg" alt="Bảng so sánh Benchmark đầy đủ Kite (Go) vs BrowserOS neo (Rust)" width="760" />
+<img src="../assets/kite-vs-browseros-full.jpg" alt="Bảng so sánh Benchmark đầy đủ Kite (Go) vs BrowserOS neo (Rust)" width="760" />
 
 </div>
 
 ### Microbenchmark & Obstacle Course
 
-Đo trên Windows 10 (2× Intel Xeon E5-2697 v2, 24 core / 48 logical), Go 1.27.5, Chrome 159.0.8154.113 headless, fixture local qua `httptest`. Thấp hơn là tốt hơn. Chi tiết đầy đủ và lệnh tái lập xem tại [`docs/BENCHMARK.vi.md`](docs/BENCHMARK.vi.md).
+Đo trên Windows 10 (2× Intel Xeon E5-2697 v2, 24 core / 48 logical), Go 1.27.5, Chrome 159.0.8154.113 headless, fixture local qua `httptest`. Thấp hơn là tốt hơn. Chi tiết đầy đủ và lệnh tái lập xem tại [`docs/BENCHMARK.vi.md`](../BENCHMARK.vi.md).
 
 | Thao tác | Kite | Đối chiếu | Tỉ lệ |
 | :--- | ---: | ---: | ---: |
@@ -82,6 +82,8 @@ Tái dùng **1 tab** trên **15 repository GitHub live** (30 bước: `navigate`
 
 ## Năng lực lõi
 
+> Xem đầy đủ danh sách tính năng & lộ trình (`#72–#87`): **[FEATURES.vi.md](../../FEATURES.vi.md)**
+
 - **Tiết kiệm token với `read` & `snapshot`**: hỗ trợ `offset`, `max_chars`, `max_inline`, `save_to`, kèm cắt tỉa phần tử ẩn (`<details>` đóng, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
 - **Kiểm tra khả năng tương tác & `wait` tổ hợp**: hit-test che khuất (`pointer-events`/`inert`) trước khi click; `wait` ghép điều kiện AND (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, custom JS).
 - **Iframe, Shadow DOM & mock route không block**: ref ổn định xuyên Shadow DOM và cây frame (`snapshot {frame}`); `route` theo glob (`fulfill`/`abort`/`continue`, `delay_ms` độc lập).
@@ -92,7 +94,7 @@ Tái dùng **1 tab** trên **15 repository GitHub live** (30 bước: `navigate`
 
 ## Yêu cầu hệ thống
 
-- **Go 1.27.5+** (xem [`go.mod`](go.mod))
+- **Go 1.27.5+** (xem [`go.mod`](../../go.mod))
 - Trình duyệt họ Chromium: **Chrome**, **Brave**, **Edge** hoặc **Chromium** (tự nhận diện, hoặc đặt `KITE_BROWSER`)
 - Tùy chọn: `lighthouse` (cho `lighthouse_audit`), `ffmpeg` (cho `screencast_stop` với `video: true`; cấu hình qua `KITE_FFMPEG` và `KITE_FFMPEG_ENCODER`)
 
@@ -362,7 +364,7 @@ fmt.Printf("detected=%v provider=%s bypass=%s handoff=%v\n",
 
 ## Tổng quan 71 MCP Tool
 
-Kite cung cấp **71 MCP tool** kèm đầy đủ JSON schema và annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). Xem tài liệu chi tiết tại [`docs/TOOLS.md`](docs/TOOLS.md).
+Kite cung cấp **71 MCP tool** kèm đầy đủ JSON schema và annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). Xem tài liệu chi tiết tại [`docs/TOOLS.md`](../TOOLS.md).
 
 | Nhóm | Công cụ |
 | :--- | :--- |
@@ -385,7 +387,7 @@ Mặc định Kite **không bao giờ tự động vượt challenge**: `bypass_
 
 <div align="center">
 
-<img src="docs/assets/kite-stealth-security.jpg" alt="Built for Stealth & Zero-Trust Automation" width="760" />
+<img src="../assets/kite-stealth-security.jpg" alt="Built for Stealth & Zero-Trust Automation" width="760" />
 
 </div>
 
@@ -462,10 +464,10 @@ kite/
 
 ## Tài liệu
 
-- [`docs/BENCHMARK.vi.md`](docs/BENCHMARK.vi.md) ([English](docs/BENCHMARK.md)): bộ benchmark đầy đủ, phương pháp đo và lệnh tái lập
-- [`docs/TOOLS.md`](docs/TOOLS.md): tham chiếu 71 MCP tool sinh tự động (`go run ./cmd/gendocs`)
-- [`docs/CHANGELOG.md`](docs/CHANGELOG.md): lịch sử phiên bản
-- [`docs/CONTRIBUTING.vi.md`](docs/CONTRIBUTING.vi.md) ([English](docs/CONTRIBUTING.md)): hướng dẫn báo lỗi, đóng góp, build và chạy kiểm tra trước khi mở PR
+- [`docs/BENCHMARK.vi.md`](../BENCHMARK.vi.md) ([English](../BENCHMARK.md)): bộ benchmark đầy đủ, phương pháp đo và lệnh tái lập
+- [`docs/TOOLS.md`](../TOOLS.md): tham chiếu 71 MCP tool sinh tự động (`go run ./cmd/gendocs`)
+- [`docs/CHANGELOG.md`](../CHANGELOG.md): lịch sử phiên bản
+- [`docs/CONTRIBUTING.vi.md`](../CONTRIBUTING.vi.md) ([English](../CONTRIBUTING.md)): hướng dẫn báo lỗi, đóng góp, build và chạy kiểm tra trước khi mở PR
 - [`examples/README.vi.md`](examples/README.vi.md) ([English](examples/README.md)): demo Go SDK chạy được: thông tin sách, thông tin phim và tin tức
 
 ---
@@ -482,4 +484,4 @@ Các dự án mã nguồn mở cùng bộ của [Bizbox.asia](https://github.com
 
 ## Bản quyền
 
-Phát hành theo giấy phép [PolyForm Noncommercial License 1.0.0](LICENSE) (miễn phí cho mục đích phi thương mại, cá nhân, học tập và nghiên cứu). Để cấp phép sử dụng thương mại, vui lòng liên hệ [Bizbox.asia](https://bizbox.asia). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+Phát hành theo giấy phép [PolyForm Noncommercial License 1.0.0](../../LICENSE) (miễn phí cho mục đích phi thương mại, cá nhân, học tập và nghiên cứu). Để cấp phép sử dụng thương mại, vui lòng liên hệ [Bizbox.asia](https://bizbox.asia). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

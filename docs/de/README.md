@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite: Go Browser-Automatisierung & 71-Tool MCP-Server" width="760" />
+<img src="../assets/kite-hero.jpg" alt="Kite: Go Browser-Automatisierung & 71-Tool MCP-Server" width="760" />
 
 # Kite
 
 **Go Browser-Automatisierungs-Core und MCP-Server mit 71 Tools auf Chrome DevTools Protocol (CDP).**
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#übersicht-der-71-mcp-tools) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#voraussetzungen) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#voraussetzungen)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](../../go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](../../LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#übersicht-der-71-mcp-tools) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#voraussetzungen) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#voraussetzungen)
 
 [Warum Kite](#-warum-kite) · [Benchmarks](#-benchmarks) · [Funktionen](#-kernfunktionen) · [Schnellstart](#-schnellstart) · [Doctor](#-doctor) · [MCP Setup](#-mcp-client-konfiguration) · [Go SDK](#-go-sdk) · [71 MCP Tools](#-übersicht-der-71-mcp-tools)
 
-[English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · **Deutsch** · [Português](README.pt-BR.md) · [Русский](README.ru.md)
+[English](../../README.md) · [Tiếng Việt](../vi/README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [한국어](../ko/README.md) · [Bahasa Indonesia](../id/README.md) · [Español](../es/README.md) · [Français](../fr/README.md) · **Deutsch** · [Português](../pt-BR/README.md) · [Русский](../ru/README.md)
 
 </div>
 
@@ -32,7 +32,7 @@ Kite ist ein einzelnes statisches Go-Binary, das **WebSocket oder Pipe CDP** dir
 
 <div align="center">
 
-<img src="docs/assets/kite-architecture.jpg" alt="Kite Architektur & Performance-Benchmarks" width="760" />
+<img src="../assets/kite-architecture.jpg" alt="Kite Architektur & Performance-Benchmarks" width="760" />
 
 </div>
 
@@ -40,7 +40,7 @@ Kite ist ein einzelnes statisches Go-Binary, das **WebSocket oder Pipe CDP** dir
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Benchmark" width="760" />
+<img src="../assets/kite-vs-browseros.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Benchmark" width="760" />
 
 </div>
 
@@ -58,13 +58,13 @@ Beim **Wiederverwenden eines Tabs** über **15 Live-GitHub-Repositories** (30 Sc
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
+<img src="../assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
 
 </div>
 
 ### Mikrobenchmarks & Obstacle Course
 
-Gemessen unter Windows 10 (2× Intel Xeon E5-2697 v2, 24 Kerne / 48 Threads), Go 1.27.5, Headless Chrome 159.0.8154.113, lokale `httptest`-Fixtures (kleiner = besser). Details in [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)).
+Gemessen unter Windows 10 (2× Intel Xeon E5-2697 v2, 24 Kerne / 48 Threads), Go 1.27.5, Headless Chrome 159.0.8154.113, lokale `httptest`-Fixtures (kleiner = besser). Details in [`docs/BENCHMARK.md`](../BENCHMARK.md) ([Tiếng Việt](../BENCHMARK.vi.md)).
 
 | Operation | Kite | Vergleich | Faktor |
 | :--- | ---: | ---: | :--- |
@@ -80,6 +80,8 @@ Gemessen unter Windows 10 (2× Intel Xeon E5-2697 v2, 24 Kerne / 48 Threads), Go
 
 ## Kernfunktionen
 
+> Full feature overview & roadmap: **[Features](../../FEATURES.md)**
+
 - **Token-effizientes `read` & `snapshot`**: `offset`, `max_chars`, `max_inline`, `save_to` und Sichtbarkeits-Pruning (`<details>`, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
 - **Actionability & komponierbare `wait`-Prädikate**: Okklusions-Hit-Test (`pointer-events`/`inert`) vor Klicks; AND-verknüpftes `wait` (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, Custom-JS).
 - **Iframes, Shadow DOM & Route-Mocking**: stabile Refs über Shadow DOM & Frame-Bäume (`snapshot {frame}`); Glob-`route` (`fulfill`/`abort`/`continue`, nicht-blockierendes `delay_ms`).
@@ -90,7 +92,7 @@ Gemessen unter Windows 10 (2× Intel Xeon E5-2697 v2, 24 Kerne / 48 Threads), Go
 
 ## Voraussetzungen
 
-- **Go 1.27.5+** (siehe [`go.mod`](go.mod))
+- **Go 1.27.5+** (siehe [`go.mod`](../../go.mod))
 - Chromium-Browser: **Chrome**, **Brave**, **Edge** oder **Chromium** (automatisch erkannt oder via `KITE_BROWSER`)
 - Optional: `lighthouse` (`lighthouse_audit`), `ffmpeg` (`screencast_stop` mit `video: true`; `KITE_FFMPEG`, `KITE_FFMPEG_ENCODER`)
 
@@ -258,7 +260,7 @@ func main() {
 
 ## Übersicht der 71 MCP-Tools
 
-Vollständige Referenz in [`docs/TOOLS.md`](docs/TOOLS.md).
+Vollständige Referenz in [`docs/TOOLS.md`](../TOOLS.md).
 
 | Kategorie | Tools |
 | :--- | :--- |
@@ -277,7 +279,7 @@ Vollständige Referenz in [`docs/TOOLS.md`](docs/TOOLS.md).
 
 <div align="center">
 
-<img src="docs/assets/kite-stealth-security.jpg" alt="Entwickelt für Stealth & Zero-Trust-Automatisierung" width="760" />
+<img src="../assets/kite-stealth-security.jpg" alt="Entwickelt für Stealth & Zero-Trust-Automatisierung" width="760" />
 
 </div>
 
@@ -299,4 +301,4 @@ Teil des Open-Source-Ökosystems von [Bizbox.asia](https://github.com/bizbox-asi
 
 ## Lizenz
 
-Veröffentlicht unter der [PolyForm Noncommercial License 1.0.0](LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+Veröffentlicht unter der [PolyForm Noncommercial License 1.0.0](../../LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

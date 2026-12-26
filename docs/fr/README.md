@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite: Automatisation navigateur en Go et serveur MCP 71 outils" width="760" />
+<img src="../assets/kite-hero.jpg" alt="Kite: Automatisation navigateur en Go et serveur MCP 71 outils" width="760" />
 
 # Kite
 
 **Moteur d'automatisation navigateur en Go et serveur MCP de 71 outils sur Chrome DevTools Protocol (CDP).**
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#aperçu-des-71-outils-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#prérequis) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#prérequis)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](../../go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](../../LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#aperçu-des-71-outils-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#prérequis) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#prérequis)
 
 [Pourquoi Kite](#-pourquoi-kite) · [Benchmarks](#-benchmarks) · [Capacités](#-capacités-clés) · [Démarrage](#-démarrage-rapide) · [Doctor](#-doctor) · [Config MCP](#-configuration-des-clients-mcp) · [Go SDK](#-go-sdk) · [71 Outils MCP](#-aperçu-des-71-outils-mcp)
 
-[English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · **Français** · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
+[English](../../README.md) · [Tiếng Việt](../vi/README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [한국어](../ko/README.md) · [Bahasa Indonesia](../id/README.md) · [Español](../es/README.md) · **Français** · [Deutsch](../de/README.md) · [Português](../pt-BR/README.md) · [Русский](../ru/README.md)
 
 </div>
 
@@ -32,7 +32,7 @@ Kite est un unique binaire Go statique qui communique en **WebSocket ou Pipe CDP
 
 <div align="center">
 
-<img src="docs/assets/kite-architecture.jpg" alt="Architecture et Benchmarks Kite" width="760" />
+<img src="../assets/kite-architecture.jpg" alt="Architecture et Benchmarks Kite" width="760" />
 
 </div>
 
@@ -40,7 +40,7 @@ Kite est un unique binaire Go statique qui communique en **WebSocket ou Pipe CDP
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros.jpg" alt="Benchmark Kite (Go) vs BrowserOS neo (Rust)" width="760" />
+<img src="../assets/kite-vs-browseros.jpg" alt="Benchmark Kite (Go) vs BrowserOS neo (Rust)" width="760" />
 
 </div>
 
@@ -58,7 +58,7 @@ En réutilisant **un seul onglet** sur **15 dépôts GitHub réels** (30 étapes
 
 ### Microbenchmarks & Obstacle Course
 
-Mesuré sous Windows 10 (2× Intel Xeon E5-2697 v2, 24 cœurs / 48 threads), Go 1.27.5, Chrome headless 159.0.8154.113, fixtures locales `httptest` (plus bas = mieux). Détails dans [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)).
+Mesuré sous Windows 10 (2× Intel Xeon E5-2697 v2, 24 cœurs / 48 threads), Go 1.27.5, Chrome headless 159.0.8154.113, fixtures locales `httptest` (plus bas = mieux). Détails dans [`docs/BENCHMARK.md`](../BENCHMARK.md) ([Tiếng Việt](../BENCHMARK.vi.md)).
 
 | Opération | Kite | Référence | Gain |
 | :--- | ---: | ---: | :--- |
@@ -84,7 +84,7 @@ Mesuré sous Windows 10 (2× Intel Xeon E5-2697 v2, 24 cœurs / 48 threads), Go 
 
 ## Prérequis
 
-- **Go 1.27.5+** (voir [`go.mod`](go.mod))
+- **Go 1.27.5+** (voir [`go.mod`](../../go.mod))
 - Navigateur Chromium : **Chrome**, **Brave**, **Edge** ou **Chromium** (autodétecté ou via `KITE_BROWSER`)
 - Optionnel : `lighthouse` (`lighthouse_audit`), `ffmpeg` (`screencast_stop` avec `video: true` ; `KITE_FFMPEG`, `KITE_FFMPEG_ENCODER`)
 
@@ -252,7 +252,7 @@ func main() {
 
 ## Aperçu des 71 outils MCP
 
-Référence complète dans [`docs/TOOLS.md`](docs/TOOLS.md).
+Référence complète dans [`docs/TOOLS.md`](../TOOLS.md).
 
 | Catégorie | Outils |
 | :--- | :--- |
@@ -271,7 +271,7 @@ Référence complète dans [`docs/TOOLS.md`](docs/TOOLS.md).
 
 <div align="center">
 
-<img src="docs/assets/kite-stealth-security.jpg" alt="Conçu pour l'automatisation furtive et Zero-Trust" width="760" />
+<img src="../assets/kite-stealth-security.jpg" alt="Conçu pour l'automatisation furtive et Zero-Trust" width="760" />
 
 </div>
 
@@ -293,4 +293,4 @@ Référence complète dans [`docs/TOOLS.md`](docs/TOOLS.md).
 
 ## Licence
 
-Sous licence [PolyForm Noncommercial License 1.0.0](LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+Sous licence [PolyForm Noncommercial License 1.0.0](../../LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

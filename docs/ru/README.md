@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite: Автоматизация браузера на Go и MCP-сервер с 71 инструментом" width="760" />
+<img src="../assets/kite-hero.jpg" alt="Kite: Автоматизация браузера на Go и MCP-сервер с 71 инструментом" width="760" />
 
 # Kite
 
 **Ядро автоматизации браузера на Go и MCP-сервер с 71 инструментом на Chrome DevTools Protocol (CDP).**
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#обзор-71-инструмента-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#требования) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#требования)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](../../go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](../../LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#обзор-71-инструмента-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#требования) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#требования)
 
 [Почему Kite](#-почему-kite) · [Бенчмарки](#-бенчмарки) · [Возможности](#-ключевые-возможности) · [Быстрый старт](#-быстрый-старт) · [Doctor](#-doctor) · [Настройка MCP](#-настройка-mcp-клиентов) · [Go SDK](#-go-sdk) · [71 Инструмент MCP](#-обзор-71-инструмента-mcp)
 
-[English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · **Русский**
+[English](../../README.md) · [Tiếng Việt](../vi/README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [한국어](../ko/README.md) · [Bahasa Indonesia](../id/README.md) · [Español](../es/README.md) · [Français](../fr/README.md) · [Deutsch](../de/README.md) · [Português](../pt-BR/README.md) · **Русский**
 
 </div>
 
@@ -32,7 +32,7 @@ Kite: единый статический бинарник на Go, которы
 
 <div align="center">
 
-<img src="docs/assets/kite-architecture.jpg" alt="Архитектура и бенчмарки Kite" width="760" />
+<img src="../assets/kite-architecture.jpg" alt="Архитектура и бенчмарки Kite" width="760" />
 
 </div>
 
@@ -40,7 +40,7 @@ Kite: единый статический бинарник на Go, которы
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros.jpg" alt="Сравнение Kite (Go) и BrowserOS neo (Rust)" width="760" />
+<img src="../assets/kite-vs-browseros.jpg" alt="Сравнение Kite (Go) и BrowserOS neo (Rust)" width="760" />
 
 </div>
 
@@ -58,13 +58,13 @@ Kite: единый статический бинарник на Go, которы
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
+<img src="../assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
 
 </div>
 
 ### Микробенчмарки и Obstacle Course
 
-Замеры на Windows 10 (2× Intel Xeon E5-2697 v2, 24 ядра / 48 потоков), Go 1.27.5, headless Chrome 159.0.8154.113, локальные фикстуры `httptest` (чем меньше, тем лучше). Подробности в [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)).
+Замеры на Windows 10 (2× Intel Xeon E5-2697 v2, 24 ядра / 48 потоков), Go 1.27.5, headless Chrome 159.0.8154.113, локальные фикстуры `httptest` (чем меньше, тем лучше). Подробности в [`docs/BENCHMARK.md`](../BENCHMARK.md) ([Tiếng Việt](../BENCHMARK.vi.md)).
 
 | Операция | Kite | База / сравнение | Ускорение |
 | :--- | ---: | ---: | :--- |
@@ -90,7 +90,7 @@ Kite: единый статический бинарник на Go, которы
 
 ## Требования
 
-- **Go 1.27.5+** (см. [`go.mod`](go.mod))
+- **Go 1.27.5+** (см. [`go.mod`](../../go.mod))
 - Браузер на базе Chromium: **Chrome**, **Brave**, **Edge** или **Chromium** (автоопределение или `KITE_BROWSER`)
 - Опционально: `lighthouse` (`lighthouse_audit`), `ffmpeg` (`screencast_stop` с `video: true`; `KITE_FFMPEG`, `KITE_FFMPEG_ENCODER`)
 
@@ -258,7 +258,7 @@ func main() {
 
 ## Обзор 71 инструмента MCP
 
-Полный справочник в [`docs/TOOLS.md`](docs/TOOLS.md).
+Полный справочник в [`docs/TOOLS.md`](../TOOLS.md).
 
 | Категория | Инструменты |
 | :--- | :--- |
@@ -277,7 +277,7 @@ func main() {
 
 <div align="center">
 
-<img src="docs/assets/kite-stealth-security.jpg" alt="Создано для скрытной и Zero-Trust автоматизации" width="760" />
+<img src="../assets/kite-stealth-security.jpg" alt="Создано для скрытной и Zero-Trust автоматизации" width="760" />
 
 </div>
 
@@ -299,4 +299,4 @@ func main() {
 
 ## Лицензия
 
-Распространяется по лицензии [PolyForm Noncommercial License 1.0.0](LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+Распространяется по лицензии [PolyForm Noncommercial License 1.0.0](../../LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

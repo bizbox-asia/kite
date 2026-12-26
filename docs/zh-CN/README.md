@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite: Go 浏览器自动化与 71 工具 MCP 服务器" width="760" />
+<img src="../assets/kite-hero.jpg" alt="Kite: Go 浏览器自动化与 71 工具 MCP 服务器" width="760" />
 
 # Kite
 
 **基于 Chrome DevTools Protocol (CDP) 的 Go 浏览器自动化核心与 71 工具 MCP 服务器。**
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#mcp-工具总览) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#环境要求) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#环境要求)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](../../go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](../../LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#mcp-工具总览) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#环境要求) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#环境要求)
 
 [为什么选择 Kite](#-为什么选择-kite) · [性能基准](#-性能基准) · [核心能力](#-核心能力) · [快速开始](#-快速开始) · [Doctor](#-doctor) · [MCP 配置](#-mcp-客户端配置) · [Go SDK](#-go-sdk) · [71 个 MCP 工具](#-mcp-工具总览)
 
-[English](README.md) · [Tiếng Việt](README.vi.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
+[English](../../README.md) · [Tiếng Việt](../vi/README.md) · **简体中文** · [日本語](../ja/README.md) · [한국어](../ko/README.md) · [Bahasa Indonesia](../id/README.md) · [Español](../es/README.md) · [Français](../fr/README.md) · [Deutsch](../de/README.md) · [Português](../pt-BR/README.md) · [Русский](../ru/README.md)
 
 </div>
 
@@ -32,7 +32,7 @@ Kite 是一个单一的静态 Go 二进制文件，通过 **WebSocket 或 Pipe C
 
 <div align="center">
 
-<img src="docs/assets/kite-architecture.jpg" alt="Kite 架构与性能基准" width="760" />
+<img src="../assets/kite-architecture.jpg" alt="Kite 架构与性能基准" width="760" />
 
 </div>
 
@@ -40,7 +40,7 @@ Kite 是一个单一的静态 Go 二进制文件，通过 **WebSocket 或 Pipe C
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) 性能对比" width="760" />
+<img src="../assets/kite-vs-browseros.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) 性能对比" width="760" />
 
 </div>
 
@@ -58,7 +58,7 @@ Kite 是一个单一的静态 Go 二进制文件，通过 **WebSocket 或 Pipe C
 
 ### 微基准测试与 Obstacle Course
 
-测试环境：Windows 10（2× Intel Xeon E5-2697 v2，24 核 / 48 线程）、Go 1.27.5、无头 Chrome 159.0.8154.113、本地 `httptest` 夹具（越低越好）。完整方法论、硬件信息与复现命令见 [`docs/BENCHMARK.md`](docs/BENCHMARK.md)（[Tiếng Việt](docs/BENCHMARK.vi.md)）。
+测试环境：Windows 10（2× Intel Xeon E5-2697 v2，24 核 / 48 线程）、Go 1.27.5、无头 Chrome 159.0.8154.113、本地 `httptest` 夹具（越低越好）。完整方法论、硬件信息与复现命令见 [`docs/BENCHMARK.md`](../BENCHMARK.md)（[Tiếng Việt](../BENCHMARK.vi.md)）。
 
 | 操作 | Kite | 基准 / 对比 | 加速比 |
 | :--- | ---: | ---: | ---: |
@@ -86,7 +86,7 @@ Kite 是一个单一的静态 Go 二进制文件，通过 **WebSocket 或 Pipe C
 
 ## 环境要求
 
-- **Go 1.27.5+**（见 [`go.mod`](go.mod)）
+- **Go 1.27.5+**（见 [`go.mod`](../../go.mod)）
 - Chromium 内核浏览器：**Chrome**、**Brave**、**Edge** 或 **Chromium**（自动探测，或通过 `KITE_BROWSER` 指定）
 - 可选：`lighthouse`（用于 `lighthouse_audit`），`ffmpeg`（用于 `screencast_stop` 的 `video: true`；可通过 `KITE_FFMPEG` 与 `KITE_FFMPEG_ENCODER` 配置）
 
@@ -287,7 +287,7 @@ b, err := kite.Connect(ctx, "ws://127.0.0.1:9222/devtools/browser/<id>")
 
 ## MCP 工具总览
 
-Kite 提供 **71 个 MCP 工具**，包含完整 JSON Schema 与 MCP 注解（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）。完整文档见 [`docs/TOOLS.md`](docs/TOOLS.md)。
+Kite 提供 **71 个 MCP 工具**，包含完整 JSON Schema 与 MCP 注解（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）。完整文档见 [`docs/TOOLS.md`](../TOOLS.md)。
 
 | 类别 | 工具 |
 | :--- | :--- |
@@ -306,7 +306,7 @@ Kite 提供 **71 个 MCP 工具**，包含完整 JSON Schema 与 MCP 注解（`r
 
 <div align="center">
 
-<img src="docs/assets/kite-stealth-security.jpg" alt="专为隐匿与零信任自动化打造" width="760" />
+<img src="../assets/kite-stealth-security.jpg" alt="专为隐匿与零信任自动化打造" width="760" />
 
 </div>
 
@@ -320,10 +320,10 @@ Kite 提供 **71 个 MCP 工具**，包含完整 JSON Schema 与 MCP 注解（`r
 
 ## 文档
 
-- [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)): 完整基准测试、方法论与复现命令
-- [`docs/TOOLS.md`](docs/TOOLS.md): 71 个 MCP 工具自动生成参考（`go run ./cmd/gendocs`）
-- [`docs/CHANGELOG.md`](docs/CHANGELOG.md): 版本历史
-- [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)): 贡献指南与 PR 检查清单
+- [`docs/BENCHMARK.md`](../BENCHMARK.md) ([Tiếng Việt](../BENCHMARK.vi.md)): 完整基准测试、方法论与复现命令
+- [`docs/TOOLS.md`](../TOOLS.md): 71 个 MCP 工具自动生成参考（`go run ./cmd/gendocs`）
+- [`docs/CHANGELOG.md`](../CHANGELOG.md): 版本历史
+- [`docs/CONTRIBUTING.md`](../CONTRIBUTING.md) ([Tiếng Việt](../CONTRIBUTING.vi.md)): 贡献指南与 PR 检查清单
 - [`examples/README.md`](examples/README.md) ([Tiếng Việt](examples/README.vi.md)): 可运行的 Go SDK 示例
 
 ---
@@ -340,4 +340,4 @@ Kite 提供 **71 个 MCP 工具**，包含完整 JSON Schema 与 MCP 注解（`r
 
 ## 开源协议
 
-基于 [PolyForm Noncommercial License 1.0.0](LICENSE) 发布。Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+基于 [PolyForm Noncommercial License 1.0.0](../../LICENSE) 发布。Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

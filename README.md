@@ -8,9 +8,9 @@ Go browser automation core and 71-tool MCP server built on Chrome DevTools Proto
 
 [![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements)
 
-[Why Kite](#why-kite) · [Benchmarks](#benchmarks) · [Capabilities](#core-capabilities) · [Quick Start](#quick-start) · [Doctor](#doctor) · [MCP Setup](#mcp-client-setup) · [Go SDK](#go-sdk) · [71 MCP Tools](#mcp-tools-overview)
+[Why Kite](#why-kite) · [Features](FEATURES.md) · [Benchmarks](#benchmarks) · [Capabilities](#core-capabilities) · [Quick Start](#quick-start) · [Doctor](#doctor) · [MCP Setup](#mcp-client-setup) · [Go SDK](#go-sdk) · [71 MCP Tools](#mcp-tools-overview)
 
-**English** · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
+**English** · [Tiếng Việt](docs/vi/README.md) · [简体中文](docs/zh-CN/README.md) · [日本語](docs/ja/README.md) · [한국어](docs/ko/README.md) · [Bahasa Indonesia](docs/id/README.md) · [Español](docs/es/README.md) · [Français](docs/fr/README.md) · [Deutsch](docs/de/README.md) · [Português](docs/pt-BR/README.md) · [Русский](docs/ru/README.md)
 
 </div>
 
@@ -82,7 +82,9 @@ Measured on Windows 10 (2× Intel Xeon E5-2697 v2, 24 cores / 48 logical), Go 1.
 
 ## Core Capabilities
 
-- **Token-budget `read` & `snapshot`**: `offset`, `max_chars`, `max_inline`, `save_to`, and visibility pruning (`<details>`, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
+> See **[FEATURES.md](FEATURES.md)** for the full feature breakdown and active roadmap (`#72–#87`).
+
+- **Page Understanding & Extraction**: compact accessibility snapshots, LLM-ready Markdown `read` (`offset`, `max_chars`, `max_inline`, `save_to`), visibility pruning, keyword `grep`, and HTML table/selector `extract`.
 - **Actionability & composable waits**: occlusion hit-testing (`pointer-events`/`inert`) before clicks; AND-composed `wait` (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, custom JS).
 - **Iframes, Shadow DOM & route mocking**: stable refs across Shadow DOM and frame trees (`snapshot {frame}`); non-blocking glob `route` (`fulfill`/`abort`/`continue`, `delay_ms`).
 - **Telemetry, audits & media**: O(1) network/console ring buffer (`postData`, timing, redirects), CDP tracing, heap snapshots, Lighthouse, PDF, and `ffmpeg` MP4 screencasts.

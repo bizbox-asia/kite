@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite: Go ブラウザ自動化 & 71 ツール MCP サーバー" width="760" />
+<img src="../assets/kite-hero.jpg" alt="Kite: Go ブラウザ自動化 & 71 ツール MCP サーバー" width="760" />
 
 # Kite
 
 **Chrome DevTools Protocol (CDP) 上の Go ブラウザ自動化コア & 71 ツール MCP サーバー。**
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#mcp-ツール一覧) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#動作要件) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#動作要件)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](../../go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](../../LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#mcp-ツール一覧) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#動作要件) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#動作要件)
 
 [選ばれる理由](#-選ばれる理由) · [ベンチマーク](#-ベンチマーク) · [主な機能](#-主な機能) · [クイックスタート](#-クイックスタート) · [Doctor](#-doctor) · [MCP 設定](#-mcp-クライアント設定) · [Go SDK](#-go-sdk) · [71 MCP ツール](#-mcp-ツール一覧)
 
-[English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
+[English](../../README.md) · [Tiếng Việt](../vi/README.md) · [简体中文](../zh-CN/README.md) · **日本語** · [한국어](../ko/README.md) · [Bahasa Indonesia](../id/README.md) · [Español](../es/README.md) · [Français](../fr/README.md) · [Deutsch](../de/README.md) · [Português](../pt-BR/README.md) · [Русский](../ru/README.md)
 
 </div>
 
@@ -32,7 +32,7 @@ Kite は、**WebSocket または Pipe CDP** で Chromium と直接通信する�
 
 <div align="center">
 
-<img src="docs/assets/kite-architecture.jpg" alt="Kite アーキテクチャ & パフォーマンスベンチマーク" width="760" />
+<img src="../assets/kite-architecture.jpg" alt="Kite アーキテクチャ & パフォーマンスベンチマーク" width="760" />
 
 </div>
 
@@ -40,7 +40,7 @@ Kite は、**WebSocket または Pipe CDP** で Chromium と直接通信する�
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) ベンチマーク" width="760" />
+<img src="../assets/kite-vs-browseros.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) ベンチマーク" width="760" />
 
 </div>
 
@@ -58,13 +58,13 @@ Kite は、**WebSocket または Pipe CDP** で Chromium と直接通信する�
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
+<img src="../assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
 
 </div>
 
 ### マイクロベンチマーク & Obstacle Course
 
-測定環境：Windows 10（2× Intel Xeon E5-2697 v2, 24 コア / 48 スレッド）、Go 1.27.5、ヘッドレス Chrome 159.0.8154.113、ローカル `httptest` フィクスチャ（低いほど高速）。詳細は [`docs/BENCHMARK.md`](docs/BENCHMARK.md)（[Tiếng Việt](docs/BENCHMARK.vi.md)）を参照。
+測定環境：Windows 10（2× Intel Xeon E5-2697 v2, 24 コア / 48 スレッド）、Go 1.27.5、ヘッドレス Chrome 159.0.8154.113、ローカル `httptest` フィクスチャ（低いほど高速）。詳細は [`docs/BENCHMARK.md`](../BENCHMARK.md)（[Tiếng Việt](../BENCHMARK.vi.md)）を参照。
 
 | 操作 | Kite | ベースライン / 比較 | 倍率 |
 | :--- | ---: | ---: | :--- |
@@ -92,7 +92,7 @@ Kite は、**WebSocket または Pipe CDP** で Chromium と直接通信する�
 
 ## 動作要件
 
-- **Go 1.27.5+**（[`go.mod`](go.mod) 参照）
+- **Go 1.27.5+**（[`go.mod`](../../go.mod) 参照）
 - Chromium 系ブラウザ：**Chrome**、**Brave**、**Edge**、または **Chromium**（自動検出、または `KITE_BROWSER` で指定）
 - オプション：`lighthouse`（`lighthouse_audit` 用）、`ffmpeg`（`screencast_stop` の `video: true` 用；`KITE_FFMPEG` と `KITE_FFMPEG_ENCODER` で設定可能）
 
@@ -283,7 +283,7 @@ b, err := kite.Connect(ctx, "ws://127.0.0.1:9222/devtools/browser/<id>")
 
 ## MCP ツール一覧
 
-Kite は **71 個の MCP ツール**を公開しています。全スキーマとアノテーションは [`docs/TOOLS.md`](docs/TOOLS.md) を参照してください。
+Kite は **71 個の MCP ツール**を公開しています。全スキーマとアノテーションは [`docs/TOOLS.md`](../TOOLS.md) を参照してください。
 
 | カテゴリ | ツール |
 | :--- | :--- |
@@ -302,7 +302,7 @@ Kite は **71 個の MCP ツール**を公開しています。全スキーマ�
 
 <div align="center">
 
-<img src="docs/assets/kite-stealth-security.jpg" alt="ステルス & ゼロトラスト自動化" width="760" />
+<img src="../assets/kite-stealth-security.jpg" alt="ステルス & ゼロトラスト自動化" width="760" />
 
 </div>
 
@@ -315,10 +315,10 @@ Kite は **71 個の MCP ツール**を公開しています。全スキーマ�
 
 ## ドキュメント
 
-- [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)): ベンチマーク詳細と再現手順
-- [`docs/TOOLS.md`](docs/TOOLS.md): 71 MCP ツールリファレンス（`go run ./cmd/gendocs`）
-- [`docs/CHANGELOG.md`](docs/CHANGELOG.md): リリース履歴
-- [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)): コントリビュートガイド
+- [`docs/BENCHMARK.md`](../BENCHMARK.md) ([Tiếng Việt](../BENCHMARK.vi.md)): ベンチマーク詳細と再現手順
+- [`docs/TOOLS.md`](../TOOLS.md): 71 MCP ツールリファレンス（`go run ./cmd/gendocs`）
+- [`docs/CHANGELOG.md`](../CHANGELOG.md): リリース履歴
+- [`docs/CONTRIBUTING.md`](../CONTRIBUTING.md) ([Tiếng Việt](../CONTRIBUTING.vi.md)): コントリビュートガイド
 - [`examples/README.md`](examples/README.md) ([Tiếng Việt](examples/README.vi.md)): Go SDK サンプル集
 
 ---
@@ -335,4 +335,4 @@ Kite は **71 個の MCP ツール**を公開しています。全スキーマ�
 
 ## ライセンス
 
-[PolyForm Noncommercial License 1.0.0](LICENSE) に基づき公開されています。Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+[PolyForm Noncommercial License 1.0.0](../../LICENSE) に基づき公開されています。Copyright © 2026 [Bizbox.asia](https://bizbox.asia).

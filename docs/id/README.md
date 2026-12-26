@@ -1,16 +1,16 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite: Otomasi Browser Go & Server MCP 71 Alat" width="760" />
+<img src="../assets/kite-hero.jpg" alt="Kite: Otomasi Browser Go & Server MCP 71 Alat" width="760" />
 
 # Kite
 
 **Core otomasi browser Go dan server MCP 71 tool di atas Chrome DevTools Protocol (CDP).**
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#ringkasan-71-tool-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#persyaratan) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#persyaratan)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](../../go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](../../LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#ringkasan-71-tool-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#persyaratan) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#persyaratan)
 
 [Mengapa Kite](#-mengapa-kite) · [Benchmark](#-benchmark) · [Kemampuan Inti](#-kemampuan-inti) · [Mulai Cepat](#-mulai-cepat) · [Doctor](#-doctor) · [Setup MCP](#-konfigurasi-klien-mcp) · [Go SDK](#-go-sdk) · [71 Tool MCP](#-ringkasan-71-tool-mcp)
 
-[English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · **Bahasa Indonesia** · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
+[English](../../README.md) · [Tiếng Việt](../vi/README.md) · [简体中文](../zh-CN/README.md) · [日本語](../ja/README.md) · [한국어](../ko/README.md) · **Bahasa Indonesia** · [Español](../es/README.md) · [Français](../fr/README.md) · [Deutsch](../de/README.md) · [Português](../pt-BR/README.md) · [Русский](../ru/README.md)
 
 </div>
 
@@ -32,7 +32,7 @@ Kite adalah satu binary Go statis yang berbicara **WebSocket atau Pipe CDP** lan
 
 <div align="center">
 
-<img src="docs/assets/kite-architecture.jpg" alt="Arsitektur & Benchmark Performa Kite" width="760" />
+<img src="../assets/kite-architecture.jpg" alt="Arsitektur & Benchmark Performa Kite" width="760" />
 
 </div>
 
@@ -40,7 +40,7 @@ Kite adalah satu binary Go statis yang berbicara **WebSocket atau Pipe CDP** lan
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros.jpg" alt="Benchmark Kite (Go) vs BrowserOS neo (Rust)" width="760" />
+<img src="../assets/kite-vs-browseros.jpg" alt="Benchmark Kite (Go) vs BrowserOS neo (Rust)" width="760" />
 
 </div>
 
@@ -58,13 +58,13 @@ Dengan **1 tab yang dipakai ulang** pada **15 repositori GitHub live** (30 langk
 
 <div align="center">
 
-<img src="docs/assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
+<img src="../assets/kite-vs-browseros-full.jpg" alt="Kite (Go) vs BrowserOS neo (Rust) Full Benchmark" width="760" />
 
 </div>
 
 ### Mikrobenchmark & Obstacle Course
 
-Diukur di Windows 10 (2× Intel Xeon E5-2697 v2, 24 core / 48 logical), Go 1.27.5, Chrome headless 159.0.8154.113, fixture lokal `httptest` (lebih rendah lebih baik). Detail lengkap dan perintah reproduksi ada di [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)).
+Diukur di Windows 10 (2× Intel Xeon E5-2697 v2, 24 core / 48 logical), Go 1.27.5, Chrome headless 159.0.8154.113, fixture lokal `httptest` (lebih rendah lebih baik). Detail lengkap dan perintah reproduksi ada di [`docs/BENCHMARK.md`](../BENCHMARK.md) ([Tiếng Việt](../BENCHMARK.vi.md)).
 
 | Operasi | Kite | Pembanding | Percepatan |
 | :--- | ---: | ---: | :--- |
@@ -82,6 +82,8 @@ Diukur di Windows 10 (2× Intel Xeon E5-2697 v2, 24 core / 48 logical), Go 1.27.
 
 ## Kemampuan Inti
 
+> Full feature overview & roadmap: **[Features](../../FEATURES.md)**
+
 - **`read` & `snapshot` hemat token**: `offset`, `max_chars`, `max_inline`, `save_to`, serta pemangkasan visibilitas (`<details>` tertutup, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
 - **Actionability & `wait` komposabel**: hit-test oklusi (`pointer-events`/`inert`) sebelum klik; `wait` gabungan AND (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, JS kustom).
 - **Iframe, Shadow DOM & mock route non-blocking**: ref stabil menembus Shadow DOM dan pohon frame (`snapshot {frame}`); `route` glob (`fulfill`/`abort`/`continue`, `delay_ms`).
@@ -92,7 +94,7 @@ Diukur di Windows 10 (2× Intel Xeon E5-2697 v2, 24 core / 48 logical), Go 1.27.
 
 ## Persyaratan
 
-- **Go 1.27.5+** (lihat [`go.mod`](go.mod))
+- **Go 1.27.5+** (lihat [`go.mod`](../../go.mod))
 - Browser berbasis Chromium: **Chrome**, **Brave**, **Edge**, atau **Chromium** (terdeteksi otomatis, atau atur `KITE_BROWSER`)
 - Opsional: `lighthouse` (untuk `lighthouse_audit`), `ffmpeg` (untuk `screencast_stop` dengan `video: true`; atur via `KITE_FFMPEG` & `KITE_FFMPEG_ENCODER`)
 
@@ -283,7 +285,7 @@ b, err := kite.Connect(ctx, "ws://127.0.0.1:9222/devtools/browser/<id>")
 
 ## Ringkasan 71 Tool MCP
 
-Kite menyediakan **71 tool MCP** dengan skema JSON dan anotasi lengkap. Lihat referensi lengkap di [`docs/TOOLS.md`](docs/TOOLS.md).
+Kite menyediakan **71 tool MCP** dengan skema JSON dan anotasi lengkap. Lihat referensi lengkap di [`docs/TOOLS.md`](../TOOLS.md).
 
 | Kategori | Tool |
 | :--- | :--- |
@@ -302,7 +304,7 @@ Kite menyediakan **71 tool MCP** dengan skema JSON dan anotasi lengkap. Lihat re
 
 <div align="center">
 
-<img src="docs/assets/kite-stealth-security.jpg" alt="Dibangun untuk Otomasi Siluman & Zero-Trust" width="760" />
+<img src="../assets/kite-stealth-security.jpg" alt="Dibangun untuk Otomasi Siluman & Zero-Trust" width="760" />
 
 </div>
 
@@ -315,10 +317,10 @@ Kite menyediakan **71 tool MCP** dengan skema JSON dan anotasi lengkap. Lihat re
 
 ## Dokumentasi
 
-- [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)): hasil benchmark lengkap dan perintah reproduksi
-- [`docs/TOOLS.md`](docs/TOOLS.md): referensi 71 tool MCP (`go run ./cmd/gendocs`)
-- [`docs/CHANGELOG.md`](docs/CHANGELOG.md): riwayat rilis
-- [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)): panduan kontribusi
+- [`docs/BENCHMARK.md`](../BENCHMARK.md) ([Tiếng Việt](../BENCHMARK.vi.md)): hasil benchmark lengkap dan perintah reproduksi
+- [`docs/TOOLS.md`](../TOOLS.md): referensi 71 tool MCP (`go run ./cmd/gendocs`)
+- [`docs/CHANGELOG.md`](../CHANGELOG.md): riwayat rilis
+- [`docs/CONTRIBUTING.md`](../CONTRIBUTING.md) ([Tiếng Việt](../CONTRIBUTING.vi.md)): panduan kontribusi
 - [`examples/README.md`](examples/README.md) ([Tiếng Việt](examples/README.vi.md)): contoh Go SDK siap pakai
 
 ---
@@ -335,4 +337,4 @@ Bagian dari ekosistem open-source [Bizbox.asia](https://github.com/bizbox-asia):
 
 ## Lisensi
 
-Dirilis di bawah [PolyForm Noncommercial License 1.0.0](LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
+Dirilis di bawah [PolyForm Noncommercial License 1.0.0](../../LICENSE). Copyright © 2026 [Bizbox.asia](https://bizbox.asia).
