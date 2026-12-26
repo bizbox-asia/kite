@@ -4,11 +4,13 @@
 
 # Kite
 
-Go browser automation core and 71-tool MCP server built directly on Chrome DevTools Protocol (CDP).
+Go browser automation core and 71-tool MCP server built on Chrome DevTools Protocol (CDP).
 
 [![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements)
 
 [Why Kite](#why-kite) · [Benchmarks](#benchmarks) · [Capabilities](#core-capabilities) · [Quick Start](#quick-start) · [Doctor](#doctor) · [MCP Setup](#mcp-client-setup) · [Go SDK](#go-sdk) · [71 MCP Tools](#mcp-tools-overview)
+
+**English** · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
 </div>
 
@@ -16,13 +18,13 @@ Go browser automation core and 71-tool MCP server built directly on Chrome DevTo
 
 ## Why Kite?
 
-A single static Go binary talking **WebSocket or Pipe CDP** directly to Chromium — built for AI agents and stealth, latency-critical automation:
+Kite is a single static Go binary that speaks WebSocket or Pipe CDP directly to Chromium:
 
-- **Stealth & `--human-input` built in** — `Runtime` domain off by default (no `Runtime.enable` leak), coherent UA-CH & `navigator.platform`, WebRTC proxy leak policy, fail-closed `kite-profile.json` profiles, and opt-in cubic-eased mouse trajectories + human typing cadence.
-- **Faster than Rust & Node.js stacks** — **3.99×** faster end-to-end (**37.30×** faster page read) vs BrowserOS neo (Rust) on live pages, powered by Go-side snapshot caching and batched CDP evaluation (`EvalBatch`).
-- **Zero-guesswork DOM settle** — tracks in-page mutation counters instead of fixed sleeps, paired with single-call `act` (action → settle → verify → diff).
-- **Agent-first & token-budget-aware** — paginated `read`/`snapshot`, visibility pruning, and 71 annotated MCP tools sharing one Go core.
-- **Zero Node.js bloat** — single external dependency (`gorilla/websocket`), strict `os.Root` path confinement, and non-destructive attach mode.
+- **Stealth defaults**: CDP `Runtime` domain is disabled by default (avoiding `Runtime.enable` leaks), with coherent UA-CH/`navigator.platform` metadata, WebRTC proxy leak policy, `kite-profile.json` identity binding, and optional `--human-input` pointer/typing curves.
+- **Performance**: 3.99× faster end-to-end (37.30× faster page `read`) than BrowserOS neo (Rust) on live pages, using Go-side snapshot caching and batched CDP evaluation (`EvalBatch`).
+- **DOM-signal settle**: Tracks in-page mutation counters instead of fixed sleeps, paired with single-call `act` (action, settle, verify, diff).
+- **Token-budget output**: Paginated `read` and `snapshot`, visibility pruning, and 71 annotated MCP tools sharing one Go core.
+- **Minimal dependencies**: Single external dependency (`gorilla/websocket`), `os.Root` path confinement, and non-destructive attach mode.
 
 ---
 
@@ -42,7 +44,7 @@ A single static Go binary talking **WebSocket or Pipe CDP** directly to Chromium
 
 </div>
 
-Go vs Rust on the real web, **apples-to-apples on a single reused tab**: across **15 live GitHub repositories** (30 steps: `navigate`/`goto` + full-page `read`, 1 pass, 0 errors on both engines), Kite (Go) outperforms BrowserOS neo (Rust) on every stage — **2.88× faster navigation**, **37.30× faster extraction** (**45 ms** median vs **1,642 ms**), and **3.99× faster end-to-end**:
+Across **15 live GitHub repositories** (30 steps: `navigate`/`goto` + full-page `read`, 1 pass, 0 errors on both engines) on a single reused tab, Kite (Go) outperforms BrowserOS neo (Rust) on every stage: 2.88× faster navigation, 37.30× faster extraction (45 ms median vs 1,642 ms), and 3.99× faster end-to-end:
 
 | Metric | Kite (Go) | BrowserOS neo (Rust) | Delta |
 | :--- | ---: | ---: | :--- |
@@ -80,11 +82,11 @@ Measured on Windows 10 (2× Intel Xeon E5-2697 v2, 24 cores / 48 logical), Go 1.
 
 ## Core Capabilities
 
-- **Token-budget `read` & `snapshot`** — `offset`, `max_chars`, `max_inline`, `save_to`, plus visibility pruning (`<details>`, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
-- **Actionability & composable waits** — occlusion hit-testing (`pointer-events`/`inert`) before clicks; AND-composed `wait` (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, custom JS).
-- **Iframes, Shadow DOM & route mocking** — stable refs across Shadow DOM and frame trees (`snapshot {frame}`); non-blocking glob `route` (`fulfill`/`abort`/`continue`, `delay_ms`).
-- **Telemetry, audits & media** — O(1) network/console ring buffer (`postData`, timing, redirects), CDP tracing, heap snapshots, Lighthouse, PDF, and `ffmpeg` MP4 screencasts.
-- **Hardened by default** — `os.Root` path confinement (`0600`/`0700`), `[redacted]` password masking, upload guardrails, and non-destructive attach mode.
+- **Token-budget `read` & `snapshot`**: `offset`, `max_chars`, `max_inline`, `save_to`, and visibility pruning (`<details>`, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
+- **Actionability & composable waits**: occlusion hit-testing (`pointer-events`/`inert`) before clicks; AND-composed `wait` (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, custom JS).
+- **Iframes, Shadow DOM & route mocking**: stable refs across Shadow DOM and frame trees (`snapshot {frame}`); non-blocking glob `route` (`fulfill`/`abort`/`continue`, `delay_ms`).
+- **Telemetry, audits & media**: O(1) network/console ring buffer (`postData`, timing, redirects), CDP tracing, heap snapshots, Lighthouse, PDF, and `ffmpeg` MP4 screencasts.
+- **Hardened by default**: `os.Root` path confinement (`0600`/`0700`), `[redacted]` password masking, upload guardrails, and non-destructive attach mode.
 
 ---
 
