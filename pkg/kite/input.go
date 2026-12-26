@@ -488,7 +488,7 @@ func (p *Page) FillForm(ctx context.Context, opts FillFormOptions) (FillFormResu
 		}
 		lastRef = target
 		valid := true
-		if v, err := p.Eval(ctx, `(ref) => { const el = window.__kite_refs[ref]; return el && el.checkValidity ? el.checkValidity() : true; }`, target); err == nil {
+		if v, err := p.evalInternal(ctx, `(ref) => { const el = window.__kite_refs[ref]; return el && el.checkValidity ? el.checkValidity() : true; }`, target); err == nil {
 			_ = v.Unmarshal(&valid)
 		}
 		res.Filled++

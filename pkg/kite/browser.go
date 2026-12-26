@@ -538,12 +538,14 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 		{method: "Page.enable"},
 		{method: "Network.enable"},
 		{method: "Accessibility.enable"},
+		{method: "Target.setAutoAttach", params: map[string]any{
+			"autoAttach":             true,
+			"waitForDebuggerOnStart": false,
+			"flatten":                true,
+		}},
 		{method: "Emulation.setFocusEmulationEnabled", params: struct {
 			Enabled bool `json:"enabled"`
 		}{Enabled: true}},
-		{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
-			Source string `json:"source"`
-		}{Source: mutationScript}},
 	}
 	if b.runtimeEvents {
 		cmds = append(cmds,
@@ -597,9 +599,6 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 	wg.Wait()
 	if firstErr != nil {
 		return nil, firstErr
-	}
-	if _, err := p.Eval(ctx, mutationScript); err != nil {
-		return nil, err
 	}
 	if !b.runtimeEvents {
 		if _, err := p.Eval(ctx, runtimeFreeCaptureScript); err != nil {

@@ -39,6 +39,10 @@ type Page struct {
 	lastReadOpts ReadOptions
 	lastReadFull string
 
+	worldMu         sync.Mutex
+	mainFrameID     string
+	isolatedWorldID int
+
 	mouseX, mouseY   float64
 	mouseInit        bool
 	heldModifiers    map[string]bool
@@ -92,6 +96,7 @@ func (p *Page) Navigate(ctx context.Context, url string) error {
 	if err := p.b.conn.Call(ctx, p.SessionID, "Page.navigate", map[string]any{"url": url}, &res); err != nil {
 		return err
 	}
+	p.resetIsolatedWorld()
 	if res.ErrorText != "" {
 		return fmt.Errorf("navigate %s: %s", url, res.ErrorText)
 	}
@@ -113,7 +118,7 @@ func (p *Page) Navigate(ctx context.Context, url string) error {
 // returns the current mutation counter.
 func (p *Page) waitDocumentComplete(ctx context.Context) (int64, error) {
 	for {
-		v, err := p.Eval(ctx, "({r: document.readyState, n: window.__kite_mut ? window.__kite_mut.n : -1})")
+		v, err := p.evalInternal(ctx, "({r: document.readyState, n: window.__kite_mut ? window.__kite_mut.n : -1})")
 		if err != nil {
 			return 0, err
 		}
@@ -276,7 +281,7 @@ func (p *Page) WaitStable(ctx context.Context, quiet, max time.Duration) error {
 }
 
 func (p *Page) mutationCount(ctx context.Context) (int64, error) {
-	v, err := p.Eval(ctx, "window.__kite_mut ? window.__kite_mut.n : -1")
+	v, err := p.evalInternal(ctx, "window.__kite_mut ? window.__kite_mut.n : -1")
 	if err != nil {
 		return 0, err
 	}
@@ -314,7 +319,7 @@ type FrameInfo struct {
 // It also records the iframe elements in window.__kite_frames so a later
 // Snapshot with Frame set can scope to one of them.
 func (p *Page) Frames(ctx context.Context) ([]FrameInfo, error) {
-	v, err := p.Eval(ctx, framesScript)
+	v, err := p.evalInternal(ctx, framesScript)
 	if err != nil {
 		return nil, err
 	}

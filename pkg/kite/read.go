@@ -745,7 +745,7 @@ func (p *Page) GetHTML(ctx context.Context, ref string) (string, error) {
 		}
 		return v.String(), nil
 	}
-	v, err := p.Eval(ctx, `ref => {
+	v, err := p.evalInternal(ctx, `ref => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		return el ? el.outerHTML : null;
 	}`, ref)

@@ -11,14 +11,64 @@ import (
 
 type evalParams struct {
 	Expression    string `json:"expression"`
+	ContextID     int    `json:"contextId,omitempty"`
 	ReturnByValue bool   `json:"returnByValue"`
 	AwaitPromise  bool   `json:"awaitPromise"`
 }
 
-// Eval runs a JavaScript expression. A function expression is invoked with
-// args, e.g. Eval(ctx, "k => k + 1", 1).
+func (p *Page) resetIsolatedWorld() {
+	p.worldMu.Lock()
+	p.isolatedWorldID = 0
+	p.mainFrameID = ""
+	p.worldMu.Unlock()
+}
+
+func (p *Page) ensureIsolatedWorld(ctx context.Context) (int, error) {
+	p.worldMu.Lock()
+	defer p.worldMu.Unlock()
+	if p.isolatedWorldID != 0 {
+		return p.isolatedWorldID, nil
+	}
+	if p.mainFrameID == "" {
+		var tree struct {
+			FrameTree struct {
+				Frame struct {
+					ID string `json:"id"`
+				} `json:"frame"`
+			} `json:"frameTree"`
+		}
+		if err := p.b.conn.Call(ctx, p.SessionID, "Page.getFrameTree", nil, &tree); err != nil {
+			return 0, err
+		}
+		p.mainFrameID = tree.FrameTree.Frame.ID
+	}
+	var world struct {
+		ExecutionContextID int `json:"executionContextId"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Page.createIsolatedWorld", map[string]any{
+		"frameId":             p.mainFrameID,
+		"worldName":           "",
+		"grantUniveralAccess": true,
+	}, &world); err != nil {
+		return 0, err
+	}
+	p.isolatedWorldID = world.ExecutionContextID
+	mutExpr, err := buildExpr(mutationScript, nil)
+	if err == nil {
+		_ = p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", evalParams{
+			Expression:    mutExpr,
+			ContextID:     p.isolatedWorldID,
+			ReturnByValue: true,
+			AwaitPromise:  true,
+		}, nil)
+	}
+	return p.isolatedWorldID, nil
+}
+
+// Eval runs a JavaScript expression in the page's main world. A function
+// expression is invoked with args, e.g. Eval(ctx, "k => k + 1", 1).
 func (p *Page) Eval(ctx context.Context, script string, args ...any) (Value, error) {
-	v, err := p.evalInternal(ctx, script, args...)
+	v, err := p.evalInContext(ctx, 0, script, args...)
 	if err == nil {
 		p.invalidateCache()
 	}
@@ -26,6 +76,23 @@ func (p *Page) Eval(ctx context.Context, script string, args ...any) (Value, err
 }
 
 func (p *Page) evalInternal(ctx context.Context, script string, args ...any) (Value, error) {
+	worldID, err := p.ensureIsolatedWorld(ctx)
+	if err != nil {
+		return Value{}, err
+	}
+	v, err := p.evalInContext(ctx, worldID, script, args...)
+	if err != nil && (strings.Contains(err.Error(), "Cannot find context") || strings.Contains(err.Error(), "Execution context was destroyed")) {
+		p.resetIsolatedWorld()
+		worldID, wErr := p.ensureIsolatedWorld(ctx)
+		if wErr != nil {
+			return Value{}, err
+		}
+		return p.evalInContext(ctx, worldID, script, args...)
+	}
+	return v, err
+}
+
+func (p *Page) evalInContext(ctx context.Context, contextID int, script string, args ...any) (Value, error) {
 	if p.closed.Load() {
 		return Value{}, ErrPageClosed
 	}
@@ -44,6 +111,7 @@ func (p *Page) evalInternal(ctx context.Context, script string, args ...any) (Va
 	}
 	params := evalParams{
 		Expression:    expr,
+		ContextID:     contextID,
 		ReturnByValue: true,
 		AwaitPromise:  true,
 	}
@@ -135,6 +203,10 @@ func (p *Page) EvalWithRef(ctx context.Context, ref, script string, args ...any)
 	if err := p.checkRefGen(ref); err != nil {
 		return Value{}, err
 	}
+	worldID, err := p.ensureIsolatedWorld(ctx)
+	if err != nil {
+		return Value{}, err
+	}
 	var objRes struct {
 		Result struct {
 			ObjectID string `json:"objectId"`
@@ -145,12 +217,37 @@ func (p *Page) EvalWithRef(ctx context.Context, ref, script string, args ...any)
 	}
 	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", map[string]any{
 		"expression":    fmt.Sprintf(`window.__kite_refs && window.__kite_refs[%q]`, ref),
+		"contextId":     worldID,
 		"returnByValue": false,
 	}, &objRes); err != nil {
 		return Value{}, err
 	}
 	if objRes.ExceptionDetails != nil || objRes.Result.ObjectID == "" {
 		return Value{}, ErrUnknownRef
+	}
+	var desc struct {
+		Node struct {
+			BackendNodeID int `json:"backendNodeId"`
+		} `json:"node"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "DOM.describeNode", map[string]any{
+		"objectId": objRes.Result.ObjectID,
+	}, &desc); err != nil {
+		return Value{}, err
+	}
+	var resolved struct {
+		Object struct {
+			ObjectID string `json:"objectId"`
+		} `json:"object"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "DOM.resolveNode", map[string]any{
+		"backendNodeId": desc.Node.BackendNodeID,
+	}, &resolved); err != nil {
+		return Value{}, err
+	}
+	targetObjID := resolved.Object.ObjectID
+	if targetObjID == "" {
+		targetObjID = objRes.Result.ObjectID
 	}
 	callArgs := make([]map[string]any, 0, len(args))
 	for _, a := range args {
@@ -172,7 +269,7 @@ func (p *Page) EvalWithRef(ctx context.Context, ref, script string, args ...any)
 		fn = "function(...args) { return (" + fn + ")(this, ...args); }"
 	}
 	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.callFunctionOn", map[string]any{
-		"objectId":            objRes.Result.ObjectID,
+		"objectId":            targetObjID,
 		"functionDeclaration": fn,
 		"arguments":           callArgs,
 		"returnByValue":       true,

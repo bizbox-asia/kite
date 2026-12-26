@@ -153,8 +153,13 @@ func (p *Page) SetFiles(ctx context.Context, ref string, paths []string) error {
 			Text string `json:"text"`
 		} `json:"exceptionDetails"`
 	}
+	worldID, err := p.ensureIsolatedWorld(ctx)
+	if err != nil {
+		return err
+	}
 	params := map[string]any{
 		"expression":    fmt.Sprintf(`window.__kite_refs && window.__kite_refs[%q]`, ref),
+		"contextId":     worldID,
 		"returnByValue": false,
 	}
 	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", params, &res); err != nil {
