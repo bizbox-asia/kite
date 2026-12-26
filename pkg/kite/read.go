@@ -116,6 +116,11 @@ func diffReadLines(prev, curr string) string {
 
 // Read extracts the visible page (or subtree) as compact markdown.
 func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
+	if p.closed.Load() {
+		return "", ErrPageClosed
+	}
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	opt := ReadOptions{}
 	if len(opts) > 0 {
 		opt = opts[0]

@@ -69,15 +69,18 @@ type Conn struct {
 
 	writeMu sync.Mutex
 
-	mu      sync.Mutex
-	nextID  int64
-	pending map[int64]chan *Message
-	onEvent atomic.Pointer[func(Event)]
+	mu           sync.Mutex
+	nextID       int64
+	pending      map[int64]chan *Message
+	onEvent      atomic.Pointer[func(Event)]
+	decodeErrors atomic.Uint64
 
 	closeMu  sync.Mutex
 	closeErr error
 	closed   chan struct{}
 }
+
+const defaultMaxMessageBytes = 64 * 1024 * 1024
 
 var msgChanPool = sync.Pool{
 	New: func() any {
@@ -104,13 +107,14 @@ func Dial(ctx context.Context, wsURL string) (*Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dial %s: %w", redactWSURL(wsURL), err)
 	}
+	ws.SetReadLimit(defaultMaxMessageBytes)
 	return newConn(&wsTransport{ws: ws}), nil
 }
 
 // NewPipe speaks CDP over a pair of pipes (NUL-delimited JSON), as used by
 // Chrome's --remote-debugging-pipe / --remote-debugging-io-pipes.
 func NewPipe(rw io.ReadWriteCloser) *Conn {
-	return newConn(&pipeTransport{r: bufio.NewReader(rw), rw: rw})
+	return newConn(&pipeTransport{r: bufio.NewReader(rw), rw: rw, maxBytes: defaultMaxMessageBytes})
 }
 
 func newConn(t transport) *Conn {
@@ -165,29 +169,41 @@ func (c *Conn) Call(ctx context.Context, sessionID, method string, params, resul
 		return err
 	}
 
-	writeDone := make(chan error, 1)
-	go func() {
-		c.writeMu.Lock()
-		defer c.writeMu.Unlock()
-		if err := ctx.Err(); err != nil {
-			writeDone <- err
-			return
+	if wt, ok := c.t.(interface{ SetWriteDeadline(time.Time) error }); ok {
+		dl, has := ctx.Deadline()
+		if !has {
+			dl = time.Now().Add(30 * time.Second)
 		}
-		writeDone <- c.t.Write(b)
-	}()
-
-	select {
-	case err = <-writeDone:
-	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return ctx.Err()
-	case <-c.closed:
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
-		return c.err()
+		c.writeMu.Lock()
+		if err = ctx.Err(); err == nil {
+			_ = wt.SetWriteDeadline(dl)
+			err = c.t.Write(b)
+		}
+		c.writeMu.Unlock()
+	} else {
+		writeDone := make(chan error, 1)
+		go func() {
+			c.writeMu.Lock()
+			defer c.writeMu.Unlock()
+			if err := ctx.Err(); err != nil {
+				writeDone <- err
+				return
+			}
+			writeDone <- c.t.Write(b)
+		}()
+		select {
+		case err = <-writeDone:
+		case <-ctx.Done():
+			c.mu.Lock()
+			delete(c.pending, id)
+			c.mu.Unlock()
+			return ctx.Err()
+		case <-c.closed:
+			c.mu.Lock()
+			delete(c.pending, id)
+			c.mu.Unlock()
+			return c.err()
+		}
 	}
 	if err != nil {
 		c.mu.Lock()
@@ -235,6 +251,9 @@ func (c *Conn) Done() <-chan struct{} { return c.closed }
 // Err returns the error that caused the connection to close, if any.
 func (c *Conn) Err() error { return c.err() }
 
+// DecodeErrors returns the number of malformed CDP frames ignored by readLoop.
+func (c *Conn) DecodeErrors() uint64 { return c.decodeErrors.Load() }
+
 func (c *Conn) readLoop() {
 	defer close(c.closed)
 	for {
@@ -245,6 +264,7 @@ func (c *Conn) readLoop() {
 		}
 		var msg Message
 		if err := json.Unmarshal(data, &msg); err != nil {
+			c.decodeErrors.Add(1)
 			continue
 		}
 		if msg.ID != 0 {
@@ -295,7 +315,14 @@ func (t *wsTransport) Write(b []byte) error {
 	return t.ws.WriteMessage(websocket.TextMessage, b)
 }
 
-func (t *wsTransport) Close() error { return t.ws.Close() }
+func (t *wsTransport) SetWriteDeadline(d time.Time) error {
+	return t.ws.SetWriteDeadline(d)
+}
+
+func (t *wsTransport) Close() error {
+	_ = t.ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""), time.Now().Add(200*time.Millisecond))
+	return t.ws.Close()
+}
 
 // pipeTransport frames messages as JSON followed by one NUL byte, the format
 // Chrome uses for --remote-debugging-pipe.
@@ -303,14 +330,28 @@ type pipeTransport struct {
 	r        *bufio.Reader
 	rw       io.ReadWriteCloser
 	writeBuf []byte
+	maxBytes int
 }
 
 func (t *pipeTransport) Read() ([]byte, error) {
-	b, err := t.r.ReadBytes(0)
-	if len(b) > 0 && b[len(b)-1] == 0 {
-		b = b[:len(b)-1]
+	max := t.maxBytes
+	if max <= 0 {
+		max = defaultMaxMessageBytes
 	}
-	return b, err
+	var out []byte
+	for {
+		chunk, err := t.r.ReadSlice(0)
+		out = append(out, chunk...)
+		if len(out) > max+1 {
+			return nil, fmt.Errorf("cdp pipe frame exceeds %d bytes", max)
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			if len(out) > 0 && out[len(out)-1] == 0 {
+				out = out[:len(out)-1]
+			}
+			return out, err
+		}
+	}
 }
 
 func (t *pipeTransport) Write(b []byte) error {

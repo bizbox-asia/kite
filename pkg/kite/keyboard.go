@@ -266,6 +266,11 @@ func (p *Page) KeyUp(ctx context.Context, key string) error {
 
 // KeyUpWith dispatches a keyUp event with optional modifiers.
 func (p *Page) KeyUpWith(ctx context.Context, key string, opts KeyOptions) error {
+	if p.closed.Load() {
+		return ErrPageClosed
+	}
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	def, err := keyDefForE(key)
 	if err != nil {
 		return err

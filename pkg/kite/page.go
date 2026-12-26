@@ -373,6 +373,11 @@ func (p *Page) GoBack(ctx context.Context) error { return p.navigateHistory(ctx,
 func (p *Page) GoForward(ctx context.Context) error { return p.navigateHistory(ctx, 1) }
 
 func (p *Page) navigateHistory(ctx context.Context, delta int) error {
+	if p.closed.Load() {
+		return ErrPageClosed
+	}
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	var hist struct {
 		CurrentIndex int `json:"currentIndex"`
 		Entries      []struct {
@@ -389,15 +394,24 @@ func (p *Page) navigateHistory(ctx context.Context, delta int) error {
 	if err := p.b.conn.Call(ctx, p.SessionID, "Page.navigateToHistoryEntry", map[string]any{"entryId": hist.Entries[idx].ID}, nil); err != nil {
 		return err
 	}
+	p.resetIsolatedWorld()
+	p.bumpSnapGen()
 	p.invalidateCache()
 	return p.waitNavigationReady(ctx)
 }
 
 // Reload reloads the current page and waits for it.
 func (p *Page) Reload(ctx context.Context) error {
+	if p.closed.Load() {
+		return ErrPageClosed
+	}
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
 	if err := p.b.conn.Call(ctx, p.SessionID, "Page.reload", map[string]any{}, nil); err != nil {
 		return err
 	}
+	p.resetIsolatedWorld()
+	p.bumpSnapGen()
 	p.invalidateCache()
 	return p.waitNavigationReady(ctx)
 }

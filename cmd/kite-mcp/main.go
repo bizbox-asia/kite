@@ -6,7 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 	kitemcp "github.com/bizbox-asia/kite/pkg/mcp"
@@ -117,7 +119,9 @@ func main() {
 		BypassMaxAttempts:  *bypassMaxAttempts,
 	}
 	server := kitemcp.New(mcpOpts)
-	if err := server.Serve(context.Background(), os.Stdin, os.Stdout); err != nil {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := server.Serve(ctx, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

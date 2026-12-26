@@ -16,6 +16,15 @@ type evalParams struct {
 	AwaitPromise  bool   `json:"awaitPromise"`
 }
 
+func (p *Page) releaseObject(objectID string) {
+	if objectID == "" || p.closed.Load() {
+		return
+	}
+	rCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	_ = p.b.conn.Call(rCtx, p.SessionID, "Runtime.releaseObject", map[string]any{"objectId": objectID}, nil)
+}
+
 func (p *Page) resetIsolatedWorld() {
 	p.worldMu.Lock()
 	p.isolatedWorldID = 0
@@ -225,6 +234,7 @@ func (p *Page) EvalWithRef(ctx context.Context, ref, script string, args ...any)
 	if objRes.ExceptionDetails != nil || objRes.Result.ObjectID == "" {
 		return Value{}, ErrUnknownRef
 	}
+	defer p.releaseObject(objRes.Result.ObjectID)
 	var desc struct {
 		Node struct {
 			BackendNodeID int `json:"backendNodeId"`
@@ -248,6 +258,8 @@ func (p *Page) EvalWithRef(ctx context.Context, ref, script string, args ...any)
 	targetObjID := resolved.Object.ObjectID
 	if targetObjID == "" {
 		targetObjID = objRes.Result.ObjectID
+	} else {
+		defer p.releaseObject(targetObjID)
 	}
 	callArgs := make([]map[string]any, 0, len(args))
 	for _, a := range args {

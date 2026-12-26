@@ -168,6 +168,7 @@ func (p *Page) SetFiles(ctx context.Context, ref string, paths []string) error {
 	if res.ExceptionDetails != nil || res.Result.ObjectID == "" {
 		return ErrUnknownRef
 	}
+	defer p.releaseObject(res.Result.ObjectID)
 	return p.b.conn.Call(ctx, p.SessionID, "DOM.setFileInputFiles", map[string]any{
 		"objectId": res.Result.ObjectID,
 		"files":    paths,

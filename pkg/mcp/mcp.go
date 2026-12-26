@@ -224,7 +224,18 @@ const (
 // Serve reads JSON-RPC messages from r and writes responses to w until r is
 // closed. stdout must carry nothing but protocol messages.
 func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
-	defer func() { _ = s.Close() }()
+	serveCtx, cancelServe := context.WithCancel(ctx)
+	var (
+		inflightMu sync.Mutex
+		inflight   = map[string]context.CancelFunc{}
+		wg         sync.WaitGroup
+		sem        = make(chan struct{}, 16)
+	)
+	defer func() {
+		cancelServe()
+		wg.Wait()
+		_ = s.Close()
+	}()
 
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
@@ -235,13 +246,6 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		defer writeMu.Unlock()
 		_ = enc.Encode(v)
 	}
-
-	var (
-		inflightMu sync.Mutex
-		inflight   = map[string]context.CancelFunc{}
-		wg         sync.WaitGroup
-	)
-	defer wg.Wait()
 
 	for scanner.Scan() {
 		line := bytes.TrimSpace(scanner.Bytes())
@@ -272,12 +276,14 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 		}
 		if req.Method == "tools/call" {
 			idKey := string(bytes.TrimSpace(req.ID))
-			reqCtx, cancel := context.WithCancel(ctx)
+			reqCtx, cancel := context.WithCancel(serveCtx)
 			inflightMu.Lock()
 			inflight[idKey] = cancel
 			inflightMu.Unlock()
 			wg.Add(1)
 			go func(r request, cctx context.Context, cfn context.CancelFunc, key string) {
+				sem <- struct{}{}
+				defer func() { <-sem }()
 				defer wg.Done()
 				defer func() {
 					inflightMu.Lock()

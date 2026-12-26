@@ -26,6 +26,7 @@ type Browser struct {
 	mu             sync.Mutex
 	pages          map[string]*Page
 	sessionTargets map[string]string
+	childSessions  map[string]string
 	ownedTargets   map[string]bool
 	attachInflight map[string]*attachCall
 
@@ -301,6 +302,7 @@ func (b *Browser) NewPage(ctx context.Context, url string, newWindow bool) (*Pag
 	}
 	p, err := b.attach(ctx, created.TargetID)
 	if err != nil {
+		_ = b.conn.Call(context.Background(), "", "Target.closeTarget", map[string]any{"targetId": created.TargetID}, nil)
 		return nil, err
 	}
 	b.mu.Lock()
@@ -308,6 +310,7 @@ func (b *Browser) NewPage(ctx context.Context, url string, newWindow bool) (*Pag
 	b.mu.Unlock()
 	if url != "" {
 		if err := p.Navigate(ctx, url); err != nil {
+			_ = p.Close(context.Background())
 			return nil, err
 		}
 	}
@@ -481,6 +484,11 @@ func (b *Browser) pruneTarget(targetID, sessionID string) {
 	if sessionID != "" {
 		delete(b.sessionTargets, sessionID)
 	}
+	for childID, parentTarget := range b.childSessions {
+		if parentTarget == targetID {
+			delete(b.childSessions, childID)
+		}
+	}
 	delete(b.ownedTargets, targetID)
 	b.mu.Unlock()
 	if sessionID != "" {
@@ -598,6 +606,9 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 	}
 	wg.Wait()
 	if firstErr != nil {
+		detachCtx, detachCancel := context.WithTimeout(context.Background(), time.Second)
+		_ = b.conn.Call(detachCtx, "", "Target.detachFromTarget", map[string]any{"sessionId": attached.SessionID}, nil)
+		detachCancel()
 		return nil, firstErr
 	}
 	if !b.runtimeEvents {
@@ -639,11 +650,35 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 	return p, nil
 }
 
+func (b *Browser) recordChildSession(parentSessionID, childSessionID, fallbackTargetID string) {
+	if childSessionID == "" {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.childSessions == nil {
+		b.childSessions = map[string]string{}
+	}
+	parentTarget := b.sessionTargets[parentSessionID]
+	if parentTarget == "" {
+		parentTarget = b.childSessions[parentSessionID]
+	}
+	if parentTarget == "" {
+		parentTarget = fallbackTargetID
+	}
+	if parentTarget != "" {
+		b.childSessions[childSessionID] = parentTarget
+	}
+}
+
 // targetForSession resolves the page target id for a CDP session.
 func (b *Browser) targetForSession(sessionID string) string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.sessionTargets[sessionID]
+	if tid := b.sessionTargets[sessionID]; tid != "" {
+		return tid
+	}
+	return b.childSessions[sessionID]
 }
 
 // pageForSession resolves the attached page for a CDP session.
@@ -669,6 +704,16 @@ func (b *Browser) eventLoop() {
 			}
 		}
 		switch e.Method {
+		case "Target.attachedToTarget":
+			var att struct {
+				SessionID  string `json:"sessionId"`
+				TargetInfo struct {
+					TargetID string `json:"targetId"`
+				} `json:"targetInfo"`
+			}
+			if json.Unmarshal(e.Params, &att) == nil {
+				b.recordChildSession(e.SessionID, att.SessionID, att.TargetInfo.TargetID)
+			}
 		case "Page.javascriptDialogOpening":
 			var d struct {
 				Type string `json:"type"`
@@ -737,6 +782,15 @@ func (b *Browser) eventLoop() {
 				TargetID  string `json:"targetId"`
 			}
 			if json.Unmarshal(e.Params, &d) == nil {
+				b.mu.Lock()
+				_, isChild := b.childSessions[d.SessionID]
+				if isChild {
+					delete(b.childSessions, d.SessionID)
+				}
+				b.mu.Unlock()
+				if isChild {
+					continue
+				}
 				tid := d.TargetID
 				if tid == "" && d.SessionID != "" {
 					tid = b.targetForSession(d.SessionID)
