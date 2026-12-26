@@ -71,7 +71,7 @@ func ClassifyError(err error) *KiteError {
 		return &KiteError{Code: ErrCodeCanceled, Message: msg, Retryable: false, Err: err}
 	case errors.Is(err, ErrPageClosed):
 		return &KiteError{Code: ErrCodePageClosed, Message: msg, Retryable: false, Hint: "Open or switch to an active page", Err: err}
-	case errors.Is(err, ErrUnknownRef) || errors.Is(err, ErrNoSnapshot):
+	case errors.Is(err, ErrUnknownRef) || errors.Is(err, ErrNoSnapshot) || errors.Is(err, ErrStaleRef):
 		return &KiteError{Code: ErrCodeStaleRef, Message: msg, Retryable: true, Hint: "Take a fresh snapshot and retry", Err: err}
 	case strings.Contains(lower, "target destroyed") || strings.Contains(lower, "session closed"):
 		return &KiteError{Code: ErrCodeTargetDestroyed, Message: msg, Retryable: true, Hint: "Re-open page or retry", Err: err}

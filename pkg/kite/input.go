@@ -151,7 +151,11 @@ func (p *Page) Hover(ctx context.Context, ref string, timeout ...time.Duration) 
 	if err != nil {
 		return err
 	}
-	return p.moveTo(ctx, x, y)
+	if err := p.moveTo(ctx, x, y); err != nil {
+		return err
+	}
+	p.invalidateCache()
+	return nil
 }
 
 // Fill focuses ref, selects its content and inserts value as text input.
@@ -598,12 +602,16 @@ func (p *Page) ScrollIntoView(ctx context.Context, ref string) error {
 	if !ok {
 		return ErrUnknownRef
 	}
+	p.invalidateCache()
 	return nil
 }
 
 // ScrollBy scrolls the page by dx/dy pixels.
 func (p *Page) ScrollBy(ctx context.Context, dx, dy float64) error {
 	_, err := p.Eval(ctx, `(x, y) => window.scrollBy(x, y)`, dx, dy)
+	if err == nil {
+		p.invalidateCache()
+	}
 	return err
 }
 
@@ -679,7 +687,11 @@ func (p *Page) Mouse(ctx context.Context, m MouseAction) error {
 	}
 	switch m.Action {
 	case "move":
-		return call(base("mouseMoved"))
+		err := call(base("mouseMoved"))
+		if err == nil {
+			p.invalidateCache()
+		}
+		return err
 	case "down", "up", "click":
 	case "":
 		return fmt.Errorf("mouse: action is required")
@@ -704,6 +716,7 @@ func (p *Page) Mouse(ctx context.Context, m MouseAction) error {
 			return err
 		}
 	}
+	p.invalidateCache()
 	return nil
 }
 

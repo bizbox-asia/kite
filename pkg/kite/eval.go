@@ -18,6 +18,14 @@ type evalParams struct {
 // Eval runs a JavaScript expression. A function expression is invoked with
 // args, e.g. Eval(ctx, "k => k + 1", 1).
 func (p *Page) Eval(ctx context.Context, script string, args ...any) (Value, error) {
+	v, err := p.evalInternal(ctx, script, args...)
+	if err == nil {
+		p.invalidateCache()
+	}
+	return v, err
+}
+
+func (p *Page) evalInternal(ctx context.Context, script string, args ...any) (Value, error) {
 	if p.closed.Load() {
 		return Value{}, ErrPageClosed
 	}
@@ -114,7 +122,73 @@ func (p *Page) EvalBatch(ctx context.Context, tasks ...EvalTask) ([]BatchResult,
 	if err := json.Unmarshal(res.Result.Value, &out); err != nil {
 		return nil, err
 	}
+	p.invalidateCache()
 	return out, nil
+}
+
+// EvalWithRef resolves ref to its live DOM element and invokes script (a
+// function taking the element as its first argument, followed by args).
+func (p *Page) EvalWithRef(ctx context.Context, ref, script string, args ...any) (Value, error) {
+	if p.closed.Load() {
+		return Value{}, ErrPageClosed
+	}
+	if err := p.checkRefGen(ref); err != nil {
+		return Value{}, err
+	}
+	var objRes struct {
+		Result struct {
+			ObjectID string `json:"objectId"`
+		} `json:"result"`
+		ExceptionDetails *struct {
+			Text string `json:"text"`
+		} `json:"exceptionDetails"`
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.evaluate", map[string]any{
+		"expression":    fmt.Sprintf(`window.__kite_refs && window.__kite_refs[%q]`, ref),
+		"returnByValue": false,
+	}, &objRes); err != nil {
+		return Value{}, err
+	}
+	if objRes.ExceptionDetails != nil || objRes.Result.ObjectID == "" {
+		return Value{}, ErrUnknownRef
+	}
+	callArgs := make([]map[string]any, 0, len(args))
+	for _, a := range args {
+		callArgs = append(callArgs, map[string]any{"value": a})
+	}
+	var callRes struct {
+		Result           rawObject `json:"result"`
+		ExceptionDetails *struct {
+			Text      string `json:"text"`
+			Exception *struct {
+				Description string `json:"description"`
+			} `json:"exception"`
+		} `json:"exceptionDetails"`
+	}
+	fn := strings.TrimSpace(script)
+	if !strings.HasPrefix(fn, "function") && !strings.Contains(fn, "=>") {
+		fn = "function() { return (" + fn + "); }"
+	} else {
+		fn = "function(...args) { return (" + fn + ")(this, ...args); }"
+	}
+	if err := p.b.conn.Call(ctx, p.SessionID, "Runtime.callFunctionOn", map[string]any{
+		"objectId":            objRes.Result.ObjectID,
+		"functionDeclaration": fn,
+		"arguments":           callArgs,
+		"returnByValue":       true,
+		"awaitPromise":        true,
+	}, &callRes); err != nil {
+		return Value{}, err
+	}
+	if callRes.ExceptionDetails != nil {
+		msg := callRes.ExceptionDetails.Text
+		if callRes.ExceptionDetails.Exception != nil && callRes.ExceptionDetails.Exception.Description != "" {
+			msg = callRes.ExceptionDetails.Exception.Description
+		}
+		return Value{}, fmt.Errorf("eval exception: %s", msg)
+	}
+	p.invalidateCache()
+	return Value{raw: callRes.Result.Value}, nil
 }
 
 // AXNode is one node of the accessibility tree.

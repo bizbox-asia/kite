@@ -14,6 +14,9 @@ func (p *Page) actionCenter(ctx context.Context, ref string, timeout time.Durati
 }
 
 func (p *Page) actionCenterForce(ctx context.Context, ref string, timeout time.Duration, force bool) (float64, float64, error) {
+	if err := p.checkRefGen(ref); err != nil {
+		return 0, 0, err
+	}
 	if timeout <= 0 {
 		timeout = DefaultActionTimeout
 	}

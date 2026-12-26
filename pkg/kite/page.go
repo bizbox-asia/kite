@@ -12,6 +12,10 @@ import (
 // ErrPageClosed is returned when operating on a closed or destroyed page.
 var ErrPageClosed = errors.New("page closed")
 
+// ErrStaleRef is returned when a ref belongs to an older snapshot generation
+// or navigation.
+var ErrStaleRef = errors.New("stale ref: take a new snapshot")
+
 // Page is one attached tab.
 type Page struct {
 	b            *Browser
@@ -24,6 +28,8 @@ type Page struct {
 	mu           sync.RWMutex
 	cache        map[string]int
 	cacheNodes   []cachedNode
+	snapGen      uint64
+	refGen       map[string]uint64
 	hasLastSnap  bool
 	lastSnapMut  int64
 	lastSnapOpts SnapshotOptions
@@ -86,6 +92,7 @@ func (p *Page) Navigate(ctx context.Context, url string) error {
 		return fmt.Errorf("navigate %s: %s", url, res.ErrorText)
 	}
 	p.invalidateCache()
+	p.bumpSnapGen()
 	if p.b.NavigateSettle() {
 		return p.WaitReady(ctx)
 	}

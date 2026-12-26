@@ -255,6 +255,7 @@ func (p *Page) KeyDownWith(ctx context.Context, key string, opts KeyOptions) err
 	if opts.Delay > 0 {
 		time.Sleep(opts.Delay)
 	}
+	p.invalidateCache()
 	return nil
 }
 
@@ -284,6 +285,7 @@ func (p *Page) KeyUpWith(ctx context.Context, key string, opts KeyOptions) error
 	if opts.Delay > 0 {
 		time.Sleep(opts.Delay)
 	}
+	p.invalidateCache()
 	return nil
 }
 

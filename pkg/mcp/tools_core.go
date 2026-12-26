@@ -205,7 +205,13 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if err != nil {
 			return toolError(err), nil
 		}
-		v, err := p.Eval(ctx, script, evalArgs...)
+		refArg, _ := args["ref"].(string)
+		var v kite.Value
+		if refArg != "" {
+			v, err = p.EvalWithRef(ctx, refArg, script, evalArgs...)
+		} else {
+			v, err = p.Eval(ctx, script, evalArgs...)
+		}
 		if err != nil {
 			return toolError(err), nil
 		}

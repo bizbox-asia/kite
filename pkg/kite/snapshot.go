@@ -28,6 +28,7 @@ type Node struct {
 	Pressed    *bool             `json:"pressed,omitempty"`
 	Required   bool              `json:"required,omitempty"`
 	Invalid    bool              `json:"invalid,omitempty"`
+	Selector   string            `json:"selector,omitempty"`
 	Attrs      map[string]string `json:"attrs,omitempty"`
 }
 
@@ -119,6 +120,7 @@ type Snapshot struct {
 	Truncated     bool
 	CacheHit      bool
 	Diff          string
+	Generation    uint64
 }
 
 // String renders the snapshot in the same shape agents already expect.
@@ -217,8 +219,8 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 	} else {
 		_ = mut
 	}
-	prevNodes, hasPrev := p.cachedNodesCopy()
-	v, err := p.Eval(ctx, snapshotScript, map[string]any{
+	prevNodes, hasPrev := p.lastNodesForDiff()
+	v, err := p.evalInternal(ctx, snapshotScript, map[string]any{
 		"mode":                   opt.Mode,
 		"depth":                  opt.Depth,
 		"maxNodes":               opt.MaxNodes,
@@ -274,6 +276,7 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 		}
 		b.WriteByte('\n')
 	}
+	gen := p.recordRefGens(raw.Nodes, opt.Selector != "" || opt.Ref != "" || (opt.Frame != "" && opt.Frame != "main"))
 	p.setCache(cache, cachedNodes, opt.IncludeSensitiveValues)
 	snap := Snapshot{
 		URL:           raw.URL,
@@ -283,6 +286,7 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 		Nodes:         raw.Nodes,
 		SkippedHidden: raw.SkippedHidden,
 		Truncated:     raw.Truncated,
+		Generation:    gen,
 	}
 	if opt.Diff {
 		snap.Diff = diffSnapshots(prevNodes, hasPrev, raw.Nodes)
@@ -420,6 +424,17 @@ func (p *Page) setCachedValue(ref, value string) {
 	p.mu.Unlock()
 }
 
+func (p *Page) lastNodesForDiff() ([]Node, bool) {
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	if len(p.lastSnap.Nodes) == 0 {
+		return nil, false
+	}
+	out := make([]Node, len(p.lastSnap.Nodes))
+	copy(out, p.lastSnap.Nodes)
+	return out, true
+}
+
 func (p *Page) invalidateCache() {
 	p.mu.Lock()
 	p.cache = nil
@@ -446,7 +461,7 @@ func (p *Page) trySnapshotCache(ctx context.Context, opt SnapshotOptions) (Snaps
 	if !has || mut < 0 {
 		return Snapshot{}, 0, false
 	}
-	v, err := p.Eval(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, r: Boolean(window.__kite_refs)})")
+	v, err := p.evalInternal(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, r: Boolean(window.__kite_refs)})")
 	if err != nil {
 		return Snapshot{}, 0, false
 	}
@@ -462,7 +477,7 @@ func (p *Page) trySnapshotCache(ctx context.Context, opt SnapshotOptions) (Snaps
 }
 
 func (p *Page) saveSnapshotCache(ctx context.Context, opt SnapshotOptions, snap Snapshot) {
-	v, err := p.Eval(ctx, "window.__kite_mut ? window.__kite_mut.n : -1")
+	v, err := p.evalInternal(ctx, "window.__kite_mut ? window.__kite_mut.n : -1")
 	if err != nil {
 		return
 	}
@@ -476,6 +491,42 @@ func (p *Page) saveSnapshotCache(ctx context.Context, opt SnapshotOptions, snap 
 	p.lastSnapOpts = opt
 	p.lastSnap = snap
 	p.mu.Unlock()
+}
+
+func (p *Page) bumpSnapGen() {
+	p.mu.Lock()
+	p.snapGen++
+	p.mu.Unlock()
+}
+
+func (p *Page) recordRefGens(nodes []Node, scoped bool) uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !scoped {
+		p.snapGen++
+	} else if p.snapGen == 0 {
+		p.snapGen = 1
+	}
+	if p.refGen == nil {
+		p.refGen = map[string]uint64{}
+	}
+	for _, n := range nodes {
+		if n.Ref != "" {
+			p.refGen[n.Ref] = p.snapGen
+		}
+	}
+	return p.snapGen
+}
+
+func (p *Page) checkRefGen(ref string) error {
+	p.mu.RLock()
+	gen, seen := p.refGen[ref]
+	cur := p.snapGen
+	p.mu.RUnlock()
+	if seen && gen < cur {
+		return ErrStaleRef
+	}
+	return nil
 }
 
 func refNum(ref string) int {
@@ -598,6 +649,22 @@ const snapshotScript = `(opts) => {
     return (el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 80);
   };
 
+  const selectorOf = (el) => {
+    if (el.id) return '#' + CSS.escape(el.id);
+    const parts = [];
+    let cur = el;
+    for (let i = 0; i < 4 && cur && cur.nodeType === 1 && cur.tagName !== 'BODY'; i++) {
+      let part = cur.tagName.toLowerCase();
+      if (cur.parentElement) {
+        const sibs = Array.from(cur.parentElement.children).filter(c => c.tagName === cur.tagName);
+        if (sibs.length > 1) part += ':nth-of-type(' + (sibs.indexOf(cur) + 1) + ')';
+      }
+      parts.unshift(part);
+      cur = cur.parentElement;
+    }
+    return parts.join(' > ') || el.tagName.toLowerCase();
+  };
+
   const walk = (el, depth) => {
     if (depth > maxDepth) return;
     if ((n - baseCount) >= MAX) { truncated = true; return; }
@@ -611,7 +678,7 @@ const snapshotScript = `(opts) => {
       n++;
       const ref = 'e' + n;
       refs[ref] = el;
-      const node = { ref, role, name: nameOf(el, role), tag, depth };
+      const node = { ref, role, name: nameOf(el, role), tag, depth, selector: selectorOf(el) };
       if (isPassword) node.sensitive = true;
       if (el.value !== undefined && el.value !== '' && (role === 'textbox' || role === 'searchbox' || role === 'combobox')) {
         if (isPassword) {

@@ -34,9 +34,10 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "evaluate",
-			Description: "Evaluate a JavaScript expression in the page. A function expression is invoked with optional args, e.g. \"k => k + 1\".",
+			Description: "Evaluate a JavaScript expression in the page (or against a snapshot ref). A function expression is invoked with optional args, e.g. \"k => k + 1\".",
 			InputSchema: objectSchema(map[string]any{
 				"script": stringProp("JavaScript expression or function"),
+				"ref":    stringProp("Optional snapshot ref; passes the resolved DOM element as first argument"),
 				"args":   map[string]any{"type": "array", "description": "Optional arguments passed to a function script"},
 			}, "script"),
 		},
