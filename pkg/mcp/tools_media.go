@@ -353,6 +353,9 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 		if err := kite.ValidateLighthouseURL(url); err != nil {
 			return toolError(err), true, nil
 		}
+		if err := validateNavigationURL(url, s.opts.AllowPrivateNet); err != nil {
+			return toolError(err), true, nil
+		}
 		var opts kite.LighthouseOptions
 		if raw, ok := args["categories"]; ok && raw != nil {
 			var err error

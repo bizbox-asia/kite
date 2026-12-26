@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -26,6 +27,11 @@ type Options struct {
 	BrowserOptions []kite.Option
 	// OutputDir confines all file outputs (default <cwd>/tmp).
 	OutputDir string
+	// ProfileRoot confines profile_* and session.profile_dir paths (default
+	// <OutputDir>/profiles).
+	ProfileRoot string
+	// MaxSessions caps concurrent browser sessions (default 8, max 32).
+	MaxSessions int
 	// DownloadDir opts in to browser downloads inside OutputDir. Empty disables
 	// downloads by default.
 	DownloadDir string
@@ -114,6 +120,26 @@ func New(opts Options) *Server {
 func (s *Server) pathPolicy() PathPolicy {
 	return PathPolicy{
 		Root:           s.opts.OutputDir,
+		AllowAbsolute:  s.opts.AllowAbsolutePaths,
+		AllowOverwrite: s.opts.Overwrite,
+	}
+}
+
+func (s *Server) profilePathPolicy() PathPolicy {
+	root := s.opts.ProfileRoot
+	if root == "" {
+		base := s.opts.OutputDir
+		if base == "" {
+			if cwd, err := os.Getwd(); err == nil {
+				base = filepath.Join(cwd, "tmp")
+			}
+		}
+		if base != "" {
+			root = filepath.Join(base, "profiles")
+		}
+	}
+	return PathPolicy{
+		Root:           root,
 		AllowAbsolute:  s.opts.AllowAbsolutePaths,
 		AllowOverwrite: s.opts.Overwrite,
 	}

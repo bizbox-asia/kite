@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/bizbox-asia/kite/internal/launcher"
 )
 
 // LighthouseOptions configures LighthouseAudit.
@@ -164,6 +166,11 @@ func LighthouseAudit(ctx context.Context, url, outPath string, opts ...Lighthous
 		return nil, err
 	}
 	chromeFlags := lighthouseChromeFlags(opt)
+	if opt.ChromeFlags != "" {
+		if err := launcher.ValidateExtraArgs(strings.Fields(opt.ChromeFlags), false); err != nil {
+			return nil, fmt.Errorf("lighthouse chrome_flags: %w", err)
+		}
+	}
 	args := []string{
 		url,
 		"--output=json",

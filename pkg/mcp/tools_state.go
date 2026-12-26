@@ -361,7 +361,11 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		return toolText("Unrouted"), true, nil
 
 	case "profile_create":
-		dir, err := argString(args, "dir")
+		rawDir, err := argString(args, "dir")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		dir, err := s.profilePathPolicy().EnsureDir(rawDir)
 		if err != nil {
 			return toolError(err), true, nil
 		}
@@ -401,7 +405,11 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		return toolText(fmt.Sprintf("Created profile at %s", filepath.Join(dir, "kite-profile.json"))), true, nil
 
 	case "profile_show":
-		dir, err := argString(args, "dir")
+		rawDir, err := argString(args, "dir")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		dir, err := s.profilePathPolicy().ResolveDir(rawDir)
 		if err != nil {
 			return toolError(err), true, nil
 		}
@@ -412,7 +420,11 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		return jsonText(id), true, nil
 
 	case "profile_export":
-		dir, err := argString(args, "dir")
+		rawDir, err := argString(args, "dir")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		dir, err := s.profilePathPolicy().ResolveDir(rawDir)
 		if err != nil {
 			return toolError(err), true, nil
 		}
@@ -436,7 +448,11 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		return toolText("Exported profile to " + path), true, nil
 
 	case "profile_list":
-		root, err := argString(args, "root")
+		rawRoot, err := argString(args, "root")
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		root, err := s.profilePathPolicy().ResolveDir(rawRoot)
 		if err != nil {
 			return toolError(err), true, nil
 		}

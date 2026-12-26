@@ -13,11 +13,11 @@ import (
 
 func TestMCPProfileTools(t *testing.T) {
 	outputRoot := t.TempDir()
-	h, _ := newHarnessWith(t, Options{OutputDir: outputRoot})
+	parent := t.TempDir()
+	h, _ := newHarnessWith(t, Options{OutputDir: outputRoot, ProfileRoot: parent, AllowAbsolutePaths: true})
 	defer h.stop()
 	h.initialize()
 
-	parent := t.TempDir()
 	dir := filepath.Join(parent, "ny-shop")
 	const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36"
 	callOKText(t, h, 1, "profile_create", map[string]any{

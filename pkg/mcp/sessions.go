@@ -82,7 +82,15 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		profileDir, _ := args["profile_dir"].(string)
 		opts := append([]kite.Option(nil), s.opts.BrowserOptions...)
 		if profileDir != "" {
-			opts = append(opts, kite.WithUserDataDir(profileDir), kite.WithIdentityOverride(true))
+			resolved, err := s.profilePathPolicy().EnsureDir(profileDir)
+			if err != nil {
+				return toolError(err)
+			}
+			profileDir = resolved
+			opts = append(opts, kite.WithUserDataDir(profileDir))
+			if idOv, _ := args["identity_override"].(bool); idOv {
+				opts = append(opts, kite.WithIdentityOverride(true))
+			}
 		}
 		if proxy, _ := args["proxy"].(string); proxy != "" {
 			opts = append(opts, kite.WithProxy(proxy))
@@ -98,6 +106,16 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		}
 		sess, exists := s.sessions[id]
 		if !exists {
+			maxSess := s.opts.MaxSessions
+			if maxSess <= 0 {
+				maxSess = 8
+			}
+			if maxSess > 32 {
+				maxSess = 32
+			}
+			if len(s.sessions) >= maxSess {
+				return toolError(fmt.Errorf("session: max sessions limit (%d) reached", maxSess))
+			}
 			sess = &browserSession{
 				id:         id,
 				profileDir: profileDir,
@@ -168,9 +186,13 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 			s.page = nil
 			s.pages = map[string]*kite.Page{}
 			s.activeSession = ""
-			for _, next := range s.sessions {
-				s.loadSessionLocked(next)
-				break
+			if len(s.sessions) > 0 {
+				rem := make([]string, 0, len(s.sessions))
+				for k := range s.sessions {
+					rem = append(rem, k)
+				}
+				sort.Strings(rem)
+				s.loadSessionLocked(s.sessions[rem[0]])
 			}
 		}
 		if closeErr != nil {

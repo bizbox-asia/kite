@@ -690,7 +690,8 @@ func toolDefs() []Tool {
 			InputSchema: objectSchema(map[string]any{
 				"action":      enumProp("Session action", "open", "switch", "list", "close"),
 				"id":          stringProp("Session ID for open/switch/close"),
-				"profile_dir": stringProp("User data directory for action=open"),
+				"profile_dir":       stringProp("User data directory for action=open"),
+				"identity_override": boolProp("Allow overriding existing kite-profile.json identity fields"),
 				"proxy":       stringProp("Proxy URL for action=open"),
 				"timezone":    stringProp("Timezone override for action=open"),
 				"locale":      stringProp("Locale override for action=open"),

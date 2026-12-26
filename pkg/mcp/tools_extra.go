@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
@@ -184,8 +186,60 @@ func isHTTP(raw string) bool {
 	return len(raw) >= 7 && (raw[:7] == "http://" || (len(raw) >= 8 && raw[:8] == "https://"))
 }
 
+func isBlockedSSRFIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
+		ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		// CGNAT 100.64.0.0/10
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return true
+		}
+	}
+	return false
+}
+
+func isNonCanonicalIPv4(host string) bool {
+	if host == "" {
+		return false
+	}
+	if _, err := strconv.ParseUint(host, 0, 32); err == nil {
+		return true
+	}
+	if strings.HasPrefix(host, "0x") || strings.HasPrefix(host, "0X") {
+		return true
+	}
+	parts := strings.Split(host, ".")
+	if len(parts) >= 2 && len(parts) <= 4 {
+		allNum := true
+		hasNonCanonical := len(parts) < 4
+		for _, p := range parts {
+			if p == "" {
+				allNum = false
+				break
+			}
+			if _, err := strconv.ParseUint(p, 0, 32); err != nil {
+				allNum = false
+				break
+			}
+			if (len(p) > 1 && p[0] == '0') || strings.HasPrefix(p, "0x") || strings.HasPrefix(p, "0X") {
+				hasNonCanonical = true
+			}
+		}
+		if allNum && hasNonCanonical {
+			return true
+		}
+	}
+	return false
+}
+
 func validateNavigationURL(raw string, allowPrivate bool) error {
-	if !isHTTP(raw) {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
 		return fmt.Errorf("invalid URL %q: only http and https are supported", raw)
 	}
 	u, err := url.Parse(raw)
@@ -200,10 +254,22 @@ func validateNavigationURL(raw string, allowPrivate bool) error {
 		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
 		return fmt.Errorf("navigation to private/local host %q is blocked (pass --allow-private-net to allow)", host)
 	}
+	if isNonCanonicalIPv4(host) {
+		return fmt.Errorf("navigation to non-canonical IPv4 host %q is blocked (pass --allow-private-net to allow)", host)
+	}
 	if ip := net.ParseIP(host); ip != nil {
-		if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() ||
-			ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
+		if isBlockedSSRFIP(ip) {
 			return fmt.Errorf("navigation to private/loopback IP %q is blocked (pass --allow-private-net to allow)", host)
+		}
+		return nil
+	}
+	dnsCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if addrs, err := net.DefaultResolver.LookupIPAddr(dnsCtx, host); err == nil {
+		for _, a := range addrs {
+			if isBlockedSSRFIP(a.IP) {
+				return fmt.Errorf("navigation to %q resolved to blocked IP %q (pass --allow-private-net to allow)", host, a.IP.String())
+			}
 		}
 	}
 	return nil

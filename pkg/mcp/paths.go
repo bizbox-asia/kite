@@ -37,6 +37,34 @@ func (p PathPolicy) rootDir() (string, error) {
 	return abs, nil
 }
 
+// ResolveDir resolves rel inside Root without creating directories. Passing
+// "" or "." returns Root itself.
+func (p PathPolicy) ResolveDir(rel string) (string, error) {
+	rootDir, err := p.rootDir()
+	if err != nil {
+		return "", err
+	}
+	if rel == "" || rel == "." {
+		return rootDir, nil
+	}
+	if p.AllowAbsolute && filepath.IsAbs(rel) && filepath.Clean(rel) == filepath.Clean(rootDir) {
+		return rootDir, nil
+	}
+	abs, _, err := p.resolve(rel)
+	if err != nil {
+		return "", err
+	}
+	if realRoot, err := filepath.EvalSymlinks(rootDir); err == nil {
+		if realTarget, err := filepath.EvalSymlinks(abs); err == nil {
+			r, err := filepath.Rel(realRoot, realTarget)
+			if err != nil || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+				return "", fmt.Errorf("path %q resolves outside root via symlink", rel)
+			}
+		}
+	}
+	return abs, nil
+}
+
 func isWindowsReserved(segment string) bool {
 	base := segment
 	if i := strings.IndexByte(base, '.'); i >= 0 {
