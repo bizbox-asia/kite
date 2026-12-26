@@ -148,9 +148,13 @@ func (p *Page) EmulateNetworkConditions(ctx context.Context, offline bool, laten
 // grants the geolocation permission: without it getCurrentPosition() never
 // resolves (measured: "Timeout expired" even though the override was set).
 func (p *Page) SetGeolocation(ctx context.Context, latitude, longitude, accuracy float64) error {
-	if err := p.b.conn.Call(ctx, "", "Browser.grantPermissions", map[string]any{
+	permParams := map[string]any{
 		"permissions": []string{"geolocation"},
-	}, nil); err != nil {
+	}
+	if origin, err := p.Origin(ctx); err == nil && (strings.HasPrefix(origin, "http://") || strings.HasPrefix(origin, "https://")) {
+		permParams["origin"] = origin
+	}
+	if err := p.b.conn.Call(ctx, "", "Browser.grantPermissions", permParams, nil); err != nil {
 		return err
 	}
 	return p.b.conn.Call(ctx, p.SessionID, "Emulation.setGeolocationOverride", map[string]any{
@@ -359,6 +363,7 @@ type WebRTCLeakReport struct {
 // WebRTCProbeOptions configures CheckWebRTCLeakWith.
 type WebRTCProbeOptions struct {
 	STUNServers []string
+	Timeout     time.Duration
 }
 
 func parseWebRTCCandidateIPs(cands []string) []string {
@@ -403,7 +408,11 @@ func (p *Page) CheckWebRTCLeakWith(ctx context.Context, opts WebRTCProbeOptions)
 	} else {
 		iceServers = []map[string]any{}
 	}
-	v, err := p.evalMainReadOnly(ctx, `async (iceServers) => {
+	timeoutMs := int(opts.Timeout.Milliseconds())
+	if timeoutMs <= 0 {
+		timeoutMs = 400
+	}
+	v, err := p.evalMainReadOnly(ctx, `async (iceServers, timeoutMs) => {
 		if (typeof RTCPeerConnection === 'undefined') {
 			return { status: 'skipped', reason: 'RTCPeerConnection unavailable' };
 		}
@@ -414,7 +423,7 @@ func (p *Page) CheckWebRTCLeakWith(ctx context.Context, opts WebRTCProbeOptions)
 			await new Promise((resolve) => {
 				let done = false;
 				const finish = () => { if (!done) { done = true; resolve(); } };
-				const timer = setTimeout(finish, 400);
+				const timer = setTimeout(finish, timeoutMs);
 				pc.onicecandidate = (ev) => {
 					if (!ev || !ev.candidate) {
 						clearTimeout(timer);
@@ -433,7 +442,7 @@ func (p *Page) CheckWebRTCLeakWith(ctx context.Context, opts WebRTCProbeOptions)
 			pc.close();
 		}
 		return { status: 'pass', candidates: cands };
-	}`, iceServers)
+	}`, iceServers, timeoutMs)
 	if err != nil {
 		return WebRTCLeakReport{}, err
 	}
@@ -461,6 +470,13 @@ func (p *Page) ResetIdentity(ctx context.Context) error {
 		func() error { return p.SetLocale(ctx, "") },
 		func() error { return p.b.conn.Call(ctx, p.SessionID, "Emulation.clearGeolocationOverride", nil, nil) },
 		func() error { return p.Resize(ctx, 0, 0) },
+		func() error {
+			return p.b.conn.Call(ctx, p.SessionID, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": false}, nil)
+		},
+		func() error {
+			return p.b.conn.Call(ctx, p.SessionID, "Emulation.setHardwareConcurrencyOverride", map[string]any{"hardwareConcurrency": 0}, nil)
+		},
+		func() error { return p.b.conn.Call(ctx, p.SessionID, "Emulation.setEmulatedMedia", map[string]any{}, nil) },
 		func() error { return p.SetExtraHeaders(ctx, nil) },
 	} {
 		if err := fn(); err != nil {
@@ -573,49 +589,51 @@ type DeviceOptions struct {
 	Width             int
 	Height            int
 	DeviceScaleFactor float64
-	Mobile            bool
-	HasTouch          bool
+	Mobile            *bool
+	HasTouch          *bool
 	UserAgent         string
 }
+
+func ptrBool(b bool) *bool { return &b }
 
 var devicePresets = map[string]DeviceOptions{
 	"iphone-15": {
 		Width:             393,
 		Height:            852,
 		DeviceScaleFactor: 3,
-		Mobile:            true,
-		HasTouch:          true,
+		Mobile:            ptrBool(true),
+		HasTouch:          ptrBool(true),
 		UserAgent:         "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
 	},
 	"pixel-8": {
 		Width:             412,
 		Height:            915,
 		DeviceScaleFactor: 2.625,
-		Mobile:            true,
-		HasTouch:          true,
+		Mobile:            ptrBool(true),
+		HasTouch:          ptrBool(true),
 		UserAgent:         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
 	},
 	"ipad": {
 		Width:             820,
 		Height:            1180,
 		DeviceScaleFactor: 2,
-		Mobile:            true,
-		HasTouch:          true,
+		Mobile:            ptrBool(true),
+		HasTouch:          ptrBool(true),
 		UserAgent:         "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
 	},
 	"desktop-1080p": {
 		Width:             1920,
 		Height:            1080,
 		DeviceScaleFactor: 1,
-		Mobile:            false,
-		HasTouch:          false,
+		Mobile:            ptrBool(false),
+		HasTouch:          ptrBool(false),
 	},
 	"macbook-air": {
 		Width:             1440,
 		Height:            900,
 		DeviceScaleFactor: 2,
-		Mobile:            false,
-		HasTouch:          false,
+		Mobile:            ptrBool(false),
+		HasTouch:          ptrBool(false),
 	},
 }
 
@@ -644,16 +662,18 @@ func (p *Page) EmulateDevice(ctx context.Context, opts DeviceOptions) error {
 		if opts.DeviceScaleFactor > 0 {
 			eff.DeviceScaleFactor = opts.DeviceScaleFactor
 		}
-		if opts.Mobile {
-			eff.Mobile = true
+		if opts.Mobile != nil {
+			eff.Mobile = opts.Mobile
 		}
-		if opts.HasTouch {
-			eff.HasTouch = true
+		if opts.HasTouch != nil {
+			eff.HasTouch = opts.HasTouch
 		}
 		if opts.UserAgent != "" {
 			eff.UserAgent = opts.UserAgent
 		}
 	}
+	mobile := eff.Mobile != nil && *eff.Mobile
+	hasTouch := eff.HasTouch != nil && *eff.HasTouch
 	if eff.Width > 0 && eff.Height > 0 {
 		dpr := eff.DeviceScaleFactor
 		if dpr <= 0 {
@@ -663,14 +683,14 @@ func (p *Page) EmulateDevice(ctx context.Context, opts DeviceOptions) error {
 			"width":             eff.Width,
 			"height":            eff.Height,
 			"deviceScaleFactor": dpr,
-			"mobile":            eff.Mobile,
+			"mobile":            mobile,
 		}, nil); err != nil {
 			return err
 		}
 	}
 	// Always sync touch emulation, including disabling stale touch state when
 	// switching from a touch preset back to a desktop preset.
-	touchEnabled := eff.HasTouch || eff.Mobile
+	touchEnabled := hasTouch || mobile
 	touchParams := map[string]any{"enabled": touchEnabled}
 	if touchEnabled {
 		touchParams["maxTouchPoints"] = 1

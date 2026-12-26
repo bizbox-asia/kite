@@ -197,9 +197,9 @@ func validateBrowserProxy(raw string) error {
 		return fmt.Errorf("invalid proxy %q: %v", raw, err)
 	}
 	switch strings.ToLower(u.Scheme) {
-	case "http", "https", "socks4", "socks5":
+	case "http", "https", "socks4", "socks5", "socks5h":
 	default:
-		return fmt.Errorf("invalid proxy %q: scheme must be http, https, socks4 or socks5", raw)
+		return fmt.Errorf("invalid proxy %q: scheme must be http, https, socks4, socks5 or socks5h", raw)
 	}
 	if u.Host == "" || u.Hostname() == "" {
 		return fmt.Errorf("invalid proxy %q: missing host", raw)

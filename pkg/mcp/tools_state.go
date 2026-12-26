@@ -46,14 +46,19 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		mobile, hasMobile := args["mobile"].(bool)
 		hasTouch, hasTouchArg := args["has_touch"].(bool)
 		if device != "" || hasW || hasH || hasDPR || hasMobile || hasTouchArg {
-			if err := p.EmulateDevice(ctx, kite.DeviceOptions{
+			devOpts := kite.DeviceOptions{
 				Device:            device,
 				Width:             int(w),
 				Height:            int(h),
 				DeviceScaleFactor: dpr,
-				Mobile:            mobile,
-				HasTouch:          hasTouch,
-			}); err != nil {
+			}
+			if hasMobile {
+				devOpts.Mobile = &mobile
+			}
+			if hasTouchArg {
+				devOpts.HasTouch = &hasTouch
+			}
+			if err := p.EmulateDevice(ctx, devOpts); err != nil {
 				return toolError(err), true, nil
 			}
 			applied = append(applied, "device")

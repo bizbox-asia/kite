@@ -52,9 +52,12 @@ type Browser struct {
 	closeOnce      sync.Once
 	closeErr       error
 
-	userAgent          string
-	viewportW          int
-	viewportH          int
+	userAgent           string
+	viewportW           int
+	viewportH           int
+	dpr                 float64
+	hardwareConcurrency int
+	geolocation         *Geolocation
 	runtimeEvents      bool
 	humanInput         bool
 	timezone           string
@@ -175,13 +178,25 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	b.userAgent = cfg.userAgent
 	b.viewportW = cfg.viewportW
 	b.viewportH = cfg.viewportH
+	if profile != nil {
+		b.dpr = profile.DPR
+		b.hardwareConcurrency = profile.HardwareConcurrency
+		b.geolocation = profile.Geolocation
+	}
 	b.runtimeEvents = cfg.runtimeEvents
 	b.humanInput = cfg.humanInput
 	b.timezone = cfg.timezone
 	b.locale = cfg.locale
 	b.acceptLanguage = cfg.acceptLanguage
-	if len(cfg.extraHeaders) > 0 {
-		b.extraHeaders = make(map[string]string, len(cfg.extraHeaders))
+	var profHeaders map[string]string
+	if profile != nil {
+		profHeaders = profile.Headers
+	}
+	if len(profHeaders) > 0 || len(cfg.extraHeaders) > 0 {
+		b.extraHeaders = make(map[string]string, len(profHeaders)+len(cfg.extraHeaders))
+		for k, v := range profHeaders {
+			b.extraHeaders[k] = v
+		}
 		for k, v := range cfg.extraHeaders {
 			b.extraHeaders[k] = v
 		}
@@ -602,13 +617,33 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 			Locale string `json:"locale"`
 		}{Locale: b.locale}})
 	}
+	if b.hardwareConcurrency > 0 {
+		cmds = append(cmds, attachCmd{method: "Emulation.setHardwareConcurrencyOverride", params: map[string]any{
+			"hardwareConcurrency": b.hardwareConcurrency,
+		}})
+	}
+	if b.geolocation != nil {
+		acc := b.geolocation.Accuracy
+		if acc <= 0 {
+			acc = 1
+		}
+		cmds = append(cmds, attachCmd{method: "Emulation.setGeolocationOverride", params: map[string]any{
+			"latitude":  b.geolocation.Latitude,
+			"longitude": b.geolocation.Longitude,
+			"accuracy":  acc,
+		}})
+	}
 	if b.viewportW > 0 && b.viewportH > 0 {
+		dpr := b.dpr
+		if dpr <= 0 {
+			dpr = 1
+		}
 		cmds = append(cmds, attachCmd{method: "Emulation.setDeviceMetricsOverride", params: struct {
-			Width             int  `json:"width"`
-			Height            int  `json:"height"`
-			DeviceScaleFactor int  `json:"deviceScaleFactor"`
-			Mobile            bool `json:"mobile"`
-		}{Width: b.viewportW, Height: b.viewportH, DeviceScaleFactor: 1, Mobile: false}})
+			Width             int     `json:"width"`
+			Height            int     `json:"height"`
+			DeviceScaleFactor float64 `json:"deviceScaleFactor"`
+			Mobile            bool    `json:"mobile"`
+		}{Width: b.viewportW, Height: b.viewportH, DeviceScaleFactor: dpr, Mobile: false}})
 	}
 
 	var (

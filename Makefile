@@ -25,7 +25,8 @@ HOST_OS := $(shell $(GO) env GOOS)
 HOST_ARCH := $(shell $(GO) env GOARCH)
 HOST_EXE := $(if $(filter windows,$(HOST_OS)),.exe,)
 
-GO_BUILD_FLAGS ?= -trimpath
+VERSION ?= 0.1.1
+GO_BUILD_FLAGS ?= -trimpath -ldflags "-X github.com/bizbox-asia/kite/pkg/kite.Version=$(VERSION)"
 TEST_TIMEOUT ?= 10m
 RACE_TIMEOUT ?= 20m
 
