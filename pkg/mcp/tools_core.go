@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -35,6 +36,14 @@ func toolError(err error) ToolResult {
 	}
 	if ke.RetryAfterMs > 0 {
 		sc["retry_after_ms"] = ke.RetryAfterMs
+	}
+	var valErr *kite.ExtractValidationError
+	if errors.As(err, &valErr) && len(valErr.Issues) > 0 {
+		issues := valErr.Issues
+		if len(issues) > 50 {
+			issues = issues[:50]
+		}
+		sc["issues"] = issues
 	}
 	return ToolResult{
 		Content:           []Content{{Type: "text", Text: msg}},
@@ -578,7 +587,7 @@ func sameNormalizedURL(a, b string) bool {
 	if errA != nil || errB != nil {
 		return strings.TrimRight(a, "/") == strings.TrimRight(b, "/")
 	}
-	if !strings.EqualFold(ua.Scheme, ub.Scheme) || !strings.EqualFold(ua.Host, ub.Host) {
+	if !strings.EqualFold(ua.Scheme, ub.Scheme) || normalizedURLHost(ua) != normalizedURLHost(ub) {
 		return false
 	}
 	pa := ua.EscapedPath()
@@ -590,4 +599,17 @@ func sameNormalizedURL(a, b string) bool {
 		pb = "/"
 	}
 	return pa == pb && ua.RawQuery == ub.RawQuery
+}
+
+// normalizedURLHost lowercases the host and drops the default port for the
+// scheme so http://host:80/ and http://host/ compare equal.
+func normalizedURLHost(u *url.URL) string {
+	host := strings.ToLower(u.Host)
+	switch {
+	case strings.EqualFold(u.Scheme, "http") && strings.HasSuffix(host, ":80"):
+		host = strings.TrimSuffix(host, ":80")
+	case strings.EqualFold(u.Scheme, "https") && strings.HasSuffix(host, ":443"):
+		host = strings.TrimSuffix(host, ":443")
+	}
+	return host
 }

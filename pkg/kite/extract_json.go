@@ -3,6 +3,7 @@ package kite
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -22,7 +23,7 @@ func (p *Page) extractEmbeddedJSON(ctx context.Context, opts ExtractOptions) ([]
 	} else if maxBytes > 4*1024*1024 {
 		maxBytes = 4 * 1024 * 1024
 	}
-	v, err := p.evalReadOnlyInFrame(ctx, opts.Frame, embeddedJSONScript, maxBytes)
+	v, err := p.evalEmbeddedJSONInFrame(ctx, opts.Frame, maxBytes)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -200,23 +201,78 @@ func evalJSONPathTokens(cur any, tokens []string) (any, bool) {
 	return evalJSONPathTokens(nxt, rest)
 }
 
-const embeddedJSONScript = `(maxBytes) => {
+// embeddedJSONScript runs against an explicit window/document pair so it can
+// read page-defined globals (window.__INITIAL_STATE__, etc.) from the main
+// world of either the main frame or a same-origin child frame.
+const embeddedJSONScript = `(maxBytes, win, doc) => {
+  win = win || window;
+  doc = doc || document;
   const sources = [];
   const push = (kind, id, source, raw) => {
     if (!raw || raw.length > maxBytes) return;
     sources.push({ kind, id, source, raw });
   };
-  for (const s of document.querySelectorAll('script[type="application/json"], script#__NEXT_DATA__, script#__NUXT_DATA__')) {
+  for (const s of doc.querySelectorAll('script[type="application/json"], script#__NEXT_DATA__, script#__NUXT_DATA__')) {
     const id = s.id || '';
     const kind = id === '__NEXT_DATA__' ? 'next_data' : (id === '__NUXT_DATA__' ? 'nuxt_data' : 'application_json');
     push(kind, id, id ? '#' + id : 'script[type="application/json"]', (s.textContent || '').trim());
   }
   for (const g of ['__INITIAL_STATE__', '__PRELOADED_STATE__', '__APOLLO_STATE__', '__REMIX_CONTEXT__']) {
     try {
-      if (window[g] && typeof window[g] === 'object') {
-        push('window_state', g, 'window.' + g, JSON.stringify(window[g]));
+      if (win[g] && typeof win[g] === 'object') {
+        push('window_state', g, 'window.' + g, JSON.stringify(win[g]));
       }
     } catch (_) {}
   }
   return { sources };
 }`
+
+// embeddedJSONFrameScript resolves the same "f1"-style frame ref used by
+// framesScript in the main world and runs embeddedJSONScript against that
+// same-origin frame's window/document.
+const embeddedJSONFrameScript = `(frameRef, maxBytes) => {
+  const n = parseInt(String(frameRef).replace(/^f/, ''), 10);
+  if (!(n > 0)) return { sources: [] };
+  let idx = 0;
+  let found = null;
+  const walk = (doc) => {
+    if (!doc || found) return;
+    for (const el of doc.querySelectorAll('iframe, frame')) {
+      idx++;
+      if (idx === n) { found = el; return; }
+      let child = null;
+      try { child = el.contentDocument; } catch (e) { child = null; }
+      if (child) { walk(child); if (found) return; }
+    }
+  };
+  walk(document);
+  if (!found) return { sources: [] };
+  let w = null, d = null;
+  try { w = found.contentWindow; d = found.contentDocument; } catch (e) {}
+  if (!w || !d) return { sources: [] };
+  return (%s)(maxBytes, w, d);
+}`
+
+func (p *Page) evalEmbeddedJSONInFrame(ctx context.Context, frame string, maxBytes int) (Value, error) {
+	if frame == "" || frame == "main" {
+		return p.evalMainReadOnly(ctx, embeddedJSONScript, maxBytes)
+	}
+	targetSession, _, sameOrigin, err := p.resolveFrameTarget(ctx, frame)
+	if err != nil {
+		return Value{}, err
+	}
+	if targetSession != p.SessionID {
+		// Cross-origin (OOPIF) frame: the child session's default context is
+		// the frame's main world.
+		return p.evalInSessionContext(ctx, targetSession, 0, embeddedJSONScript, maxBytes)
+	}
+	if sameOrigin {
+		// Same-origin iframe in the main renderer: run the script against the
+		// frame's window/document from the main world.
+		script := fmt.Sprintf(embeddedJSONFrameScript, embeddedJSONScript)
+		return p.evalMainReadOnly(ctx, script, frame, maxBytes)
+	}
+	// Cross-origin iframe in the same renderer: main-world globals are not
+	// reachable, but the isolated world can still read its DOM script tags.
+	return p.evalReadOnlyInFrame(ctx, frame, embeddedJSONScript, maxBytes)
+}

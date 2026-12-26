@@ -5,9 +5,29 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
+	"sync/atomic"
 	"time"
 )
+
+// evalCallCount counts Runtime.evaluate calls issued through evalInSessionContext.
+// Tests use it to verify roundtrip optimizations.
+var evalCallCount atomic.Int64
+
+// mutTimeProbeScript returns the mutation counter, the document time origin
+// (unique per document, so same-URL reloads are not mistaken for the same
+// document), and whether refs exist.
+const mutTimeProbeScript = `({n: window.__kite_mut ? window.__kite_mut.n : -1, t: (typeof performance !== 'undefined' && performance.timeOrigin) || 0, r: Boolean(window.__kite_refs)})`
+
+// sameTimeOrigin reports whether two document time origins refer to the same
+// document. A zero value (unsupported) only matches another zero.
+func sameTimeOrigin(a, b float64) bool {
+	if a == 0 || b == 0 {
+		return a == b
+	}
+	return math.Abs(a-b) < 1e-6
+}
 
 type evalParams struct {
 	Expression    string `json:"expression"`
@@ -89,27 +109,29 @@ func (p *Page) evalMainReadOnly(ctx context.Context, script string, args ...any)
 	return p.evalInContext(ctx, 0, script, args...)
 }
 
-func (p *Page) resolveFrameSessionAndWorld(ctx context.Context, frame string) (string, int, error) {
+// resolveFrameTarget finds the CDP session and frame id backing a "f1"-style
+// frame ref without creating an execution context.
+func (p *Page) resolveFrameTarget(ctx context.Context, frame string) (string, string, bool, error) {
 	if p.closed.Load() {
-		return "", 0, ErrPageClosed
+		return "", "", false, ErrPageClosed
 	}
 	frames, err := p.Frames(ctx)
 	if err != nil {
-		return "", 0, err
+		return "", "", false, err
 	}
-	found := false
-	for _, f := range frames {
-		if f.Ref == frame {
-			found = true
+	var info *FrameInfo
+	for i := range frames {
+		if frames[i].Ref == frame {
+			info = &frames[i]
 			break
 		}
 	}
-	if !found {
-		return "", 0, fmt.Errorf("evaluate: frame %q not found (run list_frames)", frame)
+	if info == nil {
+		return "", "", false, fmt.Errorf("evaluate: frame %q not found (run list_frames)", frame)
 	}
 	worldID, err := p.ensureIsolatedWorld(ctx)
 	if err != nil {
-		return "", 0, err
+		return "", "", false, err
 	}
 	var objRes struct {
 		Result struct {
@@ -124,10 +146,10 @@ func (p *Page) resolveFrameSessionAndWorld(ctx context.Context, frame string) (s
 		"contextId":     worldID,
 		"returnByValue": false,
 	}, &objRes); err != nil {
-		return "", 0, err
+		return "", "", false, err
 	}
 	if objRes.ExceptionDetails != nil || objRes.Result.ObjectID == "" {
-		return "", 0, fmt.Errorf("evaluate: frame %q not found", frame)
+		return "", "", false, fmt.Errorf("evaluate: frame %q not found", frame)
 	}
 	defer p.releaseObject(objRes.Result.ObjectID)
 	var desc struct {
@@ -138,16 +160,24 @@ func (p *Page) resolveFrameSessionAndWorld(ctx context.Context, frame string) (s
 	if err := p.b.conn.Call(ctx, p.SessionID, "DOM.describeNode", map[string]any{
 		"objectId": objRes.Result.ObjectID,
 	}, &desc); err != nil {
-		return "", 0, err
+		return "", "", false, err
 	}
 	if desc.Node.FrameID == "" {
-		return "", 0, fmt.Errorf("evaluate: frame %q has no frame id", frame)
+		return "", "", false, fmt.Errorf("evaluate: frame %q has no frame id", frame)
 	}
 	targetSession := p.SessionID
 	if childSess := p.b.sessionForTarget(desc.Node.FrameID); childSess != "" {
 		targetSession = childSess
 	}
-	cacheKey := targetSession + ":" + desc.Node.FrameID
+	return targetSession, desc.Node.FrameID, info.SameOrigin, nil
+}
+
+func (p *Page) resolveFrameSessionAndWorld(ctx context.Context, frame string) (string, int, error) {
+	targetSession, frameID, _, err := p.resolveFrameTarget(ctx, frame)
+	if err != nil {
+		return "", 0, err
+	}
+	cacheKey := targetSession + ":" + frameID
 	p.worldMu.Lock()
 	if p.frameWorlds != nil {
 		if cid := p.frameWorlds[cacheKey]; cid != 0 {
@@ -161,7 +191,7 @@ func (p *Page) resolveFrameSessionAndWorld(ctx context.Context, frame string) (s
 		ExecutionContextID int `json:"executionContextId"`
 	}
 	if err := p.b.conn.Call(ctx, targetSession, "Page.createIsolatedWorld", map[string]any{
-		"frameId":             desc.Node.FrameID,
+		"frameId":             frameID,
 		"worldName":           "",
 		"grantUniveralAccess": true,
 	}, &childWorld); err != nil {
@@ -350,6 +380,7 @@ func (p *Page) evalInSessionContext(ctx context.Context, sessionID string, conte
 		ReturnByValue: true,
 		AwaitPromise:  true,
 	}
+	evalCallCount.Add(1)
 	if err := p.b.conn.Call(ctx, sessionID, "Runtime.evaluate", params, &res); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 			termCtx, termCancel := context.WithTimeout(context.Background(), time.Second)

@@ -572,31 +572,27 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			}
 			preview := previewExtractJSON(res, savedPath, 4000)
 			out := toolText(fmt.Sprintf("Saved to %s (%d bytes)\n\n%s", savedPath, len(textOut), preview))
-			out.StructuredContent = map[string]any{
+			sc := map[string]any{
 				"saved_to":    savedPath,
 				"bytes":       len(textOut),
 				"total_items": len(res.Items),
 				"truncated":   true,
 				"preview":     preview,
 			}
+			if len(violations) > 0 {
+				sc["schemaViolations"] = violations
+			}
+			out.StructuredContent = sc
 			return out, true, nil
 		}
 		out := s.deliverTextOutput(args, fmt.Sprintf("extract/extract-%d.%s", time.Now().UnixNano(), ext), textOut)
-		if !out.IsError && out.StructuredContent == nil {
-			if len(violations) > 0 {
-				if rawSC, mErr := json.Marshal(res); mErr == nil {
-					var scMap map[string]any
-					if uErr := json.Unmarshal(rawSC, &scMap); uErr == nil {
-						scMap["schemaViolations"] = violations
-						out.StructuredContent = scMap
-					} else {
-						out.StructuredContent = res
-					}
-				} else {
-					out.StructuredContent = res
+		if !out.IsError {
+			if out.StructuredContent == nil {
+				out.StructuredContent = extractStructuredContent(res, violations)
+			} else if len(violations) > 0 {
+				if scMap, ok := out.StructuredContent.(map[string]any); ok {
+					scMap["schemaViolations"] = violations
 				}
-			} else {
-				out.StructuredContent = res
 			}
 		}
 		return out, true, nil
@@ -1051,6 +1047,22 @@ func redactExtractResult(res *kite.ExtractResult, includeSecrets bool) {
 	for ei := range res.Embedded {
 		res.Embedded[ei].Data = kite.RedactJSONSecrets(res.Embedded[ei].Data)
 	}
+}
+
+func extractStructuredContent(res kite.ExtractResult, violations []SchemaViolation) any {
+	if len(violations) == 0 {
+		return res
+	}
+	rawSC, err := json.Marshal(res)
+	if err != nil {
+		return res
+	}
+	var scMap map[string]any
+	if err := json.Unmarshal(rawSC, &scMap); err != nil {
+		return res
+	}
+	scMap["schemaViolations"] = violations
+	return scMap
 }
 
 func validateExtractOutputSchema(args map[string]any, items []map[string]any) ([]SchemaViolation, *ToolResult) {

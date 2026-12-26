@@ -36,7 +36,21 @@ type ExtractValidationError struct {
 }
 
 func (e *ExtractValidationError) Error() string {
-	return fmt.Sprintf("extract: validation failed with %d issue(s)", len(e.Issues))
+	msg := fmt.Sprintf("extract: validation failed with %d issue(s)", len(e.Issues))
+	for i, is := range e.Issues {
+		if i >= 3 {
+			break
+		}
+		prefix := fmt.Sprintf("item[%d]", is.ItemIndex)
+		if is.ItemIndex < 0 {
+			prefix = "collection"
+		}
+		if is.Field != "" {
+			prefix += "." + is.Field
+		}
+		msg += fmt.Sprintf("; %s: %s", prefix, is.Message)
+	}
+	return msg
 }
 
 func postProcessExtractItems(items []map[string]any, fields map[string]ExtractField, opts ExtractOptions) ([]map[string]any, []ExtractIssue, ExtractStats, error) {

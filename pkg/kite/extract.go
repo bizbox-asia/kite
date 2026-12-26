@@ -232,15 +232,17 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 			p.mu.RLock()
 			hasCache := p.hasLastExtract && p.lastExtractKey == extractKey
 			lastMut := p.lastExtractMut
+			lastTime := p.lastExtractTime
 			lastURL := p.lastExtractURL
 			cached := p.lastExtractRes
 			p.mu.RUnlock()
 			if hasCache && lastMut >= 0 {
 				var cur struct {
-					N int64  `json:"n"`
-					U string `json:"u"`
+					N int64   `json:"n"`
+					U string  `json:"u"`
+					T float64 `json:"t"`
 				}
-				if mv, mErr := p.evalInternal(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, u: location.href})"); mErr == nil && mv.Unmarshal(&cur) == nil && cur.N >= 0 && cur.N == lastMut && cur.U == lastURL {
+				if mv, mErr := p.evalInternal(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, u: location.href, t: (typeof performance !== 'undefined' && performance.timeOrigin) || 0})"); mErr == nil && mv.Unmarshal(&cur) == nil && cur.N >= 0 && cur.N == lastMut && cur.U == lastURL && sameTimeOrigin(cur.T, lastTime) {
 					cached.CacheHit = true
 					return cached, nil
 				}
@@ -266,7 +268,10 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 		}
 		res := ExtractResult{Metadata: &meta}
 		if opts.IncludePagination {
-			if pg, pErr := p.Pagination(ctx); pErr == nil {
+			p.opMu.Lock()
+			pg, pErr := p.paginationInFrame(ctx, opts.Frame, opts.Frame == "" || opts.Frame == "main")
+			p.opMu.Unlock()
+			if pErr == nil {
 				res.Pagination = &pg
 			}
 		}
@@ -369,7 +374,7 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 	}
 	res, err := buildExtractResult(out, opts, mode, start)
 	if err != nil {
-		return ExtractResult{}, err
+		return res, err
 	}
 	if mode == "auto" {
 		if dv, dErr := p.evalReadOnlyInFrame(ctx, opts.Frame, discoverScript, map[string]any{
@@ -396,11 +401,8 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 		}
 	}
 	if opts.IncludePagination || mode == "auto" {
-		if pv, pErr := p.evalReadOnlyInFrame(ctx, opts.Frame, paginationScript, map[string]any{"bindRefs": opts.Frame == "" || opts.Frame == "main"}); pErr == nil {
-			var pg PaginationInfo
-			if pv.Unmarshal(&pg) == nil {
-				res.Pagination = &pg
-			}
+		if pg, pErr := p.paginationInFrame(ctx, opts.Frame, opts.Frame == "" || opts.Frame == "main"); pErr == nil {
+			res.Pagination = &pg
 		}
 	}
 	if len(opts.AutoFields) > 0 || mode == "auto" {
@@ -420,6 +422,7 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 		p.hasLastExtract = true
 		p.lastExtractKey = extractKey
 		p.lastExtractMut = out.Mut
+		p.lastExtractTime = out.TimeOrigin
 		p.lastExtractURL = out.URL
 		p.lastExtractRes = res
 		p.mu.Unlock()
@@ -441,6 +444,7 @@ type rawExtractPayload struct {
 	SkippedHidden  int                        `json:"skippedHidden"`
 	Warnings       []string                   `json:"warnings"`
 	Mut            int64                      `json:"mut"`
+	TimeOrigin     float64                    `json:"timeOrigin"`
 }
 
 func buildExtractResult(out rawExtractPayload, opts ExtractOptions, mode string, start time.Time) (ExtractResult, error) {
@@ -524,7 +528,8 @@ func buildExtractResult(out rawExtractPayload, opts ExtractOptions, mode string,
 			res.Issues = issues
 			res.Stats = &stats
 			if vErr != nil {
-				return ExtractResult{}, vErr
+				res.Items = processed
+				return res, vErr
 			}
 			items = processed
 		}
@@ -741,6 +746,8 @@ func isURLAttr(attr string) bool {
 
 const extractScript = `(opts) => {
   const doc = document;
+  const mutNow = () => window.__kite_mut ? window.__kite_mut.n : -1;
+  const timeOriginNow = () => (typeof performance !== 'undefined' && performance.timeOrigin) || 0;
   const includeHidden = !!opts.includeHidden;
   const rawClean = opts.textClean === 'raw';
   const pierceShadow = opts.shadowDom !== 'none';
@@ -1032,13 +1039,13 @@ const extractScript = `(opts) => {
   if (opts.mode === 'tables') {
     const r = collectTables();
     if (r.error) return r;
-    return { url: location.href, baseUri: baseURI, tables: r.tables, warnings };
+    return { url: location.href, baseUri: baseURI, tables: r.tables, warnings, mut: mutNow(), timeOrigin: timeOriginNow() };
   }
   if (opts.mode === 'kv') {
-    return { url: location.href, baseUri: baseURI, keyValues: collectKV(), warnings };
+    return { url: location.href, baseUri: baseURI, keyValues: collectKV(), warnings, mut: mutNow(), timeOrigin: timeOriginNow() };
   }
   if (opts.mode === 'cards') {
-    return { url: location.href, baseUri: baseURI, detectedLists: collectCards(), warnings };
+    return { url: location.href, baseUri: baseURI, detectedLists: collectCards(), warnings, mut: mutNow(), timeOrigin: timeOriginNow() };
   }
   if (opts.mode === 'auto') {
     const r = collectTables();
@@ -1049,7 +1056,9 @@ const extractScript = `(opts) => {
       tables: r.tables,
       keyValues: collectKV(),
       detectedLists: collectCards(),
-      warnings
+      warnings,
+      mut: mutNow(),
+      timeOrigin: timeOriginNow()
     };
   }
 
@@ -1155,6 +1164,7 @@ const extractScript = `(opts) => {
     matchedVisible: containers.length,
     skippedHidden,
     warnings,
-    mut: window.__kite_mut ? window.__kite_mut.n : -1
+    mut: mutNow(),
+    timeOrigin: timeOriginNow()
   };
 }`

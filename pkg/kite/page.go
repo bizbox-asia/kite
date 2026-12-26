@@ -25,28 +25,32 @@ type Page struct {
 	closed       atomic.Bool
 	opMu         sync.Mutex
 
-	mu             sync.RWMutex
-	cache          map[string]int
-	cacheNodes     []cachedNode
-	snapGen        uint64
-	refGen         map[string]uint64
-	hasLastSnap    bool
-	lastSnapMut    int64
-	lastSnapOpts   SnapshotOptions
-	lastSnap       Snapshot
-	hasLastRead    bool
-	lastReadMut    int64
-	lastReadOpts   ReadOptions
-	lastReadFull   string
-	hasLastLoad    bool
-	lastLoadMut    int64
-	lastLoadKey    string
-	lastLoadRes    PageLoadResult
-	hasLastExtract bool
-	lastExtractMut int64
-	lastExtractKey string
-	lastExtractURL string
-	lastExtractRes ExtractResult
+	mu              sync.RWMutex
+	cache           map[string]int
+	cacheNodes      []cachedNode
+	snapGen         uint64
+	refGen          map[string]uint64
+	hasLastSnap     bool
+	lastSnapMut     int64
+	lastSnapTime    float64
+	lastSnapOpts    SnapshotOptions
+	lastSnap        Snapshot
+	hasLastRead     bool
+	lastReadMut     int64
+	lastReadTime    float64
+	lastReadOpts    ReadOptions
+	lastReadFull    string
+	hasLastLoad     bool
+	lastLoadMut     int64
+	lastLoadTime    float64
+	lastLoadKey     string
+	lastLoadRes     PageLoadResult
+	hasLastExtract  bool
+	lastExtractMut  int64
+	lastExtractTime float64
+	lastExtractKey  string
+	lastExtractURL  string
+	lastExtractRes  ExtractResult
 
 	worldMu         sync.Mutex
 	mainFrameID     string

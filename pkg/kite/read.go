@@ -63,17 +63,21 @@ func (p *Page) tryReadCache(ctx context.Context, opt ReadOptions) (string, bool)
 	p.mu.RLock()
 	has := p.hasLastRead && sameReadCacheKey(p.lastReadOpts, opt)
 	mut := p.lastReadMut
+	lastTime := p.lastReadTime
 	full := p.lastReadFull
 	p.mu.RUnlock()
 	if !has || mut < 0 {
 		return "", false
 	}
-	v, err := p.evalInternal(ctx, "window.__kite_mut ? window.__kite_mut.n : -1")
+	v, err := p.evalInternal(ctx, mutTimeProbeScript)
 	if err != nil {
 		return "", false
 	}
-	var cur int64
-	if err := v.Unmarshal(&cur); err != nil || cur != mut {
+	var cur struct {
+		N int64   `json:"n"`
+		T float64 `json:"t"`
+	}
+	if err := v.Unmarshal(&cur); err != nil || cur.N != mut || !sameTimeOrigin(cur.T, lastTime) {
 		return "", false
 	}
 	return full, true
@@ -276,8 +280,9 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 			return "", err
 		}
 		var out *struct {
-			Markdown string `json:"markdown"`
-			Mut      int64  `json:"mut"`
+			Markdown   string  `json:"markdown"`
+			Mut        int64   `json:"mut"`
+			TimeOrigin float64 `json:"timeOrigin"`
 		}
 		if err := v.Unmarshal(&out); err != nil {
 			return "", err
@@ -291,6 +296,7 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 		prev := p.lastReadFull
 		p.lastReadFull = full
 		p.lastReadMut = mut
+		p.lastReadTime = out.TimeOrigin
 		p.lastReadOpts = opt
 		p.hasLastRead = !opt.WithRefs
 		p.mu.Unlock()
@@ -584,7 +590,7 @@ const readScript = `(opts) => {
     res = hdr + res;
   }
   if (withRefs) window.__kite_refs = refs;
-  return { markdown: res, mut: window.__kite_mut ? window.__kite_mut.n : -1 };
+  return { markdown: res, mut: window.__kite_mut ? window.__kite_mut.n : -1, timeOrigin: (typeof performance !== 'undefined' && performance.timeOrigin) || 0 };
 }`
 
 func readFooter(start, end, total int, hasMore bool) string {

@@ -49,15 +49,17 @@ func (p *Page) ReadStructured(ctx context.Context, opts LoadOptions) (PageLoadRe
 	p.mu.RLock()
 	hasCache := p.hasLastLoad && p.lastLoadKey == key
 	lastMut := p.lastLoadMut
+	lastTime := p.lastLoadTime
 	cached := p.lastLoadRes
 	p.mu.RUnlock()
 
 	if hasCache && lastMut >= 0 {
 		var cur struct {
-			N int64  `json:"n"`
-			U string `json:"u"`
+			N int64   `json:"n"`
+			U string  `json:"u"`
+			T float64 `json:"t"`
 		}
-		if mv, err := p.evalInternal(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, u: location.href})"); err == nil && mv.Unmarshal(&cur) == nil && cur.N >= 0 && cur.N == lastMut && cur.U == cached.URL {
+		if mv, err := p.evalInternal(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, u: location.href, t: (typeof performance !== 'undefined' && performance.timeOrigin) || 0})"); err == nil && mv.Unmarshal(&cur) == nil && cur.N >= 0 && cur.N == lastMut && cur.U == cached.URL && sameTimeOrigin(cur.T, lastTime) {
 			cached.CacheHit = true
 			return cached, nil
 		}
@@ -66,7 +68,8 @@ func (p *Page) ReadStructured(ctx context.Context, opts LoadOptions) (PageLoadRe
 	var out PageLoadResult
 	var err error
 	if canSingleRoundtripLoad(opts) {
-		out, err = p.readStructuredSingleRoundtrip(ctx, opts)
+		var timeOrigin float64
+		out, timeOrigin, err = p.readStructuredSingleRoundtrip(ctx, opts)
 		if err != nil {
 			return PageLoadResult{}, err
 		}
@@ -74,10 +77,12 @@ func (p *Page) ReadStructured(ctx context.Context, opts LoadOptions) (PageLoadRe
 		p.hasLastLoad = true
 		p.lastLoadKey = key
 		p.lastLoadMut = out.MutSeq
+		p.lastLoadTime = timeOrigin
 		p.lastLoadRes = out
 		p.mu.Unlock()
 		return out, nil
 	}
+	var timeOrigin float64
 	if opts.IncludeMarkdown {
 		rOpts := opts.Read
 		out.Markdown, err = p.Read(ctx, rOpts)
@@ -116,11 +121,12 @@ func (p *Page) ReadStructured(ctx context.Context, opts LoadOptions) (PageLoadRe
 		out.Pagination = &pg
 	}
 	if out.URL == "" || out.Title == "" {
-		if info, iErr := p.evalInternal(ctx, `() => ({ url: location.href, title: document.title || '', mut: window.__kite_mut ? window.__kite_mut.n : -1 })`); iErr == nil {
+		if info, iErr := p.evalInternal(ctx, `() => ({ url: location.href, title: document.title || '', mut: window.__kite_mut ? window.__kite_mut.n : -1, timeOrigin: (typeof performance !== 'undefined' && performance.timeOrigin) || 0 })`); iErr == nil {
 			var meta struct {
-				URL   string `json:"url"`
-				Title string `json:"title"`
-				Mut   int64  `json:"mut"`
+				URL        string  `json:"url"`
+				Title      string  `json:"title"`
+				Mut        int64   `json:"mut"`
+				TimeOrigin float64 `json:"timeOrigin"`
 			}
 			if info.Unmarshal(&meta) == nil {
 				if out.URL == "" {
@@ -130,27 +136,34 @@ func (p *Page) ReadStructured(ctx context.Context, opts LoadOptions) (PageLoadRe
 					out.Title = meta.Title
 				}
 				out.MutSeq = meta.Mut
+				timeOrigin = meta.TimeOrigin
 			}
 		}
 	} else {
-		var mut int64 = -1
-		if mv, mErr := p.evalInternal(ctx, "window.__kite_mut ? window.__kite_mut.n : -1"); mErr == nil {
-			_ = mv.Unmarshal(&mut)
+		var probe struct {
+			N int64   `json:"n"`
+			T float64 `json:"t"`
 		}
-		out.MutSeq = mut
+		if mv, mErr := p.evalInternal(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, t: (typeof performance !== 'undefined' && performance.timeOrigin) || 0})"); mErr == nil {
+			if mv.Unmarshal(&probe) == nil {
+				out.MutSeq = probe.N
+				timeOrigin = probe.T
+			}
+		}
 	}
 
 	p.mu.Lock()
 	p.hasLastLoad = true
 	p.lastLoadKey = key
 	p.lastLoadMut = out.MutSeq
+	p.lastLoadTime = timeOrigin
 	p.lastLoadRes = out
 	p.mu.Unlock()
 	return out, nil
 }
 
 func canSingleRoundtripLoad(opts LoadOptions) bool {
-	if opts.Read.ScrollSteps > 0 || opts.Read.WaitMs > 0 || opts.Read.Diff || opts.Read.WithRefs {
+	if opts.Read.ScrollSteps > 0 || opts.Read.WaitMs > 0 || opts.Read.Diff || opts.Read.WithRefs || opts.Read.SaveTo != "" {
 		return false
 	}
 	if opts.Read.Frame != "" && opts.Read.Frame != "main" {
@@ -173,14 +186,29 @@ func canSingleRoundtripLoad(opts LoadOptions) bool {
 	return true
 }
 
-func (p *Page) readStructuredSingleRoundtrip(ctx context.Context, opts LoadOptions) (PageLoadResult, error) {
+func (p *Page) readStructuredSingleRoundtrip(ctx context.Context, opts LoadOptions) (PageLoadResult, float64, error) {
 	p.opMu.Lock()
 	defer p.opMu.Unlock()
 
 	start := time.Now()
+	if opts.Read.Offset < 0 {
+		return PageLoadResult{}, 0, fmt.Errorf("read: offset must be >= 0, got %d", opts.Read.Offset)
+	}
+	if opts.Read.MaxChars < 0 {
+		return PageLoadResult{}, 0, fmt.Errorf("read: max_chars must be >= 0, got %d", opts.Read.MaxChars)
+	}
+	if opts.Read.MaxInline < 0 {
+		return PageLoadResult{}, 0, fmt.Errorf("read: max_inline must be >= 0, got %d", opts.Read.MaxInline)
+	}
+	if opts.Read.WaitMs < 0 {
+		return PageLoadResult{}, 0, fmt.Errorf("read: wait_ms must be >= 0, got %d", opts.Read.WaitMs)
+	}
+	if opts.Read.ScrollSteps < 0 {
+		return PageLoadResult{}, 0, fmt.Errorf("read: scroll_steps must be >= 0, got %d", opts.Read.ScrollSteps)
+	}
 	closed, err := normalizeClosedDetails(opts.Read.ClosedDetails)
 	if err != nil {
-		return PageLoadResult{}, err
+		return PageLoadResult{}, 0, err
 	}
 	includeExtract := opts.IncludeTables || opts.Extract != nil
 	var exOpts ExtractOptions
@@ -191,10 +219,10 @@ func (p *Page) readStructuredSingleRoundtrip(ctx context.Context, opts LoadOptio
 			exOpts = *opts.Extract
 		}
 		if exOpts.Mode == "schema" && len(exOpts.Fields) == 0 {
-			return PageLoadResult{}, &KiteError{Code: ErrCodeInvalidArg, Message: "extract: mode=\"schema\" requires fields"}
+			return PageLoadResult{}, 0, &KiteError{Code: ErrCodeInvalidArg, Message: "extract: mode=\"schema\" requires fields"}
 		}
 		if err := validateExtractFields(exOpts.Fields, 0); err != nil {
-			return PageLoadResult{}, err
+			return PageLoadResult{}, 0, err
 		}
 		if exOpts.Mode != "" {
 			exMode = exOpts.Mode
@@ -208,6 +236,7 @@ func (p *Page) readStructuredSingleRoundtrip(ctx context.Context, opts LoadOptio
     url: location.href,
     title: document.title || '',
     mut: window.__kite_mut ? window.__kite_mut.n : -1,
+    timeOrigin: (typeof performance !== 'undefined' && performance.timeOrigin) || 0,
   };
   if (opts.includeMarkdown) {
     const r = (%s)(opts.read || {});
@@ -258,12 +287,13 @@ func (p *Page) readStructuredSingleRoundtrip(ctx context.Context, opts LoadOptio
 
 	v, err := p.evalInternal(ctx, script, arg)
 	if err != nil {
-		return PageLoadResult{}, err
+		return PageLoadResult{}, 0, err
 	}
 	var raw struct {
 		URL         string              `json:"url"`
 		Title       string              `json:"title"`
 		Mut         int64               `json:"mut"`
+		TimeOrigin  float64             `json:"timeOrigin"`
 		ReadMissing bool                `json:"readMissing"`
 		Markdown    string              `json:"markdown"`
 		MetadataRaw *rawMetadataPayload `json:"metadataRaw"`
@@ -271,10 +301,10 @@ func (p *Page) readStructuredSingleRoundtrip(ctx context.Context, opts LoadOptio
 		Pagination  *PaginationInfo     `json:"pagination"`
 	}
 	if err := v.Unmarshal(&raw); err != nil {
-		return PageLoadResult{}, err
+		return PageLoadResult{}, 0, err
 	}
 	if raw.ReadMissing {
-		return PageLoadResult{}, fmt.Errorf("read: selector %q not found", opts.Read.Selector)
+		return PageLoadResult{}, 0, fmt.Errorf("read: selector %q not found", opts.Read.Selector)
 	}
 	out := PageLoadResult{
 		URL:        raw.URL,
@@ -284,6 +314,13 @@ func (p *Page) readStructuredSingleRoundtrip(ctx context.Context, opts LoadOptio
 	}
 	if opts.IncludeMarkdown {
 		out.Markdown = paginateRead(raw.Markdown, opts.Read.Offset, opts.Read.MaxChars)
+		p.mu.Lock()
+		p.lastReadFull = raw.Markdown
+		p.lastReadMut = raw.Mut
+		p.lastReadTime = raw.TimeOrigin
+		p.lastReadOpts = opts.Read
+		p.hasLastRead = !opts.Read.WithRefs
+		p.mu.Unlock()
 	}
 	if raw.MetadataRaw != nil {
 		m := buildPageMetadata(*raw.MetadataRaw)
@@ -298,9 +335,9 @@ func (p *Page) readStructuredSingleRoundtrip(ctx context.Context, opts LoadOptio
 	if raw.ExtractRaw != nil {
 		ex, exErr := buildExtractResult(*raw.ExtractRaw, exOpts, exMode, start)
 		if exErr != nil {
-			return PageLoadResult{}, exErr
+			return PageLoadResult{}, 0, exErr
 		}
 		out.Extract = &ex
 	}
-	return out, nil
+	return out, raw.TimeOrigin, nil
 }

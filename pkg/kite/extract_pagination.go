@@ -24,8 +24,11 @@ func (p *Page) Pagination(ctx context.Context) (PaginationInfo, error) {
 	}
 	p.opMu.Lock()
 	defer p.opMu.Unlock()
+	return p.paginationInFrame(ctx, "", true)
+}
 
-	v, err := p.evalInternal(ctx, paginationScript, map[string]any{"bindRefs": true})
+func (p *Page) paginationInFrame(ctx context.Context, frame string, bindRefs bool) (PaginationInfo, error) {
+	v, err := p.evalReadOnlyInFrame(ctx, frame, paginationScript, map[string]any{"bindRefs": bindRefs})
 	if err != nil {
 		return PaginationInfo{}, err
 	}
@@ -133,13 +136,16 @@ const paginationScript = `(opts) => {
 
   let totalItems = 0;
   const bodyTxt = (doc.body && (doc.body.innerText || doc.body.textContent)) || '';
-  const mItems = bodyTxt.match(/(?:showing\s+\d+\s*[–-]\s*\d+\s+of\s+|of\s+)([\d,]+)(?:\s+results|\s+items)?/i);
-  if (mItems) totalItems = parseInt(mItems[1].replace(/,/g, ''), 10) || 0;
   const mPages = bodyTxt.match(/page\s+(\d+)\s+of\s+(\d+)/i);
   if (mPages) {
     if (!currentPage) currentPage = parseInt(mPages[1], 10) || 0;
     totalPages = parseInt(mPages[2], 10) || 0;
   }
+  // Remove "Page N of M" before matching item counts so the page count is not
+  // reported as TotalItems.
+  const itemsTxt = bodyTxt.replace(/page\s+\d+\s+of\s+\d+/gi, ' ');
+  const mItems = itemsTxt.match(/(?:showing\s+\d+\s*[–-]\s*\d+\s+of\s+|of\s+)([\d,]+)(?:\s+results|\s+items)?/i);
+  if (mItems) totalItems = parseInt(mItems[1].replace(/,/g, ''), 10) || 0;
 
   if (bindRefs) window.__kite_refs = refs;
   return {

@@ -235,15 +235,16 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 		return Snapshot{}, err
 	}
 	var raw struct {
-		URL           string `json:"url"`
-		Title         string `json:"title"`
-		Nodes         []Node `json:"nodes"`
-		Refs          int    `json:"refs"`
-		Missing       bool   `json:"missing"`
-		Error         string `json:"error"`
-		SkippedHidden int    `json:"skippedHidden"`
-		Truncated     bool   `json:"truncated"`
-		Mut           int64  `json:"mut"`
+		URL           string  `json:"url"`
+		Title         string  `json:"title"`
+		Nodes         []Node  `json:"nodes"`
+		Refs          int     `json:"refs"`
+		Missing       bool    `json:"missing"`
+		Error         string  `json:"error"`
+		SkippedHidden int     `json:"skippedHidden"`
+		Truncated     bool    `json:"truncated"`
+		Mut           int64   `json:"mut"`
+		TimeOrigin    float64 `json:"timeOrigin"`
 	}
 	if err := v.Unmarshal(&raw); err != nil {
 		return Snapshot{}, err
@@ -300,7 +301,7 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 			snap.Diff = "No changes"
 		}
 	}
-	p.saveSnapshotCacheWithMut(opt, snap, raw.Mut)
+	p.saveSnapshotCacheWithMut(opt, snap, raw.Mut, raw.TimeOrigin)
 	return snap, nil
 }
 
@@ -470,6 +471,7 @@ func (p *Page) invalidateCache() {
 	p.hasLastSnap = false
 	p.hasLastRead = false
 	p.hasLastLoad = false
+	p.hasLastExtract = false
 	p.mu.Unlock()
 }
 
@@ -486,20 +488,22 @@ func (p *Page) trySnapshotCache(ctx context.Context, opt SnapshotOptions) (Snaps
 	p.mu.RLock()
 	has := p.hasLastSnap && sameSnapshotCacheKey(p.lastSnapOpts, opt)
 	mut := p.lastSnapMut
+	lastTime := p.lastSnapTime
 	snap := p.lastSnap
 	p.mu.RUnlock()
 	if !has || mut < 0 {
 		return Snapshot{}, 0, false
 	}
-	v, err := p.evalInternal(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, r: Boolean(window.__kite_refs)})")
+	v, err := p.evalInternal(ctx, mutTimeProbeScript)
 	if err != nil {
 		return Snapshot{}, 0, false
 	}
 	var st struct {
-		N int64 `json:"n"`
-		R bool  `json:"r"`
+		N int64   `json:"n"`
+		T float64 `json:"t"`
+		R bool    `json:"r"`
 	}
-	if err := v.Unmarshal(&st); err != nil || !st.R || st.N < 0 || st.N != mut {
+	if err := v.Unmarshal(&st); err != nil || !st.R || st.N < 0 || st.N != mut || !sameTimeOrigin(st.T, lastTime) {
 		return Snapshot{}, 0, false
 	}
 	snap.CacheHit = true
@@ -511,13 +515,14 @@ func (p *Page) trySnapshotCache(ctx context.Context, opt SnapshotOptions) (Snaps
 	return snap, st.N, true
 }
 
-func (p *Page) saveSnapshotCacheWithMut(opt SnapshotOptions, snap Snapshot, mut int64) {
+func (p *Page) saveSnapshotCacheWithMut(opt SnapshotOptions, snap Snapshot, mut int64, timeOrigin float64) {
 	if mut < 0 {
 		return
 	}
 	p.mu.Lock()
 	p.hasLastSnap = true
 	p.lastSnapMut = mut
+	p.lastSnapTime = timeOrigin
 	p.lastSnapOpts = opt
 	p.lastSnap = snap
 	p.mu.Unlock()
@@ -809,7 +814,7 @@ const snapshotScript = `(opts) => {
 
   walk(target, 0);
   window.__kite_refs = refs;
-  return { url: location.href, title: document.title, nodes, refs: nodes.length, skippedHidden, truncated, mut: window.__kite_mut ? window.__kite_mut.n : -1 };
+  return { url: location.href, title: document.title, nodes, refs: nodes.length, skippedHidden, truncated, mut: window.__kite_mut ? window.__kite_mut.n : -1, timeOrigin: (typeof performance !== 'undefined' && performance.timeOrigin) || 0 };
 }`
 
 const (
