@@ -131,7 +131,7 @@ type WebVitalsReport struct {
 // WebVitals collects TTFB, FCP, LCP, CLS, and INP from the page's Performance
 // timeline without fabricating 0 for unmeasured vitals.
 func (p *Page) WebVitals(ctx context.Context) (WebVitalsReport, error) {
-	v, err := p.evalInternal(ctx, `async () => {
+	v, err := p.evalMainReadOnly(ctx, `async () => {
 		const out = { ttfb: null, fcp: null, lcp: null, cls: null, inp: null };
 		try {
 			const nav = performance.getEntriesByType('navigation');
@@ -165,7 +165,16 @@ func (p *Page) WebVitals(ctx context.Context) (WebVitalsReport, error) {
 		observe('layout-shift');
 		observe('event', { durationThreshold: 16 });
 		observe('first-input');
-		await new Promise((resolve) => setTimeout(resolve, 50));
+		await new Promise((resolve) => {
+			let done = false;
+			const fin = () => { if (!done) { done = true; resolve(); } };
+			setTimeout(fin, 150);
+			if (typeof requestAnimationFrame === 'function') {
+				requestAnimationFrame(() => setTimeout(fin, 50));
+			} else {
+				setTimeout(fin, 50);
+			}
+		});
 		for (const obs of observers) {
 			try {
 				for (const e of obs.takeRecords()) collect(e);

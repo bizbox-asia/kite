@@ -36,9 +36,9 @@ func TestSchemaContractAlignment(t *testing.T) {
 		}
 	}
 
-	// read max_inline=1 must be rejected (< 1024)
-	txt := callWithValidation(t, srv, "1", "read", map[string]any{"max_inline": 1})
-	if !strings.Contains(txt, `"isError":true`) || !strings.Contains(txt, "1024") {
-		t.Fatalf("expected read max_inline=1 error mentioning 1024, got %s", txt)
+	// read max_inline=0 must be rejected (< 1)
+	txt := callWithValidation(t, srv, "1", "read", map[string]any{"max_inline": 0})
+	if !strings.Contains(txt, `"isError":true`) || !strings.Contains(txt, "max_inline") {
+		t.Fatalf("expected read max_inline=0 error, got %s", txt)
 	}
 }

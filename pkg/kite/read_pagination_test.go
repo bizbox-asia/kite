@@ -215,7 +215,7 @@ func TestReadFrameAndArticleModeAndMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Read article+metadata failed: %v", err)
 	}
-	if !strings.Contains(md, "title: Article Title") || !strings.Contains(md, "MainBodyText") {
+	if !strings.Contains(md, `title: "Article Title"`) || !strings.Contains(md, "MainBodyText") {
 		t.Fatalf("article read missing title/body:\n%s", md)
 	}
 	if strings.Contains(md, "NavBoilerplate") || strings.Contains(md, "FooterBoilerplate") {

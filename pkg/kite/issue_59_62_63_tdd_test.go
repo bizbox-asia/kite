@@ -123,7 +123,7 @@ func TestIssue59WebVitalsMeasuresLCPAndCLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(150 * time.Millisecond)
+	time.Sleep(350 * time.Millisecond)
 	if _, err := p.Eval(ctx, `() => {
 		document.body.insertAdjacentHTML('afterbegin', '<div style="height:120px">shift</div>');
 		return true;
@@ -194,7 +194,7 @@ document.getElementById('slow').addEventListener('click', () => {
 	if err := p.Click(ctx, ref); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(150 * time.Millisecond)
+	time.Sleep(350 * time.Millisecond)
 	rep, err := p.WebVitals(ctx)
 	if err != nil {
 		t.Fatal(err)

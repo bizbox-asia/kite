@@ -331,8 +331,8 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		maxInline := 65536
 		if raw, ok := args["max_inline"]; ok && raw != nil {
 			n, isNum := numberArg(args, "max_inline")
-			if !isNum || n < 1024 || n > 4194304 {
-				return toolError(errors.New("read: max_inline must be between 1024 and 4194304")), true, nil
+			if !isNum || n < 1 || n > 4194304 {
+				return toolError(errors.New("read: max_inline must be between 1 and 4194304")), true, nil
 			}
 			maxInline = int(n)
 		}

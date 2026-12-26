@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -474,7 +475,10 @@ func (p *Page) ResetIdentity(ctx context.Context) error {
 			return p.b.conn.Call(ctx, p.SessionID, "Emulation.setTouchEmulationEnabled", map[string]any{"enabled": false}, nil)
 		},
 		func() error {
-			return p.b.conn.Call(ctx, p.SessionID, "Emulation.setHardwareConcurrencyOverride", map[string]any{"hardwareConcurrency": 0}, nil)
+			if p.b.hardwareConcurrency > 0 {
+				return p.b.conn.Call(ctx, p.SessionID, "Emulation.setHardwareConcurrencyOverride", map[string]any{"hardwareConcurrency": runtime.NumCPU()}, nil)
+			}
+			return nil
 		},
 		func() error {
 			return p.b.conn.Call(ctx, p.SessionID, "Emulation.setEmulatedMedia", map[string]any{}, nil)
