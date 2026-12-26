@@ -197,6 +197,7 @@ func (c *Conn) Call(ctx context.Context, sessionID, method string, params, resul
 			c.mu.Lock()
 			delete(c.pending, id)
 			c.mu.Unlock()
+			_ = c.Close()
 			return ctx.Err()
 		case <-c.closed:
 			c.mu.Lock()

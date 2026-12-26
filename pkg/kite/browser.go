@@ -81,6 +81,7 @@ type Browser struct {
 	fileChooserMu sync.Mutex
 	fileChoosers  map[string]chan fileChooserEvent
 	bodySem       chan struct{}
+	routeDelaySem chan struct{}
 }
 
 // DialogPolicy controls how JavaScript dialogs are answered.
@@ -153,12 +154,18 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 		}
 		if err := b.conn.Call(ctx, "", "Browser.getVersion", nil, &version); err != nil {
 			_ = proc.Close()
+			if fwd != nil {
+				_ = fwd.Close()
+			}
 			return nil, fmt.Errorf("pipe handshake: %w", err)
 		}
 	} else {
 		b, err = Connect(ctx, proc.WSURL)
 		if err != nil {
 			_ = proc.Close()
+			if fwd != nil {
+				_ = fwd.Close()
+			}
 			return nil, err
 		}
 	}
@@ -220,6 +227,7 @@ func newBrowser(conn *cdp.Conn) *Browser {
 		priorityEvents: make(chan cdp.Event, 256),
 		fileChoosers:   make(map[string]chan fileChooserEvent),
 		bodySem:        make(chan struct{}, 4),
+		routeDelaySem:  make(chan struct{}, 64),
 		routeJobs:      make(chan routeJob, 128),
 		stopEvents:     make(chan struct{}),
 		log:            NewEventLog(),
@@ -254,6 +262,7 @@ func isCriticalCDPEvent(method string) bool {
 	switch method {
 	case "Fetch.requestPaused",
 		"Page.javascriptDialogOpening",
+		"Target.attachedToTarget",
 		"Target.targetDestroyed",
 		"Target.detachedFromTarget",
 		"Inspector.targetCrashed",
@@ -621,14 +630,22 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 		}(c)
 	}
 	wg.Wait()
-	if firstErr != nil {
+	cleanupAttach := func() {
+		b.mu.Lock()
+		delete(b.pages, targetID)
+		delete(b.sessionTargets, attached.SessionID)
+		b.mu.Unlock()
 		detachCtx, detachCancel := context.WithTimeout(context.Background(), time.Second)
 		_ = b.conn.Call(detachCtx, "", "Target.detachFromTarget", map[string]any{"sessionId": attached.SessionID}, nil)
 		detachCancel()
+	}
+	if firstErr != nil {
+		cleanupAttach()
 		return nil, firstErr
 	}
 	if !b.runtimeEvents {
 		if _, err := p.Eval(ctx, runtimeFreeCaptureScript); err != nil {
+			cleanupAttach()
 			return nil, err
 		}
 	}
@@ -647,11 +664,13 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 	}
 	if ua != "" || acceptLang != "" {
 		if err := p.setUserAgentOverride(ctx, ua, acceptLang); err != nil {
+			cleanupAttach()
 			return nil, err
 		}
 	}
 	if len(b.extraHeaders) > 0 {
 		if err := p.SetExtraHeaders(ctx, b.extraHeaders); err != nil {
+			cleanupAttach()
 			return nil, err
 		}
 	}
@@ -661,6 +680,7 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 	b.sessionTargets[attached.SessionID] = targetID
 	b.mu.Unlock()
 	if err := b.enableFetchForPage(ctx, p.SessionID); err != nil {
+		cleanupAttach()
 		return nil, err
 	}
 	b.ensureTargetDiscovery(ctx)

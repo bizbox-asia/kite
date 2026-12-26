@@ -515,11 +515,12 @@ func freePort() (int, error) {
 	return l.Addr().(*net.TCPAddr).Port, nil
 }
 
+var probeHTTPClient = &http.Client{Timeout: 500 * time.Millisecond}
+
 // probeVersion returns the browser WebSocket URL from /json/version, or ""
 // while the endpoint is still unavailable.
 func probeVersion(port int) string {
-	client := http.Client{Timeout: 500 * time.Millisecond}
-	resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json/version", port))
+	resp, err := probeHTTPClient.Get(fmt.Sprintf("http://127.0.0.1:%d/json/version", port))
 	if err != nil {
 		return ""
 	}
@@ -527,7 +528,7 @@ func probeVersion(port int) string {
 	var v struct {
 		WS string `json:"webSocketDebuggerUrl"`
 	}
-	if json.NewDecoder(resp.Body).Decode(&v) != nil {
+	if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&v) != nil {
 		return ""
 	}
 	return v.WS

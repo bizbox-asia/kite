@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -44,8 +45,6 @@ type routeRule struct {
 	pattern string
 	resp    RouteResponse
 }
-
-var routeDelaySem = make(chan struct{}, 64)
 
 const (
 	maxRouteRules    = 128
@@ -342,19 +341,55 @@ type ResourceBlockOptions struct {
 }
 
 // BlockResources aborts requests matching any resource type in Types or URL
-// glob in URLs.
+// glob in URLs in a single batched update.
 func (b *Browser) BlockResources(ctx context.Context, opts ResourceBlockOptions) error {
+	rules := make([]routeRule, 0, len(opts.Types)+len(opts.URLs))
 	for _, rt := range opts.Types {
-		if err := b.Route(ctx, "*", RouteResponse{Action: "abort", ResourceType: rt}); err != nil {
-			return err
-		}
+		rules = append(rules, routeRule{pattern: "*", resp: RouteResponse{Action: "abort", ResourceType: rt}})
 	}
 	for _, u := range opts.URLs {
-		if err := b.Route(ctx, u, RouteResponse{Action: "abort"}); err != nil {
+		norm, err := normalizeGlobPattern(u)
+		if err != nil {
 			return err
 		}
+		rules = append(rules, routeRule{pattern: norm, resp: RouteResponse{Action: "abort"}})
 	}
-	return nil
+	if len(rules) == 0 {
+		return nil
+	}
+	b.routeMu.Lock()
+	for _, nr := range rules {
+		replaced := false
+		for i := range b.routes {
+			r := &b.routes[i]
+			if r.pattern == nr.pattern && strings.EqualFold(r.resp.Method, nr.resp.Method) && strings.EqualFold(r.resp.ResourceType, nr.resp.ResourceType) {
+				b.routes[i] = nr
+				replaced = true
+				break
+			}
+		}
+		if !replaced {
+			if len(b.routes) >= maxRouteRules {
+				b.routeMu.Unlock()
+				return fmt.Errorf("route: max route limit (%d) reached", maxRouteRules)
+			}
+			b.routes = append(b.routes, nr)
+		}
+	}
+	snap := make([]routeRule, len(b.routes))
+	copy(snap, b.routes)
+	b.routesSnap.Store(&snap)
+	b.fetchEnabled = true
+	params := fetchEnableParamsForRoutesAndPolicy(snap, b.urlPolicy != nil)
+	b.routeMu.Unlock()
+
+	var firstErr error
+	for _, session := range b.pageSessions() {
+		if err := b.conn.Call(ctx, session, "Fetch.enable", params, nil); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
 }
 
 // RouteList returns the registered routes in match order.
@@ -497,7 +532,7 @@ func (b *Browser) handleRequestPaused(sessionID string, raw json.RawMessage) {
 		}()
 		return
 	}
-	b.applyRoute(sessionID, e.RequestID, resp)
+	go b.applyRoute(sessionID, e.RequestID, resp)
 }
 
 // SetURLPolicy installs a URL validation callback and applies it to existing
@@ -546,14 +581,19 @@ func (b *Browser) applyRoute(sessionID, requestID string, resp RouteResponse) {
 	if delayMs > 30000 {
 		delayMs = 30000
 	}
+	sem := b.routeDelaySem
+	if sem == nil {
+		go b.applyRouteNow(sessionID, requestID, resp)
+		return
+	}
 	select {
-	case routeDelaySem <- struct{}{}:
+	case sem <- struct{}{}:
 	default:
-		b.applyRouteNow(sessionID, requestID, resp)
+		go b.applyRouteNow(sessionID, requestID, resp)
 		return
 	}
 	go func() {
-		defer func() { <-routeDelaySem }()
+		defer func() { <-sem }()
 		select {
 		case <-time.After(time.Duration(delayMs) * time.Millisecond):
 		case <-b.stopEvents:
@@ -562,6 +602,8 @@ func (b *Browser) applyRoute(sessionID, requestID string, resp RouteResponse) {
 		b.applyRouteNow(sessionID, requestID, resp)
 	}()
 }
+
+const maxRouteBodyBytes = 16 * 1024 * 1024
 
 func (b *Browser) applyRouteNow(sessionID, requestID string, resp RouteResponse) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -582,16 +624,29 @@ func (b *Browser) applyRouteNow(sessionID, requestID string, resp RouteResponse)
 		code = 200
 	}
 	headers := []map[string]string{}
-	if resp.ContentType != "" {
+	hasCT := false
+	keys := make([]string, 0, len(resp.Headers))
+	for k := range resp.Headers {
+		if strings.EqualFold(k, "Content-Type") {
+			hasCT = true
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if resp.ContentType != "" && !hasCT {
 		headers = append(headers, map[string]string{"name": "Content-Type", "value": resp.ContentType})
 	}
-	for k, v := range resp.Headers {
-		headers = append(headers, map[string]string{"name": k, "value": v})
+	for _, k := range keys {
+		headers = append(headers, map[string]string{"name": k, "value": resp.Headers[k]})
+	}
+	body := resp.Body
+	if len(body) > maxRouteBodyBytes {
+		body = body[:maxRouteBodyBytes]
 	}
 	_ = b.conn.Call(ctx, sessionID, "Fetch.fulfillRequest", map[string]any{
 		"requestId":       requestID,
 		"responseCode":    code,
 		"responseHeaders": headers,
-		"body":            base64.StdEncoding.EncodeToString([]byte(resp.Body)),
+		"body":            base64.StdEncoding.EncodeToString([]byte(body)),
 	}, nil)
 }
