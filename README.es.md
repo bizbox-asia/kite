@@ -1,16 +1,14 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite — Automatización de navegadores en Go y servidor MCP de 61 herramientas" width="760" />
+<img src="docs/assets/kite-hero.jpg" alt="Kite: Automatización de navegadores en Go y servidor MCP de 71 herramientas" width="760" />
 
 # Kite
 
-**Núcleo de automatización de navegadores en Go de alto rendimiento y servidor MCP de 61 herramientas sobre Chrome DevTools Protocol (CDP).**
+**Núcleo de automatización de navegadores en Go y servidor MCP con 71 herramientas sobre Chrome DevTools Protocol (CDP).**
 
-*Vuela con las señales propias de la página — cero runtime de Node.js, cero esperas ciegas.*
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#resumen-de-71-herramientas-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requisitos) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requisitos)
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#resumen-de-61-herramientas-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requisitos) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requisitos)
-
-[Por qué Kite](#-por-qué-kite) · [Benchmarks](#-benchmarks) · [Capacidades](#-capacidades-principales) · [Inicio rápido](#-inicio-rápido) · [Doctor](#-doctor) · [Configuración MCP](#-configuración-de-clientes-mcp) · [Go SDK](#-go-sdk) · [61 Herramientas MCP](#-resumen-de-61-herramientas-mcp)
+[Por qué Kite](#-por-qué-kite) · [Benchmarks](#-benchmarks) · [Capacidades](#-capacidades-principales) · [Inicio rápido](#-inicio-rápido) · [Doctor](#-doctor) · [Configuración MCP](#-configuración-de-clientes-mcp) · [Go SDK](#-go-sdk) · [71 Herramientas MCP](#-resumen-de-71-herramientas-mcp)
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · **Español** · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
@@ -20,13 +18,13 @@
 
 ## Por qué Kite
 
-Un único binario estático en Go que habla **WebSocket o Pipe CDP** directamente con Chromium — diseñado para agentes de IA y automatización sigilosa de baja latencia:
+Kite es un único binario estático en Go que habla **WebSocket o Pipe CDP** directamente con Chromium:
 
-- **Anti-detect y `--human-input` integrados** — dominio `Runtime` desactivado por defecto (sin fuga `Runtime.enable`), UA-CH y `navigator.platform` coherentes, protección WebRTC en proxy, perfiles `kite-profile.json` fail-closed, y trayectorias de ratón *cubic-eased* + cadencia humana opcional.
-- **Más rápido que stacks en Rust y Node.js** — **3,99×** más rápido de extremo a extremo (**37,30×** más rápido leyendo páginas) frente a BrowserOS neo (Rust) en páginas reales de GitHub, gracias al caché de snapshots en Go y `EvalBatch`.
-- **Espera DOM adaptativa sin adivinanzas** — monitoriza contadores de mutación en la página en lugar de `sleep` fijos, junto con `act` en una sola llamada (acción → settle → verificación → diff).
-- **Optimizado para agentes y presupuesto de tokens** — `read`/`snapshot` paginados, poda de elementos ocultos y 61 herramientas MCP anotadas compartiendo un mismo núcleo en Go.
-- **Cero carga de Node.js** — una sola dependencia externa (`gorilla/websocket`), confinamiento estricto con `os.Root` y modo attach no destructivo.
+- **Sigilo por defecto**: dominio CDP `Runtime` desactivado por defecto (evita fugas de `Runtime.enable`), con metadatos UA-CH/`navigator.platform` coherentes, política de fuga WebRTC en proxy, vinculación de identidad con `kite-profile.json` y trayectorias de ratón/escritura opcionales con `--human-input`.
+- **Rendimiento**: **3,99×** más rápido de extremo a extremo (**37,30×** más rápido leyendo páginas) que BrowserOS neo (Rust) en páginas reales, gracias al caché de snapshots en Go y la evaluación CDP por lotes (`EvalBatch`).
+- **Estabilidad del DOM por señales de la página**: rastrea contadores de mutación dentro de la página en lugar de `sleep` fijos, junto con `act` en una sola llamada (acción, espera, verificación, diff).
+- **Salida optimizada para tokens**: `read` y `snapshot` paginados, poda de elementos no visibles y 71 herramientas MCP anotadas compartiendo un mismo núcleo en Go.
+- **Dependencias mínimas**: una sola dependencia externa (`gorilla/websocket`), confinamiento de rutas `os.Root` y modo attach no destructivo.
 
 ---
 
@@ -38,7 +36,7 @@ Un único binario estático en Go que habla **WebSocket o Pipe CDP** directament
 
 </div>
 
-### Kite (Go) vs BrowserOS neo (Rust) — Benchmark MCP real
+### Kite (Go) vs BrowserOS neo (Rust): Benchmark MCP real
 
 <div align="center">
 
@@ -46,7 +44,7 @@ Un único binario estático en Go que habla **WebSocket o Pipe CDP** directament
 
 </div>
 
-**Comparativa justa en una misma pestaña**: en **15 repositorios reales de GitHub** (30 pasos: `navigate`/`goto` + `read` completo, 1 pasada, 0 errores en ambos motores), Kite (Go) supera a BrowserOS neo (Rust) en cada etapa — **navegación 2,88× más rápida**, **extracción 37,30× más rápida** (mediana **45 ms** vs **1.642 ms**) y **3,99× más rápido en total**:
+Reutilizando **una sola pestaña** en **15 repositorios reales de GitHub** (30 pasos: `navigate`/`goto` + `read` de página completa, 1 pasada, 0 errores en ambos motores), Kite (Go) es más rápido que BrowserOS neo (Rust): **navegación 2,88× más rápida**, **extracción 37,30× más rápida** (mediana **45 ms** vs **1.642 ms**) y **3,99× más rápido de extremo a extremo**:
 
 | Métrica | Kite (Go) | BrowserOS neo (Rust) | Diferencia |
 | :--- | ---: | ---: | :--- |
@@ -74,19 +72,19 @@ Medido en Windows 10 (2× Intel Xeon E5-2697 v2, 24 núcleos / 48 hilos), Go 1.2
 | `EvalBatch` (n=1000, 1 ida y vuelta) | **7,41 ms** | 1.000 `Eval` secuenciales: 520,92 ms | **70,31×** |
 | `Find` / `Grep` (caché snapshot) | **9,0 µs** / **9,5 µs** | Grep de contenido: 0,95 ms | **100×** |
 | `Snapshot` (500 enlaces) | **14,09 ms** | `AXTree` (500 enlaces): 199,70 ms | **14,17×** |
-| `Read` (longread / 500 enlaces) | **1,39 ms** / **8,08 ms** | — | — |
-| MCP `ping` (JSON-RPC stdio) | **29,6 µs** | — | — |
+| `Read` (longread / 500 enlaces) | **1,39 ms** / **8,08 ms** | - | - |
+| MCP `ping` (JSON-RPC stdio) | **29,6 µs** | - | - |
 | Obstacle course 33 etapas (mediana) | **136,1 ms** (32,3 ms sin settle) | Playwright settle: 153,9 ms | **1,13×** |
 
 ---
 
 ## Capacidades principales
 
-- **`read` y `snapshot` conscientes de tokens** — `offset`, `max_chars`, `max_inline`, `save_to` y poda de visibilidad (`<details>`, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
-- **Accionabilidad y `wait` componible** — hit-test de oclusión (`pointer-events`/`inert`) antes de hacer clic; `wait` con condiciones AND (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, JS personalizado).
-- **Iframes, Shadow DOM y mocking de rutas** — refs estables a través de Shadow DOM y frames (`snapshot {frame}`); `route` con comodines (`fulfill`/`abort`/`continue`, `delay_ms` no bloqueante).
-- **Telemetría, auditorías y multimedia** — buffer circular O(1) de red/consola, trazas CDP, heap snapshots, Lighthouse, PDF y screencasts MP4 (`ffmpeg`).
-- **Seguridad por defecto** — confinamiento `os.Root` (`0600`/`0700`), contraseñas `[redacted]`, validación de subidas y modo attach seguro.
+- **`read` y `snapshot` conscientes de tokens**: `offset`, `max_chars`, `max_inline`, `save_to` y poda de visibilidad (`<details>`, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
+- **Accionabilidad y `wait` componible**: hit-test de oclusión (`pointer-events`/`inert`) antes de hacer clic; `wait` con condiciones AND (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, JS personalizado).
+- **Iframes, Shadow DOM y mocking de rutas**: refs estables a través de Shadow DOM y frames (`snapshot {frame}`); `route` con comodines (`fulfill`/`abort`/`continue`, `delay_ms` no bloqueante).
+- **Telemetría, auditorías y multimedia**: buffer circular O(1) de red/consola, trazas CDP, heap snapshots, Lighthouse, PDF y screencasts MP4 (`ffmpeg`).
+- **Seguridad por defecto**: confinamiento `os.Root` (`0600`/`0700`), contraseñas `[redacted]`, validación de subidas y modo attach seguro.
 
 ---
 
@@ -258,7 +256,7 @@ func main() {
 
 ---
 
-## Resumen de 61 herramientas MCP
+## Resumen de 71 herramientas MCP
 
 Referencia completa en [`docs/TOOLS.md`](docs/TOOLS.md).
 
@@ -293,9 +291,9 @@ Referencia completa en [`docs/TOOLS.md`](docs/TOOLS.md).
 
 Parte del ecosistema open-source de [Bizbox.asia](https://github.com/bizbox-asia):
 
-- **[a2a](https://a2a.bizbox.asia)** — Binario Rust (~4 MB) que interconecta OpenCode, Antigravity, Claude Code, Codex y Gemini entre máquinas vía A2A + MCP sin VPN ni puertos abiertos.
-- **[box-adb](https://github.com/bizbox-asia/box-adb)** — Cliente ADB reescrito en Rust, hasta **823× más rápido**, con ~30 herramientas MCP para Android.
-- **[boxscan](https://github.com/bizbox-asia/boxscan)** — Analizador de disco y TUI interactiva en Go (alternativa rápida a `ncdu`).
+- **[a2a](https://a2a.bizbox.asia)**: Binario Rust (~4 MB) que interconecta OpenCode, Antigravity, Claude Code, Codex y Gemini entre máquinas vía A2A + MCP sin VPN ni puertos abiertos.
+- **[box-adb](https://github.com/bizbox-asia/box-adb)**: Cliente ADB reescrito en Rust, hasta **823× más rápido**, con ~30 herramientas MCP para Android.
+- **[boxscan](https://github.com/bizbox-asia/boxscan)**: Analizador de disco y TUI interactiva en Go (alternativa rápida a `ncdu`).
 
 ---
 

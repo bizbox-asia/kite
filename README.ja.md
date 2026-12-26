@@ -1,16 +1,14 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite — Go ブラウザ自動化 & 61 ツール MCP サーバー" width="760" />
+<img src="docs/assets/kite-hero.jpg" alt="Kite: Go ブラウザ自動化 & 71 ツール MCP サーバー" width="760" />
 
 # Kite
 
-**Chrome DevTools Protocol (CDP) 上に直接構築された高速 Go ブラウザ自動化コア & 61 ツール MCP サーバー。**
+**Chrome DevTools Protocol (CDP) 上の Go ブラウザ自動化コア & 71 ツール MCP サーバー。**
 
-*ページ自身のシグナルで飛ぶ —— Node.js ランタイム不要、盲目的なスリープ不要。*
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#mcp-ツール一覧) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#動作要件) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#動作要件)
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#mcp-ツール一覧) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#動作要件) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#動作要件)
-
-[選ばれる理由](#-選ばれる理由) · [ベンチマーク](#-ベンチマーク) · [主な機能](#-主な機能) · [クイックスタート](#-クイックスタート) · [Doctor](#-doctor) · [MCP 設定](#-mcp-クライアント設定) · [Go SDK](#-go-sdk) · [61 MCP ツール](#-mcp-ツール一覧)
+[選ばれる理由](#-選ばれる理由) · [ベンチマーク](#-ベンチマーク) · [主な機能](#-主な機能) · [クイックスタート](#-クイックスタート) · [Doctor](#-doctor) · [MCP 設定](#-mcp-クライアント設定) · [Go SDK](#-go-sdk) · [71 MCP ツール](#-mcp-ツール一覧)
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · **日本語** · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
@@ -20,13 +18,13 @@
 
 ## 選ばれる理由
 
-単一の静的 Go バイナリが **WebSocket または Pipe CDP** で Chromium と直接通信 —— AI エージェントやステルス性・低遅延が求められる自動化のために設計されています：
+Kite は、**WebSocket または Pipe CDP** で Chromium と直接通信する単一の静的 Go バイナリです:
 
-- **アンチディテクト & `--human-input` 標準搭載** — `Runtime` ドメインはデフォルト無効（`Runtime.enable` 検出を回避）、UA-CH と `navigator.platform` の整合性維持、プロキシ時の WebRTC リーク対策、Fail-Closed な `kite-profile.json`、さらにオプションで三次イージング（cubic-eased）の擬人マウス軌道・タイピングに対応。
-- **Rust / Node.js スタックを上回る速度** — 実 GitHub ページにおいて BrowserOS neo (Rust) 比で E2E **3.99× 高速**（ページ読み取り **37.30× 高速**）。Go 側のスナップショットキャッシュと `EvalBatch` 一括実行により実現。
-- **推測なしの DOM 安定待機** — 固定 `sleep` の代わりにページ内 Mutation カウンターで安定を検知し、単一コールの `act`（実行 → 安定待機 → アサーション → 差分取得）を提供。
-- **エージェント最適化 & トークン節約** — ページネーション対応 `read`/`snapshot`、不可視要素のプルーニング、Go コアとロジックを共有する 61 個のアノテーション付き MCP ツール。
-- **Node.js の肥大化ゼロ** — 外部 Go 依存は `gorilla/websocket` のみ。`os.Root` による厳格なパス閉じ込めと、既存タブを壊さない安全な Attach モードを搭載。
+- **デフォルトのステルス設定**: CDP の `Runtime` ドメインはデフォルトで無効（`Runtime.enable` によるリークを回避）。UA-CH/`navigator.platform` メタデータの整合性、WebRTC プロキシリーク対策、`kite-profile.json` による ID バインディング、オプションの `--human-input` によるマウス軌跡・入力リズムを備えます。
+- **パフォーマンス**: 実ページ上の BrowserOS neo (Rust) と比べて E2E **3.99× 高速**（ページ読み取り **37.30× 高速**）。Go 側のスナップショットキャッシュと一括 CDP 評価（`EvalBatch`）によるものです。
+- **ページシグナルに基づく DOM 安定待機**: 固定 `sleep` の代わりにページ内の Mutation カウンターを監視し、単一呼び出しの `act`（実行、安定待機、検証、差分取得）を組み合わせます。
+- **トークン予算に配慮した出力**: ページネーション対応の `read` と `snapshot`、非表示要素のプルーニング、単一の Go コアを共有する 71 個のアノテーション付き MCP ツール。
+- **最小限の依存関係**: 外部 Go 依存は `gorilla/websocket` のみ。`os.Root` によるパス閉じ込めと、既存タブを壊さない Attach モードを提供します。
 
 ---
 
@@ -38,7 +36,7 @@
 
 </div>
 
-### Kite (Go) vs BrowserOS neo (Rust) — 実環境 MCP ベンチマーク
+### Kite (Go) vs BrowserOS neo (Rust): 実環境 MCP ベンチマーク
 
 <div align="center">
 
@@ -46,7 +44,7 @@
 
 </div>
 
-**同一タブ再利用による公平な比較**：**15 件のライブ GitHub リポジトリ**（計 30 ステップ：`navigate`/`goto` + 全ページ `read`、両エンジンともエラー 0）で、Kite (Go) は全フェーズで BrowserOS neo (Rust) を上回りました —— **ナビゲーション 2.88× 高速**、**ページ抽出 37.30× 高速**（中央値 **45 ms** vs **1,642 ms**）、**E2E 全体 3.99× 高速**：
+**単一タブを再利用**して **15 件のライブ GitHub リポジトリ**（計 30 ステップ：`navigate`/`goto` + 全ページ `read`、両エンジンともエラー 0）を計測した結果、Kite (Go) は BrowserOS neo (Rust) より高速でした：**ナビゲーション 2.88× 高速**、**ページ抽出 37.30× 高速**（中央値 **45 ms** vs **1,642 ms**）、**E2E 全体 3.99× 高速**：
 
 | 指標 | Kite (Go) | BrowserOS neo (Rust) | 比較 |
 | :--- | ---: | ---: | :--- |
@@ -72,23 +70,23 @@
 | :--- | ---: | ---: | :--- |
 | `GetAttribute`（キャッシュヒット） | **64.58 ns** | Live CDP: 609.23 µs | **9,434×** |
 | `EvalBatch`（n=1000, 1 往復） | **7.41 ms** | 1,000 回逐次 `Eval`: 520.92 ms | **70.31×** |
-| `Find`（スナップショットキャッシュ） | **9.0 µs** | — | — |
+| `Find`（スナップショットキャッシュ） | **9.0 µs** | - | - |
 | `Grep`（スナップショットキャッシュ） | **9.5 µs** | 本文 grep: 0.95 ms | **100×** |
 | `Snapshot`（500 リンク） | **14.09 ms** | `AXTree`（500 リンク）: 199.70 ms | **14.17×** |
-| `Read`（長文 / 500 リンク） | **1.39 ms** / **8.08 ms** | — | — |
-| `Navigate`（通常 settle vs no-settle） | **190.89 ms** | No-settle: 102.43 ms | — |
-| MCP `ping`（JSON-RPC stdio） | **29.6 µs** | — | — |
+| `Read`（長文 / 500 リンク） | **1.39 ms** / **8.08 ms** | - | - |
+| `Navigate`（通常 settle vs no-settle） | **190.89 ms** | No-settle: 102.43 ms | - |
+| MCP `ping`（JSON-RPC stdio） | **29.6 µs** | - | - |
 | 33 ステージ Obstacle Course（中央値） | **136.1 ms**（no-settle 32.3 ms） | Playwright settle: 153.9 ms | **1.13×** |
 
 ---
 
 ## 主な機能
 
-- **トークン予算対応 `read` & `snapshot`** — `offset`、`max_chars`、`max_inline`、`save_to` および非表示要素プルーニング（閉じた `<details>`、`display:none`、`visibility:hidden`、`content-visibility:hidden`）。
-- **操作可能性チェック & 複合 `wait`** — クリック前の遮蔽ヒットテスト（`pointer-events`/`inert`）と AND 条件の `wait`（`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, カスタム JS）。
-- **Iframe・Shadow DOM & 非ブロッキング Route モック** — Shadow DOM とフレームツリーを貫通する安定した ref（`snapshot {frame}`）と、ワイルドカード `route`（`fulfill`/`abort`/`continue`、`delay_ms`）。
-- **テレメトリ・監査 & メディア** — O(1) ネットワーク/コンソールリングバッファ（`postData`、タイミング、リダイレクト）、CDP トレース、ヒープスナップショット、Lighthouse、PDF、`ffmpeg` MP4 録画。
-- **デフォルトで堅牢** — `os.Root` パス閉じ込め（`0600`/`0700`）、`[redacted]` パスワードマスク、アップロード制限、既存タブを保護する Attach モード。
+- **トークン予算対応 `read` & `snapshot`**: `offset`、`max_chars`、`max_inline`、`save_to` および非表示要素プルーニング（閉じた `<details>`、`display:none`、`visibility:hidden`、`content-visibility:hidden`）。
+- **操作可能性チェック & 複合 `wait`**: クリック前の遮蔽ヒットテスト（`pointer-events`/`inert`）と AND 条件の `wait`（`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, カスタム JS）。
+- **Iframe・Shadow DOM & 非ブロッキング Route モック**: Shadow DOM とフレームツリーを貫通する安定した ref（`snapshot {frame}`）と、ワイルドカード `route`（`fulfill`/`abort`/`continue`、`delay_ms`）。
+- **テレメトリ・監査 & メディア**: O(1) ネットワーク/コンソールリングバッファ（`postData`、タイミング、リダイレクト）、CDP トレース、ヒープスナップショット、Lighthouse、PDF、`ffmpeg` MP4 録画。
+- **デフォルトで堅牢**: `os.Root` パス閉じ込め（`0600`/`0700`）、`[redacted]` パスワードマスク、アップロード制限、既存タブを保護する Attach モード。
 
 ---
 
@@ -285,7 +283,7 @@ b, err := kite.Connect(ctx, "ws://127.0.0.1:9222/devtools/browser/<id>")
 
 ## MCP ツール一覧
 
-Kite は **61 個の MCP ツール**を公開しています。全スキーマとアノテーションは [`docs/TOOLS.md`](docs/TOOLS.md) を参照してください。
+Kite は **71 個の MCP ツール**を公開しています。全スキーマとアノテーションは [`docs/TOOLS.md`](docs/TOOLS.md) を参照してください。
 
 | カテゴリ | ツール |
 | :--- | :--- |
@@ -317,11 +315,11 @@ Kite は **61 個の MCP ツール**を公開しています。全スキーマ�
 
 ## ドキュメント
 
-- [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)) — ベンチマーク詳細と再現手順
-- [`docs/TOOLS.md`](docs/TOOLS.md) — 61 MCP ツールリファレンス（`go run ./cmd/gendocs`）
-- [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — リリース履歴
-- [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)) — コントリビュートガイド
-- [`examples/README.md`](examples/README.md) ([Tiếng Việt](examples/README.vi.md)) — Go SDK サンプル集
+- [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)): ベンチマーク詳細と再現手順
+- [`docs/TOOLS.md`](docs/TOOLS.md): 71 MCP ツールリファレンス（`go run ./cmd/gendocs`）
+- [`docs/CHANGELOG.md`](docs/CHANGELOG.md): リリース履歴
+- [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)): コントリビュートガイド
+- [`examples/README.md`](examples/README.md) ([Tiếng Việt](examples/README.vi.md)): Go SDK サンプル集
 
 ---
 
@@ -329,9 +327,9 @@ Kite は **61 個の MCP ツール**を公開しています。全スキーマ�
 
 [Bizbox.asia](https://github.com/bizbox-asia) オープンソースツールキット：
 
-- **[a2a](https://a2a.bizbox.asia)** — *「Your agents, on every machine.」* 約 4 MB の単一 Rust バイナリで、複数マシン上の OpenCode、Antigravity、Claude Code、Codex、Gemini を連携させる A2A / MCP ブリッジ。ポート開放・VPN・ランタイム依存不要。
-- **[box-adb](https://github.com/bizbox-asia/box-adb)** — Rust で再実装された最大 **823× 高速**な ADB クライアント & AI エージェント向け約 30 MCP ツール。
-- **[boxscan](https://github.com/bizbox-asia/boxscan)** — Go 製の高速クロスプラットフォーム・ディスク使用量アナライザー & 対話型 TUI（`ncdu` 代替）。
+- **[a2a](https://a2a.bizbox.asia)**: *「Your agents, on every machine.」* 約 4 MB の単一 Rust バイナリで、複数マシン上の OpenCode、Antigravity、Claude Code、Codex、Gemini を連携させる A2A / MCP ブリッジ。ポート開放・VPN・ランタイム依存不要。
+- **[box-adb](https://github.com/bizbox-asia/box-adb)**: Rust で再実装された最大 **823× 高速**な ADB クライアント & AI エージェント向け約 30 MCP ツール。
+- **[boxscan](https://github.com/bizbox-asia/boxscan)**: Go 製の高速クロスプラットフォーム・ディスク使用量アナライザー & 対話型 TUI（`ncdu` 代替）。
 
 ---
 

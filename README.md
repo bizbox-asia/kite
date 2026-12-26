@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite — Go Browser Automation & 71-Tool MCP Server" width="760" />
+<img src="docs/assets/kite-hero.jpg" alt="Kite: Go Browser Automation & 71-Tool MCP Server" width="760" />
 
 # Kite
 
@@ -36,7 +36,7 @@ Kite is a single static Go binary that speaks WebSocket or Pipe CDP directly to 
 
 </div>
 
-### Kite (Go) vs BrowserOS neo (Rust) — Real-World MCP Benchmark
+### Kite (Go) vs BrowserOS neo (Rust): Real-World MCP Benchmark
 
 <div align="center">
 
@@ -70,12 +70,12 @@ Measured on Windows 10 (2× Intel Xeon E5-2697 v2, 24 cores / 48 logical), Go 1.
 | :--- | ---: | ---: | ---: |
 | `GetAttribute` (cache hit) | **64.58 ns** | Live CDP: 609.23 µs | **9,434×** |
 | `EvalBatch` (n=1000, 1 roundtrip) | **7.41 ms** | 1,000 sequential `Eval`: 520.92 ms | **70.31×** |
-| `Find` (snapshot cache) | **9.0 µs** | — | — |
+| `Find` (snapshot cache) | **9.0 µs** | - | - |
 | `Grep` (snapshot cache) | **9.5 µs** | Content grep: 0.95 ms | **100×** |
 | `Snapshot` (500 links) | **14.09 ms** | `AXTree` (500 links): 199.70 ms | **14.17×** |
-| `Read` (longread / 500 links) | **1.39 ms** / **8.08 ms** | — | — |
-| `Navigate` (default settle vs no-settle) | **190.89 ms** | No-settle: 102.43 ms | — |
-| MCP `ping` (JSON-RPC stdio) | **29.6 µs** | — | — |
+| `Read` (longread / 500 links) | **1.39 ms** / **8.08 ms** | - | - |
+| `Navigate` (default settle vs no-settle) | **190.89 ms** | No-settle: 102.43 ms | - |
+| MCP `ping` (JSON-RPC stdio) | **29.6 µs** | - | - |
 | 33-stage obstacle course (median) | **136.1 ms** (32.3 ms no-settle) | Playwright settle: 153.9 ms | **1.13×** |
 
 ---
@@ -152,7 +152,7 @@ Or build from source:
 go build -o bin/kite-mcp ./cmd/kite-mcp
 ```
 
-Or build with the cross-platform `Makefile` (Linux, macOS, Windows — GNU make):
+Or build with the cross-platform `Makefile` (Linux, macOS, Windows: GNU make):
 
 ```bash
 make build                # host binary -> bin/kite-mcp(.exe)
@@ -466,11 +466,11 @@ kite/
 
 ## Documentation
 
-- [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)) — full benchmark suite, methodology, and reproduction commands
-- [`docs/TOOLS.md`](docs/TOOLS.md) — auto-generated reference for all 71 MCP tools (`go run ./cmd/gendocs`)
-- [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — release history
-- [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)) — how to report bugs, contribute, build, and run checks before opening a PR
-- [`examples/README.md`](examples/README.md) ([Tiếng Việt](examples/README.vi.md)) — runnable Go SDK demos: book info, movie info, and news extraction
+- [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)): full benchmark suite, methodology, and reproduction commands
+- [`docs/TOOLS.md`](docs/TOOLS.md): auto-generated reference for all 71 MCP tools (`go run ./cmd/gendocs`)
+- [`docs/CHANGELOG.md`](docs/CHANGELOG.md): release history
+- [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)): how to report bugs, contribute, build, and run checks before opening a PR
+- [`examples/README.md`](examples/README.md) ([Tiếng Việt](examples/README.vi.md)): runnable Go SDK demos: book info, movie info, and news extraction
 
 ---
 
@@ -478,9 +478,9 @@ kite/
 
 Part of the [Bizbox.asia](https://github.com/bizbox-asia) open-source toolkit:
 
-- **[a2a](https://a2a.bizbox.asia)** — *"Your agents, on every machine."* A ~4 MB single Rust binary that meshes OpenCode, Antigravity, Claude Code, Codex, and Gemini across your machines: route tasks by project, keep sessions, and stream results. Speaks the A2A standard with an MCP bridge — no open ports, no VPN, no Python, zero runtime dependencies. Pair it with Kite to delegate browser automation across machines.
-- **[box-adb](https://github.com/bizbox-asia/box-adb)** — ADB rewritten in Rust, up to **823× faster**: warm sessions, structured UI tree, direct UTF-8 input, fast screenshots, two-way file transfer, logcat, Wi-Fi pairing, and ~30 MCP tools for AI agents. Works with your existing ADB server.
-- **[boxscan](https://github.com/bizbox-asia/boxscan)** — born from *"Your startup disk is almost full."* Fast cross-platform disk usage analyzer and interactive TUI written in Go: scans millions of files in seconds, finds the biggest directories and files, and cleans them up in place (an `ncdu` alternative).
+- **[a2a](https://a2a.bizbox.asia)**: *"Your agents, on every machine."* A ~4 MB single Rust binary that meshes OpenCode, Antigravity, Claude Code, Codex, and Gemini across your machines: route tasks by project, keep sessions, and stream results. Speaks the A2A standard with an MCP bridge: no open ports, no VPN, no Python, zero runtime dependencies. Pair it with Kite to delegate browser automation across machines.
+- **[box-adb](https://github.com/bizbox-asia/box-adb)**: ADB rewritten in Rust, up to **823× faster**: warm sessions, structured UI tree, direct UTF-8 input, fast screenshots, two-way file transfer, logcat, Wi-Fi pairing, and ~30 MCP tools for AI agents. Works with your existing ADB server.
+- **[boxscan](https://github.com/bizbox-asia/boxscan)**: born from *"Your startup disk is almost full."* Fast cross-platform disk usage analyzer and interactive TUI written in Go: scans millions of files in seconds, finds the biggest directories and files, and cleans them up in place (an `ncdu` alternative).
 
 ---
 

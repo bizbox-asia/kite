@@ -1,16 +1,14 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite — Автоматизация браузера на Go и MCP-сервер с 61 инструментом" width="760" />
+<img src="docs/assets/kite-hero.jpg" alt="Kite: Автоматизация браузера на Go и MCP-сервер с 71 инструментом" width="760" />
 
 # Kite
 
-**Высокопроизводительное ядро автоматизации браузера на Go и MCP-сервер с 61 инструментом поверх Chrome DevTools Protocol (CDP).**
+**Ядро автоматизации браузера на Go и MCP-сервер с 71 инструментом на Chrome DevTools Protocol (CDP).**
 
-*Летит по сигналам самой страницы — без Node.js runtime, без слепых пауз.*
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#обзор-71-инструмента-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#требования) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#требования)
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#обзор-61-инструмента-mcp) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#требования) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#требования)
-
-[Почему Kite](#-почему-kite) · [Бенчмарки](#-бенчмарки) · [Возможности](#-ключевые-возможности) · [Быстрый старт](#-быстрый-старт) · [Doctor](#-doctor) · [Настройка MCP](#-настройка-mcp-клиентов) · [Go SDK](#-go-sdk) · [61 Инструмент MCP](#-обзор-61-инструмента-mcp)
+[Почему Kite](#-почему-kite) · [Бенчмарки](#-бенчмарки) · [Возможности](#-ключевые-возможности) · [Быстрый старт](#-быстрый-старт) · [Doctor](#-doctor) · [Настройка MCP](#-настройка-mcp-клиентов) · [Go SDK](#-go-sdk) · [71 Инструмент MCP](#-обзор-71-инструмента-mcp)
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · [简体中文](README.zh-CN.md) · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · **Русский**
 
@@ -20,13 +18,13 @@
 
 ## Почему Kite?
 
-Единый статический бинарник на Go, общающийся с Chromium напрямую по **WebSocket или Pipe CDP** — создан для ИИ-агентов и скрытной автоматизации с минимальной задержкой:
+Kite: единый статический бинарник на Go, который напрямую общается с Chromium по **WebSocket или Pipe CDP**:
 
-- **Встроенный антидетект и `--human-input`** — домен `Runtime` отключён по умолчанию (без утечки `Runtime.enable`), согласованные UA-CH и `navigator.platform`, защита WebRTC при работе через прокси, fail-closed профили `kite-profile.json`, а также опциональные траектории мыши (*cubic-eased*) и человеческий ритм ввода.
-- **Быстрее стеков на Rust и Node.js** — в **3,99×** быстрее end-to-end (в **37,30×** быстрее при чтении страниц), чем BrowserOS neo (Rust) на реальных страницах GitHub благодаря кэшу снапшотов в Go и `EvalBatch`.
-- **Адаптивное ожидание DOM без угадываний** — отслеживание счётчиков мутаций внутри страницы вместо фиксированных `sleep`, в связке с `act` в один вызов (действие → settle → проверка → diff).
-- **Создан для агентов и экономии токенов** — постраничные `read`/`snapshot`, отсечение скрытых элементов и 61 аннотированный MCP-инструмент на общем ядре Go.
-- **Без тяжести Node.js** — всего 1 внешняя зависимость (`gorilla/websocket`), строгая изоляция путей через `os.Root` и безопасный режим attach.
+- **Настройки скрытности по умолчанию**: домен CDP `Runtime` отключён по умолчанию (без утечки `Runtime.enable`), согласованные метаданные UA-CH/`navigator.platform`, защита от утечки WebRTC через прокси, привязка идентичности `kite-profile.json` и опциональные траектории мыши/ввода через `--human-input`.
+- **Производительность**: в **3,99×** быстрее end-to-end (в **37,30×** быстрее чтение страниц), чем BrowserOS neo (Rust) на реальных страницах, благодаря кэшу снапшотов в Go и пакетному выполнению CDP (`EvalBatch`).
+- **Стабильность DOM по сигналам страницы**: отслеживает счётчики мутаций внутри страницы вместо фиксированных `sleep`, в сочетании с вызовом `act` за один шаг (действие, ожидание, проверка, diff).
+- **Экономичный по токенам вывод**: постраничные `read` и `snapshot`, отсечение скрытых элементов и 71 аннотированный MCP-инструмент на общем ядре Go.
+- **Минимум зависимостей**: одна внешняя зависимость (`gorilla/websocket`), изоляция путей через `os.Root` и безопасный режим attach.
 
 ---
 
@@ -38,7 +36,7 @@
 
 </div>
 
-### Kite (Go) vs BrowserOS neo (Rust) — Реальный MCP-бенчмарк
+### Kite (Go) vs BrowserOS neo (Rust): Реальный MCP-бенчмарк
 
 <div align="center">
 
@@ -46,7 +44,7 @@
 
 </div>
 
-**Честное сравнение в одной вкладке**: на **15 реальных репозиториях GitHub** (30 шагов: `navigate`/`goto` + полное `read`, 1 проход, 0 ошибок) Kite (Go) опережает BrowserOS neo (Rust) на каждом этапе — **навигация в 2,88× быстрее**, **извлечение в 37,30× быстрее** (медиана **45 мс** против **1 642 мс**) и **в 3,99× быстрее суммарно**:
+На **15 реальных репозиториях GitHub** (30 шагов: `navigate`/`goto` + полный `read`, 1 проход, 0 ошибок на обоих движках) с повторным использованием **одной вкладки** Kite (Go) оказался быстрее BrowserOS neo (Rust): **навигация в 2,88× быстрее**, **извлечение в 37,30× быстрее** (медиана **45 мс** против **1 642 мс**) и **в 3,99× быстрее суммарно**:
 
 | Метрика | Kite (Go) | BrowserOS neo (Rust) | Разница |
 | :--- | ---: | ---: | :--- |
@@ -66,7 +64,7 @@
 
 ### Микробенчмарки и Obstacle Course
 
-Замеры на Windows 10 (2× Intel Xeon E5-2697 v2, 24 ядра / 48 потоков), Go 1.27.5, headless Chrome 159.0.8154.113, локальные фикстуры `httptest` (меньше — лучше). Подробности в [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)).
+Замеры на Windows 10 (2× Intel Xeon E5-2697 v2, 24 ядра / 48 потоков), Go 1.27.5, headless Chrome 159.0.8154.113, локальные фикстуры `httptest` (чем меньше, тем лучше). Подробности в [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)).
 
 | Операция | Kite | База / сравнение | Ускорение |
 | :--- | ---: | ---: | :--- |
@@ -74,19 +72,19 @@
 | `EvalBatch` (n=1000, 1 запрос) | **7,41 мс** | 1 000 последовательных `Eval`: 520,92 мс | **70,31×** |
 | `Find` / `Grep` (кэш снапшота) | **9,0 мкс** / **9,5 мкс** | Grep по тексту: 0,95 мс | **100×** |
 | `Snapshot` (500 ссылок) | **14,09 мс** | `AXTree` (500 ссылок): 199,70 мс | **14,17×** |
-| `Read` (longread / 500 ссылок) | **1,39 мс** / **8,08 мс** | — | — |
-| MCP `ping` (JSON-RPC stdio) | **29,6 мкс** | — | — |
+| `Read` (longread / 500 ссылок) | **1,39 мс** / **8,08 мс** | - | - |
+| MCP `ping` (JSON-RPC stdio) | **29,6 мкс** | - | - |
 | Obstacle course 33 этапа (медиана) | **136,1 мс** (32,3 мс без settle) | Playwright settle: 153,9 мс | **1,13×** |
 
 ---
 
 ## Ключевые возможности
 
-- **Экономичные `read` и `snapshot`** — `offset`, `max_chars`, `max_inline`, `save_to` и отсечение невидимых узлов (`<details>`, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
-- **Actionability и составной `wait`** — проверка перекрытия (`pointer-events`/`inert`) перед кликом; объединение условий AND в `wait` (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, свой JS).
-- **Iframe, Shadow DOM и моки маршрутов** — стабильные ref сквозь Shadow DOM и фреймы (`snapshot {frame}`); `route` по шаблону (`fulfill`/`abort`/`continue`, неблокирующий `delay_ms`).
-- **Телеметрия, аудит и медиа** — кольцевой буфер O(1) сети/консоли, трассировка CDP, heap snapshots, Lighthouse, PDF и MP4-скринкасты (`ffmpeg`).
-- **Защита по умолчанию** — изоляция путей `os.Root` (`0600`/`0700`), маскировка паролей `[redacted]`, фильтрация загрузок и безопасный режим attach.
+- **Экономичные `read` и `snapshot`**: `offset`, `max_chars`, `max_inline`, `save_to` и отсечение невидимых узлов (`<details>`, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
+- **Actionability и составной `wait`**: проверка перекрытия (`pointer-events`/`inert`) перед кликом; объединение условий AND в `wait` (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, свой JS).
+- **Iframe, Shadow DOM и моки маршрутов**: стабильные ref сквозь Shadow DOM и фреймы (`snapshot {frame}`); `route` по шаблону (`fulfill`/`abort`/`continue`, неблокирующий `delay_ms`).
+- **Телеметрия, аудит и медиа**: кольцевой буфер O(1) сети/консоли, трассировка CDP, heap snapshots, Lighthouse, PDF и MP4-скринкасты (`ffmpeg`).
+- **Защита по умолчанию**: изоляция путей `os.Root` (`0600`/`0700`), маскировка паролей `[redacted]`, фильтрация загрузок и безопасный режим attach.
 
 ---
 
@@ -258,7 +256,7 @@ func main() {
 
 ---
 
-## Обзор 61 инструмента MCP
+## Обзор 71 инструмента MCP
 
 Полный справочник в [`docs/TOOLS.md`](docs/TOOLS.md).
 
@@ -293,9 +291,9 @@ func main() {
 
 Часть open-source экосистемы [Bizbox.asia](https://github.com/bizbox-asia):
 
-- **[a2a](https://a2a.bizbox.asia)** — единый Rust-бинарник (~4 МБ), связывающий OpenCode, Antigravity, Claude Code, Codex и Gemini между машинами по стандарту A2A + MCP без VPN и открытых портов.
-- **[box-adb](https://github.com/bizbox-asia/box-adb)** — ADB-клиент на Rust, до **823× быстрее**, с ~30 MCP-инструментами для автоматизации Android.
-- **[boxscan](https://github.com/bizbox-asia/boxscan)** — быстрый кроссплатформенный анализатор диска и интерактивный TUI на Go (альтернатива `ncdu`).
+- **[a2a](https://a2a.bizbox.asia)**: единый Rust-бинарник (~4 МБ), связывающий OpenCode, Antigravity, Claude Code, Codex и Gemini между машинами по стандарту A2A + MCP без VPN и открытых портов.
+- **[box-adb](https://github.com/bizbox-asia/box-adb)**: ADB-клиент на Rust, до **823× быстрее**, с ~30 MCP-инструментами для автоматизации Android.
+- **[boxscan](https://github.com/bizbox-asia/boxscan)**: быстрый кроссплатформенный анализатор диска и интерактивный TUI на Go (альтернатива `ncdu`).
 
 ---
 

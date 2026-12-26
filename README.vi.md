@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite — Go Browser Automation & 71-Tool MCP Server" width="760" />
+<img src="docs/assets/kite-hero.jpg" alt="Kite: Go Browser Automation & 71-Tool MCP Server" width="760" />
 
 # Kite
 
-**Lõi tự động hóa trình duyệt viết bằng Go hiệu năng cao và MCP server 71 tool giao tiếp trực tiếp qua Chrome DevTools Protocol (CDP).**
-
-*Bay theo tín hiệu của trang — không Node.js runtime, không chờ mù.*
+**Lõi tự động hóa trình duyệt viết bằng Go và MCP server 71 tool xây dựng trên Chrome DevTools Protocol (CDP).**
 
 [![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#tổng-quan-71-mcp-tool) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#yêu-cầu-hệ-thống) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#yêu-cầu-hệ-thống)
 
@@ -20,13 +18,13 @@
 
 ## Tại sao chọn Kite?
 
-Một binary Go tĩnh duy nhất nói chuyện **WebSocket hoặc Pipe CDP** trực tiếp với Chromium — tối ưu cho AI agent và các tác vụ automation cần độ trễ thấp, ẩn danh tốt:
+Kite là một binary Go tĩnh duy nhất giao tiếp trực tiếp với Chromium qua **WebSocket hoặc Pipe CDP**:
 
-- **Tích hợp sẵn Anti-detect & `--human-input`** — tắt `Runtime` domain mặc định (không lộ `Runtime.enable`), đồng bộ UA-CH & `navigator.platform`, chặn rò rỉ WebRTC qua proxy, profile `kite-profile.json` fail-closed, cùng tùy chọn quỹ đạo chuột cubic-eased và nhịp gõ phím giống người.
-- **Nhanh hơn cả stack Rust & Node.js** — nhanh hơn **3,99×** toàn trình (**37,30×** ở bước đọc trang) so với BrowserOS neo (Rust) trên trang thật, nhờ snapshot cache phía Go và `EvalBatch` gom nhiều script trong 1 roundtrip.
-- **Chờ DOM ổn định không đoán mò** — theo dõi mutation counter ngay trong trang thay cho `sleep()` cố định, kết hợp `act` một call (hành động → chờ ổn định → kiểm tra → diff).
-- **Thiết kế cho AI agent & tối ưu token** — `read`/`snapshot` hỗ trợ phân trang, lọc phần tử ẩn và 71 MCP tool dùng chung một lõi Go.
-- **Không phình Node.js** — chỉ 1 dependency ngoài (`gorilla/websocket`), cô lập file chặt chẽ bằng `os.Root`, và attach mode không phá tab người dùng.
+- **Mặc định chống phát hiện**: tắt CDP `Runtime` domain theo mặc định (tránh lộ `Runtime.enable`), đồng bộ metadata UA-CH/`navigator.platform`, chính sách chống rò rỉ WebRTC qua proxy, ràng buộc danh tính `kite-profile.json`, và tùy chọn quỹ đạo chuột/nhịp gõ phím của `--human-input`.
+- **Hiệu năng**: nhanh hơn **3,99×** toàn trình (**37,30×** ở bước đọc trang) so với BrowserOS neo (Rust) trên trang thật, nhờ cache snapshot phía Go và thực thi CDP theo lô (`EvalBatch`).
+- **Chờ DOM theo tín hiệu trang**: theo dõi mutation counter ngay trong trang thay cho `sleep()` cố định, kết hợp `act` một lần gọi (hành động, chờ ổn định, kiểm tra, diff).
+- **Đầu ra tiết kiệm token**: `read` và `snapshot` có phân trang, lọc phần tử ẩn, và 71 MCP tool có chú thích dùng chung một lõi Go.
+- **Phụ thuộc tối thiểu**: chỉ một dependency ngoài (`gorilla/websocket`), cô lập đường dẫn bằng `os.Root`, và attach mode không phá tab người dùng.
 
 ---
 
@@ -38,7 +36,7 @@ Một binary Go tĩnh duy nhất nói chuyện **WebSocket hoặc Pipe CDP** tr�
 
 </div>
 
-### Kite (Go) vs BrowserOS neo (Rust) — Benchmark thực tế qua MCP
+### Kite (Go) vs BrowserOS neo (Rust): Benchmark thực tế qua MCP
 
 <div align="center">
 
@@ -46,7 +44,7 @@ Một binary Go tĩnh duy nhất nói chuyện **WebSocket hoặc Pipe CDP** tr�
 
 </div>
 
-Đo công bằng **cùng tái dùng 1 tab** trên **15 repository GitHub live** (30 step: `navigate`/`goto` + `read` toàn trang, 1 pass, 0 lỗi ở cả 2 engine): Kite (Go) vượt trội BrowserOS neo (Rust) ở mọi bước — **nhanh hơn 2,88× khi điều hướng**, **nhanh hơn 37,30× khi đọc trang** (median **45 ms** vs **1.642 ms**) và **nhanh hơn 3,99× toàn trình**:
+Tái dùng **1 tab** trên **15 repository GitHub live** (30 bước: `navigate`/`goto` + `read` toàn trang, 1 lượt, 0 lỗi ở cả hai engine), Kite (Go) nhanh hơn BrowserOS neo (Rust): **nhanh hơn 2,88× khi điều hướng**, **nhanh hơn 37,30× khi đọc trang** (median **45 ms** vs **1.642 ms**) và **nhanh hơn 3,99× toàn trình**:
 
 | Chỉ số | Kite (Go) | BrowserOS neo (Rust) | Chênh lệch |
 | :--- | ---: | ---: | :--- |
@@ -72,23 +70,23 @@ Một binary Go tĩnh duy nhất nói chuyện **WebSocket hoặc Pipe CDP** tr�
 | :--- | ---: | ---: | ---: |
 | `GetAttribute` (cache hit) | **64,58 ns** | Live CDP: 609,23 µs | **9.434×** |
 | `EvalBatch` (n=1000, 1 roundtrip) | **7,41 ms** | 1.000 `Eval` tuần tự: 520,92 ms | **70,31×** |
-| `Find` (snapshot cache) | **9,0 µs** | — | — |
+| `Find` (snapshot cache) | **9,0 µs** | - | - |
 | `Grep` (snapshot cache) | **9,5 µs** | Content grep: 0,95 ms | **100×** |
 | `Snapshot` (500 link) | **14,09 ms** | `AXTree` (500 link): 199,70 ms | **14,17×** |
-| `Read` (longread / 500 link) | **1,39 ms** / **8,08 ms** | — | — |
-| `Navigate` (settle mặc định vs không settle) | **190,89 ms** | Không settle: 102,43 ms | — |
-| MCP `ping` (JSON-RPC stdio) | **29,6 µs** | — | — |
+| `Read` (longread / 500 link) | **1,39 ms** / **8,08 ms** | - | - |
+| `Navigate` (settle mặc định vs không settle) | **190,89 ms** | Không settle: 102,43 ms | - |
+| MCP `ping` (JSON-RPC stdio) | **29,6 µs** | - | - |
 | Obstacle course 33 stage (median) | **136,1 ms** (32,3 ms không settle) | Playwright settle: 153,9 ms | **1,13×** |
 
 ---
 
 ## Năng lực lõi
 
-- **Tiết kiệm token với `read` & `snapshot`** — hỗ trợ `offset`, `max_chars`, `max_inline`, `save_to`, kèm cắt tỉa phần tử ẩn (`<details>` đóng, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
-- **Kiểm tra khả năng tương tác & `wait` tổ hợp** — hit-test che khuất (`pointer-events`/`inert`) trước khi click; `wait` ghép điều kiện AND (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, custom JS).
-- **Iframe, Shadow DOM & mock route không block** — ref ổn định xuyên Shadow DOM và cây frame (`snapshot {frame}`); `route` theo glob (`fulfill`/`abort`/`continue`, `delay_ms` độc lập).
-- **Telemetry, audit & media** — ring buffer O(1) cho network/console (`postData`, timing, redirect), CDP trace, heap snapshot, Lighthouse, PDF và MP4 screencast (`ffmpeg`).
-- **An toàn mặc định** — cô lập đường dẫn bằng `os.Root` (`0600`/`0700`), che password thành `[redacted]`, kiểm soát upload và attach mode không đóng tab người dùng.
+- **Tiết kiệm token với `read` & `snapshot`**: hỗ trợ `offset`, `max_chars`, `max_inline`, `save_to`, kèm cắt tỉa phần tử ẩn (`<details>` đóng, `display:none`, `visibility:hidden`, `content-visibility:hidden`).
+- **Kiểm tra khả năng tương tác & `wait` tổ hợp**: hit-test che khuất (`pointer-events`/`inert`) trước khi click; `wait` ghép điều kiện AND (`enabled`, `editable`, `checked`, `stable`, `url`, `networkIdle`, custom JS).
+- **Iframe, Shadow DOM & mock route không block**: ref ổn định xuyên Shadow DOM và cây frame (`snapshot {frame}`); `route` theo glob (`fulfill`/`abort`/`continue`, `delay_ms` độc lập).
+- **Telemetry, audit & media**: ring buffer O(1) cho network/console (`postData`, timing, redirect), CDP trace, heap snapshot, Lighthouse, PDF và MP4 screencast (`ffmpeg`).
+- **An toàn mặc định**: cô lập đường dẫn bằng `os.Root` (`0600`/`0700`), che password thành `[redacted]`, kiểm soát upload và attach mode không đóng tab người dùng.
 
 ---
 
@@ -154,7 +152,7 @@ Hoặc build từ mã nguồn:
 go build -o bin/kite-mcp ./cmd/kite-mcp
 ```
 
-Hoặc build bằng `Makefile` đa nền tảng (Linux, macOS, Windows — GNU make):
+Hoặc build bằng `Makefile` đa nền tảng (Linux, macOS, Windows: GNU make):
 
 ```bash
 make build                # binary cho máy hiện tại -> bin/kite-mcp(.exe)
@@ -464,11 +462,11 @@ kite/
 
 ## Tài liệu
 
-- [`docs/BENCHMARK.vi.md`](docs/BENCHMARK.vi.md) ([English](docs/BENCHMARK.md)) — bộ benchmark đầy đủ, phương pháp đo và lệnh tái lập
-- [`docs/TOOLS.md`](docs/TOOLS.md) — tham chiếu 71 MCP tool sinh tự động (`go run ./cmd/gendocs`)
-- [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — lịch sử phiên bản
-- [`docs/CONTRIBUTING.vi.md`](docs/CONTRIBUTING.vi.md) ([English](docs/CONTRIBUTING.md)) — hướng dẫn báo lỗi, đóng góp, build và chạy kiểm tra trước khi mở PR
-- [`examples/README.vi.md`](examples/README.vi.md) ([English](examples/README.md)) — demo Go SDK chạy được: thông tin sách, thông tin phim và tin tức
+- [`docs/BENCHMARK.vi.md`](docs/BENCHMARK.vi.md) ([English](docs/BENCHMARK.md)): bộ benchmark đầy đủ, phương pháp đo và lệnh tái lập
+- [`docs/TOOLS.md`](docs/TOOLS.md): tham chiếu 71 MCP tool sinh tự động (`go run ./cmd/gendocs`)
+- [`docs/CHANGELOG.md`](docs/CHANGELOG.md): lịch sử phiên bản
+- [`docs/CONTRIBUTING.vi.md`](docs/CONTRIBUTING.vi.md) ([English](docs/CONTRIBUTING.md)): hướng dẫn báo lỗi, đóng góp, build và chạy kiểm tra trước khi mở PR
+- [`examples/README.vi.md`](examples/README.vi.md) ([English](examples/README.md)): demo Go SDK chạy được: thông tin sách, thông tin phim và tin tức
 
 ---
 
@@ -476,9 +474,9 @@ kite/
 
 Các dự án mã nguồn mở cùng bộ của [Bizbox.asia](https://github.com/bizbox-asia):
 
-- **[a2a](https://a2a.bizbox.asia)** — *"Your agents, on every machine."* Một binary Rust duy nhất ~4 MB, nối OpenCode, Antigravity, Claude Code, Codex và Gemini giữa mọi máy: định tuyến công việc theo project, giữ session và stream kết quả. Nói chuẩn A2A kèm cầu MCP — không mở port, không VPN, không Python, không runtime dependency. Kết hợp với Kite để giao việc tự động hóa trình duyệt xuyên máy.
-- **[box-adb](https://github.com/bizbox-asia/box-adb)** — ADB viết lại bằng Rust, nhanh hơn tới **823×**: warm session, UI tree có cấu trúc, nhập liệu UTF-8 trực tiếp, chụp màn hình nhanh, truyền file hai chiều, logcat, ghép Wi-Fi và ~30 MCP tool cho AI agent. Dùng được với ADB server sẵn có.
-- **[boxscan](https://github.com/bizbox-asia/boxscan)** — ra đời từ câu *"Your startup disk is almost full."* Công cụ phân tích dung lượng ổ đĩa đa nền tảng tốc độ cao kèm TUI tương tác viết bằng Go: quét hàng triệu file trong vài giây, tìm thư mục/file chiếm chỗ nhất và dọn ngay tại chỗ (thay thế `ncdu`).
+- **[a2a](https://a2a.bizbox.asia)**: *"Your agents, on every machine."* Một binary Rust duy nhất ~4 MB, nối OpenCode, Antigravity, Claude Code, Codex và Gemini giữa mọi máy: định tuyến công việc theo project, giữ session và stream kết quả. Nói chuẩn A2A kèm cầu MCP: không mở port, không VPN, không Python, không runtime dependency. Kết hợp với Kite để giao việc tự động hóa trình duyệt xuyên máy.
+- **[box-adb](https://github.com/bizbox-asia/box-adb)**: ADB viết lại bằng Rust, nhanh hơn tới **823×**: warm session, UI tree có cấu trúc, nhập liệu UTF-8 trực tiếp, chụp màn hình nhanh, truyền file hai chiều, logcat, ghép Wi-Fi và ~30 MCP tool cho AI agent. Dùng được với ADB server sẵn có.
+- **[boxscan](https://github.com/bizbox-asia/boxscan)**: ra đời từ câu *"Your startup disk is almost full."* Công cụ phân tích dung lượng ổ đĩa đa nền tảng tốc độ cao kèm TUI tương tác viết bằng Go: quét hàng triệu file trong vài giây, tìm thư mục/file chiếm chỗ nhất và dọn ngay tại chỗ (thay thế `ncdu`).
 
 ---
 

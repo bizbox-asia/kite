@@ -1,16 +1,14 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite — Go 浏览器自动化与 61 工具 MCP 服务器" width="760" />
+<img src="docs/assets/kite-hero.jpg" alt="Kite: Go 浏览器自动化与 71 工具 MCP 服务器" width="760" />
 
 # Kite
 
-**基于 Chrome DevTools Protocol (CDP) 构建的高性能 Go 浏览器自动化核心与 61 工具 MCP 服务器。**
+**基于 Chrome DevTools Protocol (CDP) 的 Go 浏览器自动化核心与 71 工具 MCP 服务器。**
 
-*顺应页面自身信号而行 —— 零 Node.js 运行时开销，零盲目等待。*
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-71_tools-8A2BE2?style=flat)](#mcp-工具总览) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#环境要求) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#环境要求)
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-61_tools-8A2BE2?style=flat)](#mcp-工具总览) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#环境要求) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#环境要求)
-
-[为什么选择 Kite](#-为什么选择-kite) · [性能基准](#-性能基准) · [核心能力](#-核心能力) · [快速开始](#-快速开始) · [Doctor](#-doctor) · [MCP 配置](#-mcp-客户端配置) · [Go SDK](#-go-sdk) · [61 个 MCP 工具](#-mcp-工具总览)
+[为什么选择 Kite](#-为什么选择-kite) · [性能基准](#-性能基准) · [核心能力](#-核心能力) · [快速开始](#-快速开始) · [Doctor](#-doctor) · [MCP 配置](#-mcp-客户端配置) · [Go SDK](#-go-sdk) · [71 个 MCP 工具](#-mcp-工具总览)
 
 [English](README.md) · [Tiếng Việt](README.vi.md) · **简体中文** · [日本語](README.ja.md) · [한국어](README.ko.md) · [Bahasa Indonesia](README.id.md) · [Español](README.es.md) · [Français](README.fr.md) · [Deutsch](README.de.md) · [Português](README.pt-BR.md) · [Русский](README.ru.md)
 
@@ -20,13 +18,13 @@
 
 ## 为什么选择 Kite？
 
-单一静态 Go 二进制文件，通过 **WebSocket 或 Pipe CDP** 直接与 Chromium 通信 —— 专为 AI Agent 与高隐匿性、低延迟自动化而打造：
+Kite 是一个单一的静态 Go 二进制文件，通过 **WebSocket 或 Pipe CDP** 直接与 Chromium 通信：
 
-- **内置反检测与 `--human-input`** — 默认关闭 `Runtime` 域（避免 `Runtime.enable` 指纹泄露），自动对齐 UA-CH 与 `navigator.platform`，代理自动启用 WebRTC 防泄露策略，Fail-Closed 的 `kite-profile.json` 配置档案，以及可选的三次缓动（cubic-eased）拟人鼠标轨迹与打字节奏。
-- **快于 Rust 与 Node.js 技术栈** — 在真实 GitHub 页面上端到端比 BrowserOS neo (Rust) 快 **3.99×**（页面读取快 **37.30×**），由 Go 端快照缓存与批量 CDP 执行（`EvalBatch`）驱动。
-- **零猜测 DOM 稳定等待** — 通过页面内 Mutation 计数器感知 DOM 静止（替代固定 `sleep`），配合单次调用的 `act`（执行 → 等待稳定 → 断言验证 → 快照对比）。
-- **Agent 优先与 Token 预算友好** — 支持分页 `read`/`snapshot`、可见性裁剪与 61 个带注释的 MCP 工具，与 Go SDK 共用同一核心。
-- **告别 Node.js 臃肿** — 仅 1 个外部 Go 依赖（`gorilla/websocket`），严格 `os.Root` 路径沙箱隔离，以及不破坏用户已有标签页的 Attach 模式。
+- **默认隐身设置**: 默认关闭 CDP `Runtime` 域（避免 `Runtime.enable` 指纹泄露），保持 UA-CH/`navigator.platform` 元数据一致，代理下自动启用 WebRTC 防泄露策略，通过 `kite-profile.json` 绑定身份，并支持可选的 `--human-input` 鼠标/输入曲线。
+- **性能**: 在真实页面上端到端比 BrowserOS neo (Rust) 快 **3.99×**（页面读取快 **37.30×**），得益于 Go 端快照缓存与批量 CDP 执行（`EvalBatch`）。
+- **基于页面信号的 DOM 稳定等待**: 通过页面内 Mutation 计数器替代固定 `sleep`，配合单次调用的 `act`（执行、等待稳定、验证、快照对比）。
+- **Token 预算友好的输出**: 分页 `read` 与 `snapshot`、可见性裁剪，以及共享同一 Go 核心的 71 个带注释 MCP 工具。
+- **极简依赖**: 仅一个外部依赖（`gorilla/websocket`），采用 `os.Root` 路径隔离与非破坏性 Attach 模式。
 
 ---
 
@@ -38,7 +36,7 @@
 
 </div>
 
-### Kite (Go) vs BrowserOS neo (Rust) — 真实 MCP 基准测试
+### Kite (Go) vs BrowserOS neo (Rust): 真实 MCP 基准测试
 
 <div align="center">
 
@@ -46,7 +44,7 @@
 
 </div>
 
-**同标签页公平对比**：在 **15 个真实 GitHub 仓库**（共 30 步：`navigate`/`goto` + 全页 `read`，单轮 0 错误）上，Kite (Go) 在每个阶段均领先 BrowserOS neo (Rust) —— **导航快 2.88×**，**页面提取快 37.30×**（中位数 **45 ms** vs **1,642 ms**），**端到端快 3.99×**：
+在 **15 个真实 GitHub 仓库**（共 30 步：`navigate`/`goto` + 全页 `read`，单轮，两个引擎均 0 错误）上复用**同一个标签页**，Kite (Go) 比 BrowserOS neo (Rust) 更快：**导航快 2.88×**、**页面提取快 37.30×**（中位数 **45 ms** vs **1,642 ms**）、**端到端快 3.99×**：
 
 | 指标 | Kite (Go) | BrowserOS neo (Rust) | 差距 |
 | :--- | ---: | ---: | :--- |
@@ -66,23 +64,23 @@
 | :--- | ---: | ---: | ---: |
 | `GetAttribute`（缓存命中） | **64.58 ns** | 实时 CDP: 609.23 µs | **9,434×** |
 | `EvalBatch`（n=1000，1 次往返） | **7.41 ms** | 1,000 次串行 `Eval`: 520.92 ms | **70.31×** |
-| `Find`（快照缓存） | **9.0 µs** | — | — |
+| `Find`（快照缓存） | **9.0 µs** | - | - |
 | `Grep`（快照缓存） | **9.5 µs** | 正文 grep: 0.95 ms | **100×** |
 | `Snapshot`（500 个链接） | **14.09 ms** | `AXTree`（500 个链接）: 199.70 ms | **14.17×** |
-| `Read`（长文 / 500 个链接） | **1.39 ms** / **8.08 ms** | — | — |
-| `Navigate`（默认等待 vs 无等待） | **190.89 ms** | 无等待: 102.43 ms | — |
-| MCP `ping`（JSON-RPC stdio） | **29.6 µs** | — | — |
+| `Read`（长文 / 500 个链接） | **1.39 ms** / **8.08 ms** | - | - |
+| `Navigate`（默认等待 vs 无等待） | **190.89 ms** | 无等待: 102.43 ms | - |
+| MCP `ping`（JSON-RPC stdio） | **29.6 µs** | - | - |
 | 33 关 Obstacle Course（中位数） | **136.1 ms**（无等待 32.3 ms） | Playwright settle: 153.9 ms | **1.13×** |
 
 ---
 
 ## 核心能力
 
-- **Token 预算友好的 `read` 与 `snapshot`** — 支持 `offset`、`max_chars`、`max_inline`、`save_to`，并自动裁剪折叠 `<details>`、`display:none`、`visibility:hidden`、`content-visibility:hidden` 元素。
-- **可操作性检查与组合 `wait`** — 点击前进行遮挡命中测试（`pointer-events`/`inert`）；支持 AND 组合等待条件（`enabled`、`editable`、`checked`、`stable`、`url`、`networkIdle`、自定义 JS）。
-- **Iframe、Shadow DOM 与非阻塞路由 Mock** — 跨 Shadow DOM 与 Frame 树保持稳定 ref（`snapshot {frame}`）；支持通配符 `route`（`fulfill`/`abort`/`continue` 及非阻塞 `delay_ms`）。
-- **遥测、性能剖析与媒体捕获** — O(1) 网络/控制台环形缓冲区（`postData`、耗时、重定向）、CDP Trace、堆快照、Lighthouse、PDF 与 `ffmpeg` MP4 录屏。
-- **默认安全加固** — `os.Root` 路径沙箱（`0600`/`0700`）、`[redacted]` 密码掩码、上传目录与敏感文件名校验、非破坏性 Attach 模式。
+- **Token 预算友好的 `read` 与 `snapshot`**: 支持 `offset`、`max_chars`、`max_inline`、`save_to`，并自动裁剪折叠 `<details>`、`display:none`、`visibility:hidden`、`content-visibility:hidden` 元素。
+- **可操作性检查与组合 `wait`**: 点击前进行遮挡命中测试（`pointer-events`/`inert`）；支持 AND 组合等待条件（`enabled`、`editable`、`checked`、`stable`、`url`、`networkIdle`、自定义 JS）。
+- **Iframe、Shadow DOM 与非阻塞路由 Mock**: 跨 Shadow DOM 与 Frame 树保持稳定 ref（`snapshot {frame}`）；支持通配符 `route`（`fulfill`/`abort`/`continue` 及非阻塞 `delay_ms`）。
+- **遥测、性能剖析与媒体捕获**: O(1) 网络/控制台环形缓冲区（`postData`、耗时、重定向）、CDP Trace、堆快照、Lighthouse、PDF 与 `ffmpeg` MP4 录屏。
+- **默认安全加固**: `os.Root` 路径沙箱（`0600`/`0700`）、`[redacted]` 密码掩码、上传目录与敏感文件名校验、非破坏性 Attach 模式。
 
 ---
 
@@ -289,7 +287,7 @@ b, err := kite.Connect(ctx, "ws://127.0.0.1:9222/devtools/browser/<id>")
 
 ## MCP 工具总览
 
-Kite 提供 **61 个 MCP 工具**，包含完整 JSON Schema 与 MCP 注解（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）。完整文档见 [`docs/TOOLS.md`](docs/TOOLS.md)。
+Kite 提供 **71 个 MCP 工具**，包含完整 JSON Schema 与 MCP 注解（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`）。完整文档见 [`docs/TOOLS.md`](docs/TOOLS.md)。
 
 | 类别 | 工具 |
 | :--- | :--- |
@@ -322,11 +320,11 @@ Kite 提供 **61 个 MCP 工具**，包含完整 JSON Schema 与 MCP 注解（`r
 
 ## 文档
 
-- [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)) — 完整基准测试、方法论与复现命令
-- [`docs/TOOLS.md`](docs/TOOLS.md) — 61 个 MCP 工具自动生成参考（`go run ./cmd/gendocs`）
-- [`docs/CHANGELOG.md`](docs/CHANGELOG.md) — 版本历史
-- [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)) — 贡献指南与 PR 检查清单
-- [`examples/README.md`](examples/README.md) ([Tiếng Việt](examples/README.vi.md)) — 可运行的 Go SDK 示例
+- [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)): 完整基准测试、方法论与复现命令
+- [`docs/TOOLS.md`](docs/TOOLS.md): 71 个 MCP 工具自动生成参考（`go run ./cmd/gendocs`）
+- [`docs/CHANGELOG.md`](docs/CHANGELOG.md): 版本历史
+- [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)): 贡献指南与 PR 检查清单
+- [`examples/README.md`](examples/README.md) ([Tiếng Việt](examples/README.vi.md)): 可运行的 Go SDK 示例
 
 ---
 
@@ -334,9 +332,9 @@ Kite 提供 **61 个 MCP 工具**，包含完整 JSON Schema 与 MCP 注解（`r
 
 [Bizbox.asia](https://github.com/bizbox-asia) 开源工具生态：
 
-- **[a2a](https://a2a.bizbox.asia)** — *“Your agents, on every machine.”* 约 4 MB 的单文件 Rust 二进制程序，将多台机器上的 OpenCode、Antigravity、Claude Code、Codex 与 Gemini 组成协作网络；支持 A2A 标准与 MCP 桥接，无需开放端口、无需 VPN、零运行时依赖。可与 Kite 配合跨机委派浏览器任务。
-- **[box-adb](https://github.com/bizbox-asia/box-adb)** — 使用 Rust 重写的 ADB 客户端，最高提速 **823×**：支持热会话、结构化 UI 树、原生 UTF-8 输入、高速截图、双向文件传输、Logcat、Wi-Fi 配对及约 30 个 AI Agent MCP 工具。
-- **[boxscan](https://github.com/bizbox-asia/boxscan)** — Go 编写的跨平台磁盘空间分析器与交互式 TUI（`ncdu` 替代品），数秒内扫描数百万文件并原地清理。
+- **[a2a](https://a2a.bizbox.asia)**: *“Your agents, on every machine.”* 约 4 MB 的单文件 Rust 二进制程序，将多台机器上的 OpenCode、Antigravity、Claude Code、Codex 与 Gemini 组成协作网络；支持 A2A 标准与 MCP 桥接，无需开放端口、无需 VPN、零运行时依赖。可与 Kite 配合跨机委派浏览器任务。
+- **[box-adb](https://github.com/bizbox-asia/box-adb)**: 使用 Rust 重写的 ADB 客户端，最高提速 **823×**：支持热会话、结构化 UI 树、原生 UTF-8 输入、高速截图、双向文件传输、Logcat、Wi-Fi 配对及约 30 个 AI Agent MCP 工具。
+- **[boxscan](https://github.com/bizbox-asia/boxscan)**: Go 编写的跨平台磁盘空间分析器与交互式 TUI（`ncdu` 替代品），数秒内扫描数百万文件并原地清理。
 
 ---
 
