@@ -440,6 +440,7 @@ func (p *Page) invalidateCache() {
 	p.cache = nil
 	p.cacheNodes = nil
 	p.hasLastSnap = false
+	p.hasLastRead = false
 	p.mu.Unlock()
 }
 

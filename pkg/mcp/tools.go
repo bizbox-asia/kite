@@ -134,6 +134,9 @@ func toolDefs() []Tool {
 				"mode":           enumProp("Extraction mode: full (default), main, or article", "full", "main", "article"),
 				"metadata":       boolProp("Prepend YAML frontmatter with title and url"),
 				"with_refs":      boolProp("Embed inline [ref=eN] markers on interactive elements"),
+				"diff":           boolProp("Return only lines changed since the previous read on this page"),
+				"wait_ms":        numberProp("Milliseconds to wait before extracting"),
+				"scroll_steps":   numberProp("Scroll down N viewport heights before extracting so lazy content loads"),
 			}),
 		},
 		{
@@ -150,10 +153,13 @@ func toolDefs() []Tool {
 			Name:        "grep",
 			Description: "Find lines matching a pattern in the page text or the cached snapshot.",
 			InputSchema: objectSchema(map[string]any{
-				"pattern": stringProp("Substring (or regex) to search for"),
-				"over":    enumProp("Where to search", "content", "snapshot"),
-				"regex":   boolProp("Treat pattern as a case-insensitive regular expression"),
-				"limit":   numberProp("Max matching lines (default 50)"),
+				"pattern":        stringProp("Substring (or regex) to search for"),
+				"over":           enumProp("Where to search", "content", "read", "snapshot"),
+				"regex":          boolProp("Treat pattern as a regular expression"),
+				"limit":          numberProp("Max matching lines (default 50)"),
+				"context":        numberProp("Lines of surrounding context before and after each match (default 0)"),
+				"case_sensitive": boolProp("Make substring and regex matching case-sensitive"),
+				"frame":          stringProp("Frame ref from list_frames (main, f1, ...)"),
 			}, "pattern"),
 		},
 		{

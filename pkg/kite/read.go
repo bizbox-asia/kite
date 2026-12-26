@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 )
 
 // ReadOptions tunes Read.
@@ -35,6 +36,82 @@ type ReadOptions struct {
 	Metadata bool
 	// WithRefs embeds inline [ref=eN] markers on interactive elements.
 	WithRefs bool
+	// Diff returns only lines changed since the previous Read on this page.
+	Diff bool
+	// WaitMs waits up to this many milliseconds before extracting.
+	WaitMs int
+	// ScrollSteps scrolls down N viewport heights before extracting so lazy
+	// content loads.
+	ScrollSteps int
+}
+
+func sameReadCacheKey(a, b ReadOptions) bool {
+	a.Offset, b.Offset = 0, 0
+	a.MaxChars, b.MaxChars = 0, 0
+	a.SaveTo, b.SaveTo = "", ""
+	a.MaxInline, b.MaxInline = 0, 0
+	a.Diff, b.Diff = false, false
+	a.WaitMs, b.WaitMs = 0, 0
+	a.ScrollSteps, b.ScrollSteps = 0, 0
+	return a == b
+}
+
+func (p *Page) tryReadCache(ctx context.Context, opt ReadOptions) (string, bool) {
+	if opt.Diff || opt.WithRefs || opt.ScrollSteps > 0 || opt.WaitMs > 0 {
+		return "", false
+	}
+	p.mu.RLock()
+	has := p.hasLastRead && sameReadCacheKey(p.lastReadOpts, opt)
+	mut := p.lastReadMut
+	full := p.lastReadFull
+	p.mu.RUnlock()
+	if !has || mut < 0 {
+		return "", false
+	}
+	v, err := p.evalInternal(ctx, "window.__kite_mut ? window.__kite_mut.n : -1")
+	if err != nil {
+		return "", false
+	}
+	var cur int64
+	if err := v.Unmarshal(&cur); err != nil || cur != mut {
+		return "", false
+	}
+	return full, true
+}
+
+func diffReadLines(prev, curr string) string {
+	if prev == "" {
+		return curr
+	}
+	if prev == curr {
+		return ""
+	}
+	prevLines := strings.Split(prev, "\n")
+	currLines := strings.Split(curr, "\n")
+	prevCount := make(map[string]int, len(prevLines))
+	for _, l := range prevLines {
+		prevCount[l]++
+	}
+	currCount := make(map[string]int, len(currLines))
+	for _, l := range currLines {
+		currCount[l]++
+	}
+	var out []string
+	seenRemoved := make(map[string]int)
+	for _, l := range prevLines {
+		if seenRemoved[l] < prevCount[l]-currCount[l] {
+			out = append(out, "- "+l)
+			seenRemoved[l]++
+		}
+	}
+	seenAdded := make(map[string]int)
+	for _, l := range currLines {
+		if seenAdded[l] < currCount[l]-prevCount[l] {
+			out = append(out, "+ "+l)
+			seenAdded[l]++
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 // Read extracts the visible page (or subtree) as compact markdown.
@@ -52,6 +129,12 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 	if opt.MaxInline < 0 {
 		return "", fmt.Errorf("read: max_inline must be >= 0, got %d", opt.MaxInline)
 	}
+	if opt.WaitMs < 0 {
+		return "", fmt.Errorf("read: wait_ms must be >= 0, got %d", opt.WaitMs)
+	}
+	if opt.ScrollSteps < 0 {
+		return "", fmt.Errorf("read: scroll_steps must be >= 0, got %d", opt.ScrollSteps)
+	}
 	closed, err := normalizeClosedDetails(opt.ClosedDetails)
 	if err != nil {
 		return "", err
@@ -61,26 +144,62 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 			return "", err
 		}
 	}
-	v, err := p.Eval(ctx, readScript, map[string]any{
-		"selector":      opt.Selector,
-		"closedDetails": closed,
-		"includeHidden": opt.IncludeHidden,
-		"frame":         opt.Frame,
-		"mode":          opt.Mode,
-		"metadata":      opt.Metadata,
-		"withRefs":      opt.WithRefs,
-	})
-	if err != nil {
-		return "", err
+	for i := 0; i < opt.ScrollSteps; i++ {
+		if _, err := p.evalInternal(ctx, "window.scrollBy(0, window.innerHeight || 800); window.dispatchEvent(new Event('scroll'))"); err != nil {
+			return "", err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
 	}
-	var md *string
-	if err := v.Unmarshal(&md); err != nil {
-		return "", err
+	if opt.WaitMs > 0 {
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(time.Duration(opt.WaitMs) * time.Millisecond):
+		}
 	}
-	if md == nil {
-		return "", fmt.Errorf("read: selector %q not found", opt.Selector)
+	var full string
+	if cached, ok := p.tryReadCache(ctx, opt); ok {
+		full = cached
+	} else {
+		v, err := p.evalInternal(ctx, readScript, map[string]any{
+			"selector":      opt.Selector,
+			"closedDetails": closed,
+			"includeHidden": opt.IncludeHidden,
+			"frame":         opt.Frame,
+			"mode":          opt.Mode,
+			"metadata":      opt.Metadata,
+			"withRefs":      opt.WithRefs,
+		})
+		if err != nil {
+			return "", err
+		}
+		var md *string
+		if err := v.Unmarshal(&md); err != nil {
+			return "", err
+		}
+		if md == nil {
+			return "", fmt.Errorf("read: selector %q not found", opt.Selector)
+		}
+		full = *md
+		mut := int64(-1)
+		if mv, mErr := p.evalInternal(ctx, "window.__kite_mut ? window.__kite_mut.n : -1"); mErr == nil {
+			_ = mv.Unmarshal(&mut)
+		}
+		p.mu.Lock()
+		prev := p.lastReadFull
+		p.lastReadFull = full
+		p.lastReadMut = mut
+		p.lastReadOpts = opt
+		p.hasLastRead = !opt.WithRefs
+		p.mu.Unlock()
+		if opt.Diff {
+			full = diffReadLines(prev, full)
+		}
 	}
-	full := *md
 	if opt.SaveTo != "" {
 		if dir := filepath.Dir(opt.SaveTo); dir != "" && dir != "." {
 			if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -259,7 +378,20 @@ const readScript = `(opts) => {
       return;
     }
     if (tag === 'img') {
-      if (el.alt) out.push('![' + el.alt + '](' + (el.src || '') + ')');
+      const isPlaceholder = (u) => !u || /^data:image\/(?:gif|svg\+xml)/i.test(u);
+      let src = el.getAttribute('src') || '';
+      if (isPlaceholder(src)) {
+        src = el.getAttribute('data-src') ||
+          el.getAttribute('data-lazy-src') ||
+          el.getAttribute('data-original') ||
+          el.getAttribute('data-url') || '';
+      }
+      if (!src) {
+        const ss = el.getAttribute('srcset') || el.getAttribute('data-srcset') || '';
+        if (ss) src = ss.split(',')[0].trim().split(/\s+/)[0] || '';
+      }
+      if (!src) src = el.currentSrc || el.src || '';
+      if (el.alt) out.push('![' + el.alt + '](' + src + ')');
       return;
     }
     if (tag === 'table') {
@@ -448,17 +580,24 @@ func adjustForFence(runes []rune, end int) int {
 
 // GrepOptions tunes Grep.
 type GrepOptions struct {
-	// Over is "content" (default: visible page text) or "snapshot" (the
-	// cached snapshot nodes from the last Snapshot call).
+	// Over is "content" (default: visible page text), "read" (extracted
+	// markdown), or "snapshot" (the cached snapshot nodes from the last
+	// Snapshot call).
 	Over string
-	// Regex treats pattern as a case-insensitive regular expression.
+	// Regex treats pattern as a regular expression.
 	Regex bool
 	// Limit caps the returned lines (default 50).
 	Limit int
+	// Context includes N lines before and after each match (default 0).
+	Context int
+	// CaseSensitive makes substring and regex matching case-sensitive.
+	CaseSensitive bool
+	// Frame scopes "content" or "read" grep to a frame ref from Frames.
+	Frame string
 }
 
-// Grep returns the lines matching pattern in the page text or the cached
-// snapshot. Snapshot mode is answered entirely from the local cache.
+// Grep returns the lines matching pattern in the page text, extracted markdown,
+// or the cached snapshot. Snapshot mode is answered entirely from the local cache.
 func (p *Page) Grep(ctx context.Context, pattern string, opts ...GrepOptions) ([]string, error) {
 	opt := GrepOptions{}
 	if len(opts) > 0 {
@@ -467,8 +606,11 @@ func (p *Page) Grep(ctx context.Context, pattern string, opts ...GrepOptions) ([
 	if opt.Limit <= 0 {
 		opt.Limit = 50
 	}
+	if opt.Context < 0 {
+		return nil, fmt.Errorf("grep: context must be >= 0, got %d", opt.Context)
+	}
 	switch opt.Over {
-	case "", "content":
+	case "", "content", "read":
 	case "snapshot":
 		nodes, err := p.Find(pattern)
 		if err != nil {
@@ -487,34 +629,107 @@ func (p *Page) Grep(ctx context.Context, pattern string, opts ...GrepOptions) ([
 	}
 	var re *regexp.Regexp
 	if opt.Regex {
+		pat := pattern
+		if !opt.CaseSensitive {
+			pat = "(?i)" + pat
+		}
 		var err error
-		re, err = regexp.Compile("(?i)" + pattern)
+		re, err = regexp.Compile(pat)
 		if err != nil {
 			return nil, fmt.Errorf("grep: %w", err)
 		}
 	}
-	v, err := p.Eval(ctx, "document.body ? document.body.innerText : ''")
-	if err != nil {
-		return nil, err
-	}
-	needle := strings.ToLower(pattern)
-	out := make([]string, 0)
-	for _, line := range strings.Split(v.String(), "\n") {
-		if len(out) >= opt.Limit {
-			break
+	var rawText string
+	if opt.Over == "read" {
+		md, err := p.Read(ctx, ReadOptions{Frame: opt.Frame})
+		if err != nil {
+			return nil, err
 		}
+		rawText = md
+	} else {
+		if opt.Frame != "" && opt.Frame != "main" {
+			if _, err := p.Frames(ctx); err != nil {
+				return nil, err
+			}
+		}
+		v, err := p.evalInternal(ctx, `(frame) => {
+			let doc = document;
+			if (frame && frame !== 'main') {
+				const f = window.__kite_frames && window.__kite_frames[frame];
+				if (!f || !f.contentDocument) return '';
+				doc = f.contentDocument;
+			}
+			return doc.body ? doc.body.innerText : '';
+		}`, opt.Frame)
+		if err != nil {
+			return nil, err
+		}
+		rawText = v.String()
+	}
+	needle := pattern
+	if !opt.CaseSensitive {
+		needle = strings.ToLower(pattern)
+	}
+	var lines []string
+	for _, line := range strings.Split(rawText, "\n") {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
+		if trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	matchAt := make([]bool, len(lines))
+	for i, line := range lines {
+		if re != nil {
+			matchAt[i] = re.MatchString(line)
+		} else if opt.CaseSensitive {
+			matchAt[i] = strings.Contains(line, needle)
+		} else {
+			matchAt[i] = strings.Contains(strings.ToLower(line), needle)
+		}
+	}
+	if opt.Context == 0 {
+		out := make([]string, 0)
+		for i, line := range lines {
+			if matchAt[i] {
+				out = append(out, line)
+				if len(out) >= opt.Limit {
+					break
+				}
+			}
+		}
+		return out, nil
+	}
+	include := make([]bool, len(lines))
+	for i, ok := range matchAt {
+		if !ok {
 			continue
 		}
-		hit := false
-		if re != nil {
-			hit = re.MatchString(trimmed)
-		} else {
-			hit = strings.Contains(strings.ToLower(trimmed), needle)
+		lo := i - opt.Context
+		if lo < 0 {
+			lo = 0
 		}
-		if hit {
-			out = append(out, trimmed)
+		hi := i + opt.Context
+		if hi >= len(lines) {
+			hi = len(lines) - 1
+		}
+		for j := lo; j <= hi; j++ {
+			include[j] = true
+		}
+	}
+	out := make([]string, 0)
+	for i, ok := range include {
+		if !ok {
+			continue
+		}
+		if len(out) > 0 && i > 0 && !include[i-1] {
+			out = append(out, "---")
+			if len(out) >= opt.Limit {
+				break
+			}
+		}
+		out = append(out, lines[i])
+		if len(out) >= opt.Limit {
+			break
 		}
 	}
 	return out, nil

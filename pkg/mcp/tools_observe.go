@@ -214,6 +214,15 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		modeArg, _ := args["mode"].(string)
 		metadata, _ := args["metadata"].(bool)
 		withRefs, _ := args["with_refs"].(bool)
+		diffArg, _ := args["diff"].(bool)
+		waitMs := 0
+		if n, ok := numberArg(args, "wait_ms"); ok {
+			waitMs = int(n)
+		}
+		scrollSteps := 0
+		if n, ok := numberArg(args, "scroll_steps"); ok {
+			scrollSteps = int(n)
+		}
 		p, err := s.currentPage(ctx)
 		if err != nil {
 			return toolError(err), true, nil
@@ -226,6 +235,9 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			Mode:          modeArg,
 			Metadata:      metadata,
 			WithRefs:      withRefs,
+			Diff:          diffArg,
+			WaitMs:        waitMs,
+			ScrollSteps:   scrollSteps,
 		})
 		if err != nil {
 			return toolError(err), true, nil
@@ -321,6 +333,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if lim, ok := numberArg(args, "limit"); ok {
 			opts.Limit = int(lim)
 		}
+		if ctxLines, ok := numberArg(args, "context"); ok {
+			opts.Context = int(ctxLines)
+		}
+		opts.CaseSensitive, _ = args["case_sensitive"].(bool)
+		opts.Frame, _ = args["frame"].(string)
 		lines, err := p.Grep(ctx, pattern, opts)
 		if err != nil {
 			return toolError(err), true, nil

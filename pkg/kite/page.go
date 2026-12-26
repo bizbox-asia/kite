@@ -34,6 +34,10 @@ type Page struct {
 	lastSnapMut  int64
 	lastSnapOpts SnapshotOptions
 	lastSnap     Snapshot
+	hasLastRead  bool
+	lastReadMut  int64
+	lastReadOpts ReadOptions
+	lastReadFull string
 
 	mouseX, mouseY   float64
 	mouseInit        bool
