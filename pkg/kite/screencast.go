@@ -145,8 +145,10 @@ func (b *Browser) collectScreencastFrame(sessionID string, raw json.RawMessage) 
 		}
 		p.screencastMu.Unlock()
 	}
+	b.workerWG.Add(1)
 	go func(frameAck int) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer b.workerWG.Done()
+		ctx, cancel := context.WithTimeout(b.lifeContext(), 5*time.Second)
 		defer cancel()
 		_ = b.conn.Call(ctx, sessionID, "Page.screencastFrameAck", map[string]any{"sessionId": frameAck}, nil)
 	}(e.SessionID)

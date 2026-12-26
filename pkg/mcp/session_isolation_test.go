@@ -110,8 +110,11 @@ func TestConcurrentCurrentPageLaunchesOnce(t *testing.T) {
 		t.Fatalf("launches = %d, want 1", got)
 	}
 	srv.mu.Lock()
-	pageCount := len(srv.pages)
+	sess := srv.sessions[srv.activeSession]
 	srv.mu.Unlock()
+	sess.mu.Lock()
+	pageCount := len(sess.pages)
+	sess.mu.Unlock()
 	if pageCount != 1 {
 		t.Fatalf("pages = %d, want 1", pageCount)
 	}
@@ -173,8 +176,8 @@ func TestSessionsKeepIndependentBrowsersAndPages(t *testing.T) {
 	srv.mu.Lock()
 	sessA := srv.sessions["acct-a"]
 	sessB := srv.sessions["acct-b"]
-	activeBrowser := srv.browser
 	srv.mu.Unlock()
+	activeBrowser := srv.activeBrowser()
 	if sessA == nil || sessB == nil {
 		t.Fatal("missing session entries")
 	}

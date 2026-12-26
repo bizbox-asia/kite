@@ -83,8 +83,9 @@ type Options struct {
 
 // Server is a minimal MCP stdio server backed by Kite.
 type Server struct {
-	opts  Options
-	tools []Tool
+	opts      Options
+	tools     []Tool
+	toolIndex map[string]int
 
 	// launchBrowser is the browser constructor used by ensureBrowserSession.
 	// It is kite.Launch in production and replaceable in tests.
@@ -96,9 +97,6 @@ type Server struct {
 
 	logMu         sync.Mutex
 	mu            sync.Mutex
-	browser       *kite.Browser
-	page          *kite.Page
-	pages         map[string]*kite.Page
 	sessions      map[string]*browserSession
 	activeSession string
 }
@@ -116,7 +114,6 @@ func New(opts Options) *Server {
 		opts:            opts,
 		tools:           toolDefs(),
 		sessionToolLock: make(chan struct{}, 1),
-		pages:           map[string]*kite.Page{},
 		sessions:        map[string]*browserSession{},
 		activeSession:   "default",
 	}
@@ -130,6 +127,10 @@ func New(opts Options) *Server {
 				s.tools[i].Annotations = &ann
 			}
 		}
+	}
+	s.toolIndex = make(map[string]int, len(s.tools))
+	for i := range s.tools {
+		s.toolIndex[s.tools[i].Name] = i
 	}
 	return s
 }
@@ -409,6 +410,30 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 	return resp
 }
 
+func (s *Server) activeBrowser() *kite.Browser {
+	s.mu.Lock()
+	sess := s.sessions[s.activeSession]
+	s.mu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	return sess.browser
+}
+
+func (s *Server) activePage() *kite.Page {
+	s.mu.Lock()
+	sess := s.sessions[s.activeSession]
+	s.mu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	sess.mu.Lock()
+	defer sess.mu.Unlock()
+	return sess.page
+}
+
 func (s *Server) currentPage(ctx context.Context) (*kite.Page, error) {
 	b, sess, err := s.ensureBrowserSession(ctx)
 	if err != nil {
@@ -418,14 +443,9 @@ func (s *Server) currentPage(ctx context.Context) (*kite.Page, error) {
 	sess.launchMu.Lock()
 	defer sess.launchMu.Unlock()
 
-	s.mu.Lock()
-	if s.activeSession == sess.id {
-		s.syncActiveSessionLocked()
-	}
 	sess.mu.Lock()
 	existing := sess.page
 	sess.mu.Unlock()
-	s.mu.Unlock()
 	if existing != nil && !existing.Closed() {
 		return existing, nil
 	}
@@ -447,11 +467,6 @@ func (s *Server) currentPage(ctx context.Context) (*kite.Page, error) {
 	sess.browser = b
 	sess.page = p
 	sess.pages[p.TargetID] = p
-	if s.activeSession == sess.id {
-		s.browser = b
-		s.page = sess.page
-		s.pages = sess.pages
-	}
 	sess.mu.Unlock()
 	s.mu.Unlock()
 	return p, nil
@@ -462,25 +477,19 @@ func (s *Server) Close() error {
 	s.mu.Lock()
 	var browsers []*kite.Browser
 	seen := map[*kite.Browser]bool{}
-	add := func(b *kite.Browser) {
-		if b != nil && !seen[b] {
-			seen[b] = true
-			browsers = append(browsers, b)
-		}
-	}
-	add(s.browser)
 	for _, sess := range s.sessions {
 		if sess == nil {
 			continue
 		}
 		sess.mu.Lock()
-		add(sess.browser)
+		if sess.browser != nil && !seen[sess.browser] {
+			seen[sess.browser] = true
+			browsers = append(browsers, sess.browser)
+		}
 		sess.mu.Unlock()
 	}
-	s.browser = nil
-	s.page = nil
-	s.pages = map[string]*kite.Page{}
 	s.sessions = map[string]*browserSession{}
+	s.activeSession = ""
 	s.mu.Unlock()
 
 	var firstErr error

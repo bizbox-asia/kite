@@ -8,12 +8,44 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
 
+var schemaRegexCache = struct {
+	mu sync.RWMutex
+	m  map[string]*regexp.Regexp
+}{m: make(map[string]*regexp.Regexp, 64)}
+
+func compileSchemaRegex(pattern string) (*regexp.Regexp, error) {
+	schemaRegexCache.mu.RLock()
+	re, ok := schemaRegexCache.m[pattern]
+	schemaRegexCache.mu.RUnlock()
+	if ok {
+		return re, nil
+	}
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return nil, err
+	}
+	schemaRegexCache.mu.Lock()
+	if len(schemaRegexCache.m) >= 512 {
+		clear(schemaRegexCache.m)
+	}
+	schemaRegexCache.m[pattern] = re
+	schemaRegexCache.mu.Unlock()
+	return re, nil
+}
+
 func (s *Server) toolByName(name string) (Tool, bool) {
+	if s.toolIndex != nil {
+		if idx, ok := s.toolIndex[name]; ok && idx >= 0 && idx < len(s.tools) {
+			return s.tools[idx], true
+		}
+		return Tool{}, false
+	}
 	for _, t := range s.tools {
 		if t.Name == name {
 			return t, true
@@ -224,12 +256,19 @@ func toFloat64Bound(raw any) (float64, bool) {
 	return 0, false
 }
 
-func checkNumericBounds(toolName, key string, prop map[string]any, n float64) error {
-	if minV, ok := toFloat64Bound(prop["minimum"]); ok && n < minV {
-		return invalidArgErr(toolName, key, fmt.Sprintf("must be >= %v", minV))
+func checkNumericRange(schema map[string]any, n float64) (rule, msg string, failed bool) {
+	if minV, ok := toFloat64Bound(schema["minimum"]); ok && n < minV {
+		return "minimum", fmt.Sprintf("must be >= %v", minV), true
 	}
-	if maxV, ok := toFloat64Bound(prop["maximum"]); ok && n > maxV {
-		return invalidArgErr(toolName, key, fmt.Sprintf("must be <= %v", maxV))
+	if maxV, ok := toFloat64Bound(schema["maximum"]); ok && n > maxV {
+		return "maximum", fmt.Sprintf("must be <= %v", maxV), true
+	}
+	return "", "", false
+}
+
+func checkNumericBounds(toolName, key string, prop map[string]any, n float64) error {
+	if _, msg, failed := checkNumericRange(prop, n); failed {
+		return invalidArgErr(toolName, key, msg)
 	}
 	return nil
 }
@@ -357,7 +396,7 @@ func validateJSONRec(path string, schema map[string]any, v any, out *[]SchemaVio
 			add("maxLength", fmt.Sprintf("length > %v", maxL))
 		}
 		if pat, ok := schema["pattern"].(string); ok && pat != "" {
-			if re, err := regexp.Compile(pat); err == nil && !re.MatchString(tv) {
+			if re, err := compileSchemaRegex(pat); err == nil && !re.MatchString(tv) {
 				add("pattern", fmt.Sprintf("does not match %q", pat))
 			}
 		}
@@ -379,11 +418,14 @@ func validateJSONRec(path string, schema map[string]any, v any, out *[]SchemaVio
 			}
 		}
 	case float64:
-		if minV, ok := toFloat64Bound(schema["minimum"]); ok && tv < minV {
-			add("minimum", fmt.Sprintf("%v < %v", tv, minV))
-		}
-		if maxV, ok := toFloat64Bound(schema["maximum"]); ok && tv > maxV {
-			add("maximum", fmt.Sprintf("%v > %v", tv, maxV))
+		if rule, _, failed := checkNumericRange(schema, tv); failed {
+			if rule == "minimum" {
+				minV, _ := toFloat64Bound(schema["minimum"])
+				add("minimum", fmt.Sprintf("%v < %v", tv, minV))
+			} else {
+				maxV, _ := toFloat64Bound(schema["maximum"])
+				add("maximum", fmt.Sprintf("%v > %v", tv, maxV))
+			}
 		}
 	case []any:
 		if minI, ok := toFloat64Bound(schema["minItems"]); ok && float64(len(tv)) < minI {

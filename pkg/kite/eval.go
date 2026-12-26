@@ -311,7 +311,7 @@ func (p *Page) evalInternal(ctx context.Context, script string, args ...any) (Va
 		return Value{}, err
 	}
 	v, err := p.evalInContext(ctx, worldID, script, args...)
-	if err != nil && (strings.Contains(err.Error(), "Cannot find context") || strings.Contains(err.Error(), "Execution context was destroyed")) {
+	if err != nil && isStaleContextError(err) {
 		p.resetIsolatedWorld()
 		worldID, wErr := p.ensureIsolatedWorld(ctx)
 		if wErr != nil {

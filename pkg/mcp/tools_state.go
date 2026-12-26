@@ -515,9 +515,7 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		return jsonText(out), true, nil
 
 	case "close_browser":
-		s.mu.Lock()
-		b := s.browser
-		s.mu.Unlock()
+		b := s.activeBrowser()
 		attachMode := s.opts.CDPEndpoint != "" || (b != nil && !b.Managed())
 		if err := s.Close(); err != nil {
 			return toolError(err), true, nil
@@ -555,24 +553,11 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 	if err != nil {
 		return toolError(err)
 	}
-	// syncActiveLocked copies the session's page handles to the server mirrors
-	// when sess is still the active session.
-	syncActiveLocked := func() {
-		if s.activeSession == sess.id {
-			s.browser = sess.browser
-			s.page = sess.page
-			s.pages = sess.pages
-		}
-	}
 	switch action {
 	case "list":
 		targets, err := browser.ListTargets(ctx)
 		if err != nil {
 			return toolError(err)
-		}
-		s.mu.Lock()
-		if s.activeSession == sess.id {
-			s.syncActiveSessionLocked()
 		}
 		sess.mu.Lock()
 		currentID := ""
@@ -581,7 +566,6 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 		}
 		pages := sess.pages
 		sess.mu.Unlock()
-		s.mu.Unlock()
 		rows := make([]pageRow, 0, len(targets))
 		for _, tgt := range targets {
 			window := 0
@@ -620,29 +604,23 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 		if err != nil {
 			return toolError(err)
 		}
-		s.mu.Lock()
 		sess.mu.Lock()
 		if sess.pages == nil {
 			sess.pages = map[string]*kite.Page{}
 		}
 		sess.pages[p.TargetID] = p
 		sess.page = p
-		syncActiveLocked()
 		sess.mu.Unlock()
-		s.mu.Unlock()
 		return toolText("Opened page " + p.TargetID)
 
 	case "switch":
 		id, _ := args["id"].(string)
-		s.mu.Lock()
 		sess.mu.Lock()
 		p := sess.pages[id]
 		if p != nil {
 			sess.page = p
 		}
-		syncActiveLocked()
 		sess.mu.Unlock()
-		s.mu.Unlock()
 		if p == nil {
 			if refusal := s.refuseUnownedTab(ctx, browser, "switch", id); refusal != nil {
 				return toolError(refusal)
@@ -653,7 +631,6 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 
 	case "close":
 		id, _ := args["id"].(string)
-		s.mu.Lock()
 		sess.mu.Lock()
 		var target *kite.Page
 		if id == "" {
@@ -663,7 +640,6 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 		}
 		pageCount := len(sess.pages)
 		sess.mu.Unlock()
-		s.mu.Unlock()
 		if target == nil {
 			if id != "" {
 				if refusal := s.refuseUnownedTab(ctx, browser, "close", id); refusal != nil {
@@ -678,7 +654,6 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 		if err := target.Close(ctx); err != nil {
 			return toolError(err)
 		}
-		s.mu.Lock()
 		sess.mu.Lock()
 		delete(sess.pages, target.TargetID)
 		needPick := sess.page == target
@@ -689,9 +664,7 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 				candidates = append(candidates, p)
 			}
 		}
-		syncActiveLocked()
 		sess.mu.Unlock()
-		s.mu.Unlock()
 
 		if needPick {
 			// Prefer a real http(s) tab over about:blank (opaque origin).
@@ -705,12 +678,9 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 			if chosen == nil && len(candidates) > 0 {
 				chosen = candidates[0]
 			}
-			s.mu.Lock()
 			sess.mu.Lock()
 			sess.page = chosen
-			syncActiveLocked()
 			sess.mu.Unlock()
-			s.mu.Unlock()
 		}
 		return toolText("Closed page " + target.TargetID)
 	}

@@ -535,7 +535,7 @@ func (b *Browser) dispatchRouteJob(job routeJob) {
 			b.mu.Unlock()
 		}
 		b.setURLPolicyError(errSess, wrapped)
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(b.lifeContext(), 5*time.Second)
 		_ = b.conn.Call(ctx, job.sessionID, "Fetch.failRequest", map[string]any{
 			"requestId":   job.requestID,
 			"errorReason": "BlockedByClient",
@@ -544,7 +544,7 @@ func (b *Browser) dispatchRouteJob(job routeJob) {
 		return
 	}
 	if !job.hasRoute {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(b.lifeContext(), 5*time.Second)
 		_ = b.conn.Call(ctx, job.sessionID, "Fetch.continueRequest", map[string]any{"requestId": job.requestID}, nil)
 		cancel()
 		return
@@ -644,7 +644,9 @@ func (b *Browser) applyRoute(sessionID, requestID string, resp RouteResponse) {
 	case <-b.stopEvents:
 		return
 	}
+	b.workerWG.Add(1)
 	go func() {
+		defer b.workerWG.Done()
 		defer func() { <-sem }()
 		timer := time.NewTimer(time.Duration(delayMs) * time.Millisecond)
 		defer timer.Stop()
@@ -702,7 +704,7 @@ func routeFulfillPayload(resp RouteResponse) (headers []map[string]string, body 
 }
 
 func (b *Browser) applyRouteNow(sessionID, requestID string, resp RouteResponse) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(b.lifeContext(), 5*time.Second)
 	defer cancel()
 	switch resp.Action {
 	case "abort":

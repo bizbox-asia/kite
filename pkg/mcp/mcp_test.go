@@ -58,8 +58,14 @@ func newHarness(t *testing.T) (*harness, string) {
 
 func newHarnessWith(t *testing.T, opts Options) (*harness, string) {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("skipping browser integration test in -short mode")
+	}
 	if _, ok := launcher.LookPath(); !ok {
 		t.Skip("no chromium browser")
+	}
+	if opts.OutputDir == "" {
+		opts.OutputDir = t.TempDir()
 	}
 	if opts.BrowserOptions == nil {
 		opts.BrowserOptions = []kite.Option{

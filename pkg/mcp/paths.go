@@ -3,6 +3,7 @@ package mcp
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -316,9 +317,14 @@ func (p PathPolicy) WriteFile(rel string, data []byte) (string, error) {
 		}
 	}
 	if !p.AllowOverwrite {
-		if _, err := root.Stat(nativeRel); err == nil {
-			return "", fmt.Errorf("open output %q: %w", rel, fs.ErrExist)
+		f, err := root.OpenFile(nativeRel, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err != nil {
+			return "", fmt.Errorf("open output %q: %w", rel, err)
 		}
+		if err := writeOpenRootFile(f, rel, data, func() { _ = root.Remove(nativeRel) }); err != nil {
+			return "", err
+		}
+		return abs, nil
 	}
 	base := filepath.Base(nativeRel)
 	tmpName := fmt.Sprintf(".kite-tmp-%d-%s", time.Now().UnixNano(), base)
@@ -334,34 +340,7 @@ func (p PathPolicy) WriteFile(rel string, data []byte) (string, error) {
 		return "", fmt.Errorf("open output %q: %w", rel, err)
 	}
 	cleanup := func() { _ = root.Remove(tmpRel) }
-	fi, err := f.Stat()
-	if err != nil {
-		_ = f.Close()
-		cleanup()
-		return "", err
-	}
-	if !fi.Mode().IsRegular() {
-		_ = f.Close()
-		cleanup()
-		return "", fmt.Errorf("output %q: not a regular file", rel)
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		cleanup()
-		return "", err
-	}
-	if err := f.Chmod(0o600); err != nil && !errors.Is(err, fs.ErrInvalid) {
-		_ = f.Close()
-		cleanup()
-		return "", err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		cleanup()
-		return "", err
-	}
-	if err := f.Close(); err != nil {
-		cleanup()
+	if err := writeOpenRootFile(f, rel, data, cleanup); err != nil {
 		return "", err
 	}
 	if err := root.Rename(tmpRel, nativeRel); err != nil {
@@ -371,11 +350,42 @@ func (p PathPolicy) WriteFile(rel string, data []byte) (string, error) {
 	return abs, nil
 }
 
+func writeOpenRootFile(f *os.File, rel string, data []byte, cleanup func()) error {
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		cleanup()
+		return err
+	}
+	if !fi.Mode().IsRegular() {
+		_ = f.Close()
+		cleanup()
+		return fmt.Errorf("output %q: not a regular file", rel)
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		cleanup()
+		return err
+	}
+	if err := f.Chmod(0o600); err != nil && !errors.Is(err, fs.ErrInvalid) {
+		_ = f.Close()
+		cleanup()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		cleanup()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		cleanup()
+		return err
+	}
+	return nil
+}
+
 // ReadFile reads a validated file through os.Root.
 func (p PathPolicy) ReadFile(rel string) ([]byte, string, error) {
-	if _, err := p.ReadPath(rel); err != nil {
-		return nil, "", err
-	}
 	abs, relSlash, err := p.resolve(rel)
 	if err != nil {
 		return nil, "", err
@@ -392,19 +402,25 @@ func (p PathPolicy) ReadFile(rel string) ([]byte, string, error) {
 	const maxReadFileBytes = 32 * 1024 * 1024
 	f, err := root.Open(filepath.FromSlash(relSlash))
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("read path %q: %w", rel, err)
 	}
 	defer func() { _ = f.Close() }()
 	fi, err := f.Stat()
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("read path %q: %w", rel, err)
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, "", fmt.Errorf("read path %q: not a regular file", rel)
 	}
 	if fi.Size() > maxReadFileBytes {
 		return nil, "", fmt.Errorf("read file %q: exceeds %d bytes", rel, maxReadFileBytes)
 	}
-	data, err := root.ReadFile(filepath.FromSlash(relSlash))
+	data, err := io.ReadAll(io.LimitReader(f, maxReadFileBytes+1))
 	if err != nil {
 		return nil, "", err
+	}
+	if len(data) > maxReadFileBytes {
+		return nil, "", fmt.Errorf("read file %q: exceeds %d bytes", rel, maxReadFileBytes)
 	}
 	return data, abs, nil
 }

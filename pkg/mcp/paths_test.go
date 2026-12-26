@@ -2,10 +2,13 @@ package mcp
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -249,5 +252,40 @@ func TestPathPolicyWriteFileAtomicAndNoTempLeftover(t *testing.T) {
 	entries, err := os.ReadDir(filepath.Join(root, "sub"))
 	if err != nil || len(entries) != 1 || entries[0].Name() != "a.txt" {
 		t.Fatalf("unexpected entries in sub dir: %+v err=%v", entries, err)
+	}
+}
+
+func TestPathPolicyWriteFileNoOverwriteConcurrent(t *testing.T) {
+	root := t.TempDir()
+	p := PathPolicy{Root: root, AllowOverwrite: false}
+	const workers = 16
+	var okCount atomic.Int32
+	var existCount atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func(id int) {
+			defer wg.Done()
+			<-start
+			_, err := p.WriteFile("race.txt", []byte{byte('A' + id)})
+			if err == nil {
+				okCount.Add(1)
+				return
+			}
+			if errors.Is(err, fs.ErrExist) {
+				existCount.Add(1)
+				return
+			}
+			t.Errorf("unexpected error: %v", err)
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	if okCount.Load() != 1 {
+		t.Fatalf("expected exactly 1 successful exclusive write, got %d", okCount.Load())
+	}
+	if existCount.Load() != workers-1 {
+		t.Fatalf("expected %d fs.ErrExist errors, got %d", workers-1, existCount.Load())
 	}
 }

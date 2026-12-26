@@ -36,48 +36,13 @@ func (s *Server) ensureSessionLocked() *browserSession {
 	cur, ok := s.sessions[s.activeSession]
 	if !ok {
 		cur = &browserSession{
-			id:      s.activeSession,
-			opts:    append([]kite.Option(nil), s.opts.BrowserOptions...),
-			browser: s.browser,
-			page:    s.page,
-			pages:   s.pages,
-		}
-		if cur.pages == nil {
-			cur.pages = map[string]*kite.Page{}
+			id:    s.activeSession,
+			opts:  append([]kite.Option(nil), s.opts.BrowserOptions...),
+			pages: map[string]*kite.Page{},
 		}
 		s.sessions[s.activeSession] = cur
 	}
 	return cur
-}
-
-// syncActiveSessionLocked copies the server mirrors into the active session.
-// Caller holds s.mu.
-func (s *Server) syncActiveSessionLocked() {
-	if s.activeSession == "" {
-		return
-	}
-	if cur, ok := s.sessions[s.activeSession]; ok {
-		cur.mu.Lock()
-		cur.browser = s.browser
-		cur.page = s.page
-		cur.pages = s.pages
-		cur.mu.Unlock()
-	}
-}
-
-// loadSessionLocked makes sess the active session and copies its handles to
-// the server mirrors. Caller holds s.mu.
-func (s *Server) loadSessionLocked(sess *browserSession) {
-	sess.mu.Lock()
-	if sess.pages == nil {
-		sess.pages = map[string]*kite.Page{}
-	}
-	browser, page, pages := sess.browser, sess.page, sess.pages
-	sess.mu.Unlock()
-	s.activeSession = sess.id
-	s.browser = browser
-	s.page = page
-	s.pages = pages
 }
 
 func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResult {
@@ -129,7 +94,6 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.syncActiveSessionLocked()
 		_ = s.ensureSessionLocked()
 		sess, exists := s.sessions[id]
 		if !exists {
@@ -163,7 +127,7 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 			sess.profileDir = profileDir
 			sess.opts = opts
 		}
-		s.loadSessionLocked(sess)
+		s.activeSession = sess.id
 		return toolText("Active session: " + id)
 
 	case "switch":
@@ -173,19 +137,17 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.syncActiveSessionLocked()
 		_ = s.ensureSessionLocked()
 		sess, ok := s.sessions[id]
 		if !ok {
 			return toolError(fmt.Errorf("unknown session %q", id))
 		}
-		s.loadSessionLocked(sess)
+		s.activeSession = sess.id
 		return toolText("Active session: " + id)
 
 	case "list":
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		s.syncActiveSessionLocked()
 		_ = s.ensureSessionLocked()
 		ids := make([]string, 0, len(s.sessions))
 		for id := range s.sessions {
@@ -220,7 +182,6 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 			return toolError(err)
 		}
 		s.mu.Lock()
-		s.syncActiveSessionLocked()
 		_ = s.ensureSessionLocked()
 		sess, ok := s.sessions[id]
 		if !ok {
@@ -232,9 +193,6 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		sess.mu.Unlock()
 		delete(s.sessions, id)
 		if s.activeSession == id {
-			s.browser = nil
-			s.page = nil
-			s.pages = map[string]*kite.Page{}
 			s.activeSession = ""
 			if len(s.sessions) > 0 {
 				rem := make([]string, 0, len(s.sessions))
@@ -242,7 +200,7 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 					rem = append(rem, k)
 				}
 				sort.Strings(rem)
-				s.loadSessionLocked(s.sessions[rem[0]])
+				s.activeSession = rem[0]
 			}
 		}
 		s.mu.Unlock()

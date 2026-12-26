@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
-	"regexp"
 	"strings"
 )
 
@@ -109,7 +108,7 @@ func postProcessExtractItems(items []map[string]any, fields map[string]ExtractFi
 			}
 			if spec.Pattern != "" {
 				s := fmt.Sprint(val)
-				if re, err := regexp.Compile(spec.Pattern); err == nil && !re.MatchString(s) {
+				if re, err := compileExtractRegex(spec.Pattern); err == nil && !re.MatchString(s) {
 					stats.ValidationErrors++
 					issues = append(issues, ExtractIssue{
 						ItemIndex: idx,

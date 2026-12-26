@@ -123,33 +123,43 @@ func TestIssue59WebVitalsMeasuresLCPAndCLS(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(350 * time.Millisecond)
 	if _, err := p.Eval(ctx, `() => {
 		document.body.insertAdjacentHTML('afterbegin', '<div style="height:120px">shift</div>');
 		return true;
 	}`); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(200 * time.Millisecond)
-	obs, err := p.Eval(ctx, `async () => new Promise(resolve => {
-		const out = { lcp: null, cls: null };
-		new PerformanceObserver(list => { const es = list.getEntries(); out.lcp = es[es.length - 1].startTime; })
-			.observe({ type: 'largest-contentful-paint', buffered: true });
-		new PerformanceObserver(list => { let sum = 0; for (const e of list.getEntries()) sum += e.value; out.cls = sum; })
-			.observe({ type: 'layout-shift', buffered: true });
-		setTimeout(() => resolve(out), 100);
-	})`)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var want struct {
 		LCP *float64 `json:"lcp"`
 		CLS *float64 `json:"cls"`
 	}
-	if err := obs.Unmarshal(&want); err != nil {
-		t.Fatal(err)
+	var obsStr string
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		obs, err := p.Eval(ctx, `async () => new Promise(resolve => {
+			const out = { lcp: null, cls: null };
+			new PerformanceObserver(list => { const es = list.getEntries(); if (es.length) out.lcp = es[es.length - 1].startTime; })
+				.observe({ type: 'largest-contentful-paint', buffered: true });
+			new PerformanceObserver(list => { let sum = 0; for (const e of list.getEntries()) sum += e.value; out.cls = sum; })
+				.observe({ type: 'layout-shift', buffered: true });
+			setTimeout(() => resolve(out), 100);
+		})`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		obsStr = obs.String()
+		if err := obs.Unmarshal(&want); err != nil {
+			t.Fatal(err)
+		}
+		if want.LCP != nil && want.CLS != nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
-	t.Logf("PerformanceObserver measured: %s", obs.String())
+	t.Logf("PerformanceObserver measured: %s", obsStr)
 	rep, err := p.WebVitals(ctx)
 	if err != nil {
 		t.Fatal(err)

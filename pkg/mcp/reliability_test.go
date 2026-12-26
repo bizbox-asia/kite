@@ -34,9 +34,7 @@ func TestMCPCrashAutoRecovery(t *testing.T) {
 		t.Fatalf("initial navigate rpcErr: %v", rpcErr)
 	}
 
-	srv.mu.Lock()
-	b := srv.browser
-	srv.mu.Unlock()
+	b := srv.activeBrowser()
 	if b == nil {
 		t.Fatal("expected active browser")
 	}

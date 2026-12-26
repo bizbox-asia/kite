@@ -84,6 +84,17 @@ func TestValidateNavigationRedirectsUsesGET(t *testing.T) {
 	}
 }
 
+func TestValidateNavigationRedirectsFailsClosedOnDNSError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "https://nonexistent-kite-ssrf-check.invalid/", http.StatusFound)
+	}))
+	defer srv.Close()
+
+	if err := validateNavigationRedirects(context.Background(), srv.URL, false); err == nil {
+		t.Fatalf("expected redirect to unresolvable host to fail closed")
+	}
+}
+
 func TestActExpectContractsNestedSchemaAndPermissions(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html")

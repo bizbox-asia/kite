@@ -20,6 +20,9 @@ func (s *Server) callExtraTool(ctx context.Context, name string, args map[string
 	if res, handled, rpcErr := s.callExtraObserve(ctx, name, args); handled {
 		return res, true, rpcErr
 	}
+	if res, handled, rpcErr := s.callExtraReadExtract(ctx, name, args); handled {
+		return res, true, rpcErr
+	}
 	if res, handled, rpcErr := s.callExtraInteract(ctx, name, args); handled {
 		return res, true, rpcErr
 	}
@@ -48,29 +51,14 @@ func (s *Server) ensureBrowserSession(ctx context.Context) (*kite.Browser, *brow
 
 	// Fast path: the session already has a live browser.
 	s.mu.Lock()
-	if s.activeSession == sess.id {
-		s.syncActiveSessionLocked()
-	}
 	sess.mu.Lock()
 	cur := sess.browser
-	curPage := sess.page
-	curPages := sess.pages
 	sess.mu.Unlock()
 	if cur != nil && cur.Alive() {
-		if s.activeSession == sess.id {
-			s.browser = cur
-			s.page = curPage
-			s.pages = curPages
-		}
 		s.mu.Unlock()
 		return cur, sess, nil
 	}
 	if cur != nil {
-		if s.activeSession == sess.id {
-			s.browser = nil
-			s.page = nil
-			s.pages = map[string]*kite.Page{}
-		}
 		sess.mu.Lock()
 		if sess.browser == cur {
 			sess.browser = nil
@@ -148,11 +136,6 @@ func (s *Server) ensureBrowserSession(ctx context.Context) (*kite.Browser, *brow
 	sess.browser = b
 	if sess.pages == nil {
 		sess.pages = map[string]*kite.Page{}
-	}
-	if s.activeSession == sessionID {
-		s.browser = b
-		s.page = sess.page
-		s.pages = sess.pages
 	}
 	sess.mu.Unlock()
 	s.mu.Unlock()
@@ -470,12 +453,15 @@ func validateNavigationRedirects(ctx context.Context, rawURL string, allowPrivat
 			return nil
 		},
 	}
-	resp, _ := client.Do(req)
+	resp, doErr := client.Do(req)
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
 	if blocked != nil {
 		return blocked
+	}
+	if doErr != nil {
+		return ssrfPolicyError("navigation preflight failed: %v", doErr)
 	}
 	return nil
 }

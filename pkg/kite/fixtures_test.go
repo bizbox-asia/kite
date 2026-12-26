@@ -365,6 +365,9 @@ func eventsPage() string {
 
 func newTestBrowser(tb testing.TB, extra ...Option) (*Browser, string) {
 	tb.Helper()
+	if testing.Short() {
+		tb.Skip("skipping browser integration test in -short mode")
+	}
 	if _, ok := launcher.LookPath(); !ok {
 		tb.Skip("no chromium browser")
 	}
