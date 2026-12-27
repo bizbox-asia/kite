@@ -5,6 +5,15 @@ Releases are automated via [`.github/workflows/release.yml`](.github/workflows/r
 
 ## [Unreleased]
 
+### Added
+- **Schema.org Normalization & Struct Mapping (`pkg/kite`)**: Added `BuildSchemaGraph` (`@graph`/`@id` cycle-safe resolution, `@type` normalization, Microdata & OpenGraph merge), canonical structs (`SchemaThing`, `SchemaProduct`, `SchemaArticle`, `SchemaEvent`, `SchemaJobPosting`, `SchemaLocalBusiness`, `SchemaOffer`, `SchemaRating`), `Page.ExtractSchemaOrg`, `Page.ApplySchemaMap`, and Go generic struct binding (`BindMap[T]`, `AutoExtractAs[T]`, `ExtractAs[T]`) with `kite:"..."` tags and cached `reflect.Type` inspection.
+- **Dynamic Shape & MCP `schema_org` Mode (`pkg/mcp`)**: Added `extract` `mode: "schema_org"` (`schema_type`, `schema_map`) and `result: "shape"` dynamic mapping (`docs/DYNAMIC_MAPPING.md`), plus inline `navigate` `extract` execution in a single roundtrip.
+- **MCP Toolsets, `run_flow`, Prompts & Warm Startup (`cmd/kite-mcp`, `pkg/mcp`)**: Added `--toolset` (`full`, `core`, `scrape`, `interact`, `audit`) to shrink schema token overhead, `run_flow` (76th MCP tool) for multi-step pipelines in one call, built-in MCP Prompts (`prompts/list`, `prompts/get` for `scrape_product`, `extract_table`, `login_and_save_state`), and `--warm` (`Server.WarmUp`).
+
+### Performance & Security
+- **In-Page Runtime Cache & Memory Artifact Ring**: Added `window.__kite_rt` helper caching per isolated world (`evalRuntimeHelper` used by `Read`/`Extract`) and bounded in-memory artifact caching (32 entries / 16 MiB) for `resources/read`.
+- **Hardening**: Enforced active `--toolset` filtering on `tools/call`, added recursive secret redaction across `extract` `Items`/`Shape` and `SchemaOrgResult`, and preserved `save_to`/`max_inline` `StructuredContent` envelopes.
+
 ## [0.1.3] - 2026-12-27
 
 ### Security & Reliability
