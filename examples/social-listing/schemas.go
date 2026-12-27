@@ -38,10 +38,22 @@ type SocialListing struct {
 func SchemaTemplateJSON(platform string) ([]byte, error) {
 	p := strings.ToLower(strings.TrimSpace(platform))
 	switch p {
-	case "tiktok", "youtube", "threads", "facebook":
+	case "xiaohongshu", "xhs":
+		p = "red"
+	case "twitter":
+		p = "x"
+	case "ig":
+		p = "instagram"
+	case "doudu":
+		p = "douyu"
+	case "tieba":
+		p = "baidu"
+	}
+	switch p {
+	case "tiktok", "youtube", "threads", "facebook", "red", "douyin", "x", "instagram", "douyu", "baidu":
 		return schemaTemplatesFS.ReadFile("schemas/" + p + ".json")
 	default:
-		return nil, fmt.Errorf("unsupported social platform %q (want tiktok, youtube, threads, or facebook)", platform)
+		return nil, fmt.Errorf("unsupported social platform %q (want tiktok, youtube, threads, facebook, red, douyin, x, instagram, douyu, or baidu)", platform)
 	}
 }
 
@@ -82,17 +94,87 @@ func PlatformFeedOptions(platform string, limit int) kite.ExtractOptions {
 				"thumbnail": {Selector: "img", TextMode: "src_lazy", ResolveURL: true},
 			},
 		}
-	case "tiktok":
+	case "tiktok", "douyin":
 		return kite.ExtractOptions{
 			Mode:     "schema",
 			Result:   "shape",
-			Selector: "[data-e2e='explore-item'], [data-e2e='search_top-item'], [data-e2e='user-post-item'], article",
+			Selector: "[data-e2e='explore-item'], [data-e2e='search_top-item'], [data-e2e='user-post-item'], [data-e2e='scroll-list'] li, article",
 			Limit:    limit,
 			Fields: map[string]kite.ExtractField{
 				"title":     {Selectors: []string{"[data-e2e='search-card-desc']", "[data-e2e='video-desc']", "img[alt]"}, Attr: "alt"},
 				"url":       {Selector: "a[href]", Attr: "href", Type: "url", ResolveURL: true},
-				"author":    {Selectors: []string{"[data-e2e='search-card-user-unique-id']", "[data-e2e='video-author-uniqueid']"}},
+				"author":    {Selectors: []string{"[data-e2e='search-card-user-unique-id']", "[data-e2e='video-author-uniqueid']", "a[href*='/@']", "a[href*='/user/']"}},
 				"views":     {Selectors: []string{"[data-e2e='video-views']", "strong"}},
+				"thumbnail": {Selector: "img", TextMode: "src_lazy", ResolveURL: true},
+			},
+		}
+	case "red", "xiaohongshu", "xhs":
+		return kite.ExtractOptions{
+			Mode:     "schema",
+			Result:   "shape",
+			Selector: "section.note-item, .feeds-container .note-item, article",
+			Limit:    limit,
+			Fields: map[string]kite.ExtractField{
+				"title":     {Selectors: []string{".title span", "a.title", ".note-content"}},
+				"url":       {Selectors: []string{"a.cover", "a[href*='/explore/']", "a[href]"}, Attr: "href", Type: "url", ResolveURL: true},
+				"author":    {Selectors: []string{".author .name", ".author-wrapper .name"}},
+				"likes":     {Selectors: []string{".like-wrapper .count", ".count"}},
+				"thumbnail": {Selector: "img", TextMode: "src_lazy", ResolveURL: true},
+			},
+		}
+	case "x", "twitter":
+		return kite.ExtractOptions{
+			Mode:     "schema",
+			Result:   "shape",
+			Selector: "article[data-testid='tweet'], article",
+			Limit:    limit,
+			Fields: map[string]kite.ExtractField{
+				"author":    {Selectors: []string{"[data-testid='User-Name'] a", "[rel=author]"}},
+				"body":      {Selectors: []string{"[data-testid='tweetText']", "div[lang]", "p"}},
+				"url":       {Selectors: []string{"a[href*='/status/']", "a[href]"}, Attr: "href", Type: "url", ResolveURL: true},
+				"published": {Selector: "time[datetime]", Attr: "datetime"},
+				"thumbnail": {Selector: "[data-testid='tweetPhoto'] img, img", TextMode: "src_lazy", ResolveURL: true},
+			},
+		}
+	case "instagram", "ig":
+		return kite.ExtractOptions{
+			Mode:     "schema",
+			Result:   "shape",
+			Selector: "article, main a[href*='/p/'], main a[href*='/reel/']",
+			Limit:    limit,
+			Fields: map[string]kite.ExtractField{
+				"title":     {Selectors: []string{"h1", "img[alt]"}, Attr: "alt"},
+				"url":       {Selectors: []string{"a[href*='/p/']", "a[href*='/reel/']", "a[href]"}, Attr: "href", Type: "url", ResolveURL: true},
+				"author":    {Selectors: []string{"header a", "[rel=author]"}},
+				"published": {Selector: "time[datetime]", Attr: "datetime"},
+				"thumbnail": {Selector: "img", TextMode: "src_lazy", ResolveURL: true},
+			},
+		}
+	case "douyu", "doudu":
+		return kite.ExtractOptions{
+			Mode:     "schema",
+			Result:   "shape",
+			Selector: "li.layout-Cover-item, a[href*='/']",
+			Limit:    limit,
+			Fields: map[string]kite.ExtractField{
+				"title":     {Selectors: []string{".DyListCover-intro", "h3", "a[title]"}},
+				"url":       {Selectors: []string{"a.DyListCover-wrap", "a[href]"}, Attr: "href", Type: "url", ResolveURL: true},
+				"author":    {Selectors: []string{".DyListCover-userName", ".DyListCover-user"}},
+				"views":     {Selectors: []string{".DyListCover-hot", ".hot"}},
+				"thumbnail": {Selector: "img", TextMode: "src_lazy", ResolveURL: true},
+			},
+		}
+	case "baidu", "tieba":
+		return kite.ExtractOptions{
+			Mode:     "schema",
+			Result:   "shape",
+			Selector: "li.j_thread_list, div.threadlist_lz, article",
+			Limit:    limit,
+			Fields: map[string]kite.ExtractField{
+				"title":     {Selectors: []string{"a.j_th_tit", "h2", "h3", "a[title]"}},
+				"url":       {Selectors: []string{"a.j_th_tit", "a[href*='/p/']", "a[href]"}, Attr: "href", Type: "url", ResolveURL: true},
+				"author":    {Selectors: []string{".tb_icon_author", "[data-field]", ".author"}},
+				"replies":   {Selectors: []string{".threadlist_rep_num", ".reply-count"}},
 				"thumbnail": {Selector: "img", TextMode: "src_lazy", ResolveURL: true},
 			},
 		}

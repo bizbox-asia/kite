@@ -1,0 +1,16 @@
+{
+  "mode": "schema_org",
+  "schema_type": "Product",
+  "schema_map": {
+    "name": ["schema:name", "og:title", "auto:title"],
+    "brand": ["schema:brand.name", "schema:brand", "og:brand", "auto:brand"],
+    "sku": ["schema:sku", "auto:sku"],
+    "price": {"schema": ["offers.price", "offers.lowPrice", "price"], "og": "product:price:amount", "auto": "price", "type": "money"},
+    "currency": ["schema:offers.priceCurrency", "og:product:price:currency", "auto:currency"],
+    "availability": ["schema:offers.availability", "auto:availability"],
+    "rating": {"schema": ["aggregateRating.ratingValue"], "auto": "rating", "type": "number"},
+    "review_count": {"schema": ["aggregateRating.reviewCount"], "auto": "review_count", "type": "int"},
+    "url": {"schema": ["url"], "og": "url", "auto": "canonical", "type": "url"},
+    "image": {"schema": ["image"], "og": "image", "type": "url"}
+  }
+}

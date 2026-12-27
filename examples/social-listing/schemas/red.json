@@ -1,0 +1,13 @@
+{
+  "mode": "schema_org",
+  "schema_type": "Auto",
+  "schema_map": {
+    "title": ["schema:headline", "schema:name", "og:title", "auto:title"],
+    "body": ["schema:articleBody", "schema:description", "og:description", "auto:description"],
+    "author": ["schema:author.name", "schema:creator.name", "auto:author"],
+    "author_url": ["schema:author.url", "schema:creator.url"],
+    "published_at": {"schema": ["datePublished"], "auto": "published_at", "type": "date"},
+    "url": {"schema": ["url", "mainEntityOfPage.@id"], "og": "url", "auto": "canonical", "type": "url"},
+    "thumbnail": {"schema": ["image"], "og": "image", "type": "url"}
+  }
+}

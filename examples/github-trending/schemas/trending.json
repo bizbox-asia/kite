@@ -1,0 +1,15 @@
+{
+  "mode": "schema",
+  "result": "shape",
+  "selector": "article.Box-row",
+  "limit": 25,
+  "fields": {
+    "repo": {"selector": "h2 a", "attr": "href", "transforms": ["strip_prefix:/"]},
+    "url": {"selector": "h2 a", "attr": "href", "type": "url", "resolveUrl": true},
+    "description": {"selector": "p"},
+    "language": {"selector": "[itemprop='programmingLanguage']"},
+    "stars": {"selector": "a[href$='/stargazers']", "type": "int"},
+    "forks": {"selector": "a[href$='/forks']", "type": "int"},
+    "stars_today": {"selectors": ["span.d-inline-block.float-sm-right", "span.float-sm-right"]}
+  }
+}

@@ -2,13 +2,13 @@
 
 <img src="docs/assets/kite-hero.jpg" alt="Kite: Go Browser Automation & 76-Tool MCP Server" width="760" />
 
-# Kite
+# Kite — Fast Go Browser Automation & 76-Tool MCP Server (CDP)
 
-Go browser automation core and 76-tool MCP server built on Chrome DevTools Protocol (CDP).
+**Zero-Node.js Chrome DevTools Protocol (CDP) browser automation library and 76-tool Model Context Protocol (MCP) server in pure Go.** Built for AI coding agents (**Claude Code, Cursor, Codex CLI, OpenCode, Antigravity**), stealth web scraping, Schema.org structured data extraction, and high-throughput end-to-end testing — **3.99× faster** end-to-end and **37.30× faster** page extraction than Rust/Node.js alternatives.
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-76_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-76_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements) [![Schema.org](https://img.shields.io/badge/Extraction-Schema.org_%2B_JSON--LD-10B981?style=flat)](#examples)
 
-[Why Kite](#why-kite) · [Features](FEATURES.md) · [Benchmarks](#benchmarks) · [Capabilities](#core-capabilities) · [Quick Start](#quick-start) · [Doctor](#doctor) · [MCP Setup](#mcp-client-setup) · [Go SDK](#go-sdk) · [76 MCP Tools](#mcp-tools-overview)
+[Why Kite](#why-kite) · [Benchmarks](#benchmarks) · [Examples](#examples) · [Capabilities](#core-capabilities) · [Quick Start](#quick-start) · [Doctor](#doctor) · [MCP Setup](#mcp-client-setup) · [Go SDK](#go-sdk) · [76 MCP Tools](#mcp-tools-overview)
 
 **English** · [Tiếng Việt](docs/vi/README.md) · [简体中文](docs/zh-CN/README.md) · [日本語](docs/ja/README.md) · [한국어](docs/ko/README.md) · [Bahasa Indonesia](docs/id/README.md) · [Español](docs/es/README.md) · [Français](docs/fr/README.md) · [Deutsch](docs/de/README.md) · [Português](docs/pt-BR/README.md) · [Русский](docs/ru/README.md)
 
@@ -172,7 +172,24 @@ Smoke-test the JSON-RPC stdio server:
 echo '{"jsonrpc":"2.0","id":1,"method":"initialize"}' | kite-mcp
 ```
 
-Runnable Go SDK demos for **book info**, **movie info** and **news**: [`examples/README.md`](examples/README.md).
+---
+
+## Examples
+
+<div align="center">
+
+<img src="docs/assets/kite-examples.jpg" alt="Kite Examples: Schema.org & Metadata-First Extraction for Social Listing (10 platforms), E-Commerce (6 platforms), and GitHub Trending" width="760" />
+
+</div>
+
+Runnable Go SDK examples demonstrating **Schema.org + JSON-LD + OpenGraph metadata-first extraction**, dynamic `BindMap` struct mapping, and resilient CSS/DOM fallback across real-world sites:
+
+- **[Social Listing](examples/social-listing)** (`10 platforms`): TikTok, YouTube, X (Twitter), Instagram, Douyin, REDnote (Xiaohongshu), Douyu, Baidu Tieba, Threads, Facebook.
+- **[E-Commerce Listing](examples/ecommerce-listing)** (`6 platforms`): Amazon, Shopee, Lazada, Taobao, 1688, Rakuten (`Offer` / `Product` / `AggregateRating` normalization).
+- **[GitHub Trending](examples/github-trending)**: Trending repositories, stars, languages, and developers.
+- **[Book Info](examples/book-info)**, **[Movie Info](examples/movie-info)**, and **[News Extraction](examples/news)**: Minimal Go SDK extraction starters.
+
+Browse all guides, JSON schema templates, and verified outputs in **[`examples/README.md`](examples/README.md)** ([Tiếng Việt](examples/README.vi.md)).
 
 ---
 
@@ -465,14 +482,14 @@ kite/
 │   └── gendocs/           # Auto-generates docs/TOOLS.md from tool definitions
 ├── pkg/
 │   ├── kite/              # Public Go browser automation core (Browser, Page, Snapshot, Read, Wait, Act...)
-│   └── mcp/               # Public 71-tool MCP server, path confinement, annotations, doc generator
+│   └── mcp/               # Public 76-tool MCP server, path confinement, annotations, doc generator
 ├── internal/
 │   ├── cdp/               # Low-level CDP client (WebSocket/pipe, multiplexing, session routing)
 │   └── launcher/          # Cross-platform Chromium discovery, launch, and profile lifecycle
-├── examples/              # Runnable Go SDK demos: book-info, movie-info, news
+├── examples/              # Runnable Go SDK demos: social-listing, ecommerce-listing, github-trending, book-info, movie-info, news
 ├── Makefile               # Cross-platform build/test/docs targets (make build, make cross)
 ├── scripts/               # Benchmark & footprint probes (//go:build ignore)
-└── docs/                  # BENCHMARK.md, TOOLS.md, CHANGELOG.md, CONTRIBUTING.md
+└── docs/                  # BENCHMARK.md, TOOLS.md, DYNAMIC_MAPPING.md, CHANGELOG.md, CONTRIBUTING.md
 ```
 
 ---
@@ -480,7 +497,8 @@ kite/
 ## Documentation
 
 - [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)): full benchmark suite, methodology, and reproduction commands
-- [`docs/TOOLS.md`](docs/TOOLS.md): auto-generated reference for all 71 MCP tools (`go run ./cmd/gendocs`)
+- [`docs/TOOLS.md`](docs/TOOLS.md): auto-generated reference for all 76 MCP tools (`go run ./cmd/gendocs`)
+- [`docs/DYNAMIC_MAPPING.md`](docs/DYNAMIC_MAPPING.md): Schema.org, JSON-LD, OpenGraph, and dynamic `BindMap` extraction guide
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md): release history
 - [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)): how to report bugs, contribute, build, and run checks before opening a PR
 - [`examples/README.md`](examples/README.md) ([Tiếng Việt](examples/README.vi.md)): runnable Go SDK demos: book info, movie info, and news extraction
