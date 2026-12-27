@@ -115,12 +115,16 @@ func (s *Server) readResource(ctx context.Context, params json.RawMessage) (map[
 		return nil, &rpcError{Code: codeInvalidParams, Message: fmt.Sprintf("unknown resource uri %q", p.URI)}
 	}
 	rel := strings.TrimPrefix(p.URI, prefix)
-	data, _, err := s.pathPolicy().ReadFile(rel)
-	if err != nil {
-		if os.IsNotExist(err) {
+	data, ok := s.getCachedArtifact(rel)
+	if !ok {
+		var err error
+		data, _, err = s.pathPolicy().ReadFile(rel)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil, &rpcError{Code: codeInvalidParams, Message: err.Error()}
+			}
 			return nil, &rpcError{Code: codeInvalidParams, Message: err.Error()}
 		}
-		return nil, &rpcError{Code: codeInvalidParams, Message: err.Error()}
 	}
 	ext := strings.ToLower(filepath.Ext(rel))
 	mt := mime.TypeByExtension(ext)

@@ -67,6 +67,8 @@ func registerMainFlags() func() mainCLI {
 	bypassMaxAttempts := flag.Int("bypass-max-attempts", 0, "maximum --auto-bypass attempts per challenge (0 = 1 default, capped at 3)")
 	captureBodies := flag.Bool("capture-bodies", false, "capture response bodies eagerly for text-like responses (off by default)")
 	maxBodyBytes := flag.Int("max-body-bytes", 0, "per-response eager body capture cap in bytes (0 = 64 KiB default when --capture-bodies is set)")
+	toolset := flag.String("toolset", "full", "MCP toolset profile: full (default, 76 tools), core, scrape, interact, or audit")
+	warm := flag.Bool("warm", false, "pre-launch and warm the browser on startup so the first tool call is instant")
 
 	return func() mainCLI {
 		var opts []kite.Option
@@ -140,6 +142,8 @@ func registerMainFlags() func() mainCLI {
 				BypassMaxAttempts:  *bypassMaxAttempts,
 				CaptureBodies:      *captureBodies,
 				MaxBodyBytes:       *maxBodyBytes,
+				Toolset:            *toolset,
+				Warm:               *warm,
 			},
 		}
 	}
@@ -176,6 +180,9 @@ func main() {
 	server := kitemcp.New(cli.options)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if cli.options.Warm {
+		go func() { _ = server.WarmUp(ctx) }()
+	}
 	if err := server.Serve(ctx, os.Stdin, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

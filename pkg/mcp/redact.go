@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"strings"
 	"unicode/utf8"
 
@@ -123,4 +124,53 @@ func redactExtractResult(res *kite.ExtractResult, includeSecrets bool) {
 	for ei := range res.Embedded {
 		res.Embedded[ei].Data = kite.RedactJSONSecrets(res.Embedded[ei].Data)
 	}
+	for i := range res.Items {
+		if m, ok := redactAnySecrets(kite.RedactJSONSecrets(res.Items[i])).(map[string]any); ok {
+			res.Items[i] = m
+		}
+	}
+	if res.Shape != nil {
+		res.Shape = redactAnySecrets(kite.RedactJSONSecrets(res.Shape))
+	}
+}
+
+func redactAnySecrets(v any) any {
+	switch tv := v.(type) {
+	case string:
+		return kite.RedactSecrets(tv)
+	case []any:
+		out := make([]any, len(tv))
+		for i, el := range tv {
+			out[i] = redactAnySecrets(el)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(tv))
+		for k, val := range tv {
+			out[k] = redactAnySecrets(val)
+		}
+		return out
+	default:
+		return v
+	}
+}
+
+func redactSchemaOrgResult(res *kite.SchemaOrgResult, includeSecrets bool) (any, []byte, error) {
+	b, err := json.MarshalIndent(res, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	if includeSecrets {
+		return res, b, nil
+	}
+	var generic any
+	if err := json.Unmarshal(b, &generic); err != nil {
+		return nil, nil, err
+	}
+	redacted := redactAnySecrets(kite.RedactJSONSecrets(generic))
+	rb, err := json.MarshalIndent(redacted, "", "  ")
+	if err != nil {
+		return nil, nil, err
+	}
+	return redacted, rb, nil
 }

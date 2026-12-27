@@ -128,6 +128,8 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		defer release()
 	}
 	switch name {
+	case "run_flow":
+		return s.runFlowTool(ctx, args), nil
 	case "navigate":
 		url, err := argString(args, "url")
 		if err != nil {
@@ -177,6 +179,9 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 			}
 		}
 		retMode, _ := args["return"].(string)
+		if retMode == "" && args["extract"] != nil {
+			retMode = "extract"
+		}
 		if !nav.HumanHandoffRequired && retMode != "" && retMode != "none" {
 			maxChars := 0
 			if n, ok := numberArg(args, "max_chars"); ok && n > 0 {
@@ -213,6 +218,30 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 				exArgs, dErr := decodeArg[map[string]any](args, "extract")
 				if dErr != nil {
 					nav.OnLoadError = dErr.Error()
+				} else if exMode, _ := exArgs["mode"].(string); exMode == "schema_org" {
+					schemaType, _ := exArgs["schema_type"].(string)
+					var schemaMap map[string]any
+					if rawMap, ok := exArgs["schema_map"]; ok && rawMap != nil {
+						schemaMap, _ = rawMap.(map[string]any)
+					}
+					var sr kite.SchemaOrgResult
+					var sErr error
+					if len(schemaMap) > 0 {
+						sr, sErr = p.ApplySchemaMap(ctx, schemaMap, schemaType)
+					} else {
+						sr, sErr = p.ExtractSchemaOrg(ctx, schemaType)
+					}
+					if sErr != nil {
+						nav.OnLoadError = sErr.Error()
+					} else {
+						scOut, b, mErr := redactSchemaOrgResult(&sr, s.opts.IncludeSecrets)
+						if mErr != nil {
+							nav.OnLoadError = mErr.Error()
+						} else {
+							nav.OnLoad = scOut
+							res.Content[0].Text += "\n" + string(b)
+						}
+					}
 				} else {
 					exOpts, pErr := parseExtractOptions(exArgs)
 					if pErr != nil {

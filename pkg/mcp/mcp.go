@@ -79,6 +79,16 @@ type Options struct {
 	// BypassMaxAttempts bounds attempts per challenge (0 uses the Kite default
 	// 1, capped at 3).
 	BypassMaxAttempts int
+	// Toolset selects which MCP tools are exposed: "full" (default), "core",
+	// "scrape", "interact", or "audit".
+	Toolset string
+	// Warm pre-launches the default browser session when true.
+	Warm bool
+}
+
+type memArtifact struct {
+	data     []byte
+	mimeType string
 }
 
 // Server is a minimal MCP stdio server backed by Kite.
@@ -86,6 +96,11 @@ type Server struct {
 	opts      Options
 	tools     []Tool
 	toolIndex map[string]int
+
+	memMu        sync.Mutex
+	memArtifacts map[string]memArtifact
+	memOrder     []string
+	memBytes     int
 
 	// launchBrowser is the browser constructor used by ensureBrowserSession.
 	// It is kite.Launch in production and replaceable in tests.
@@ -112,7 +127,7 @@ func New(opts Options) *Server {
 	}
 	s := &Server{
 		opts:            opts,
-		tools:           toolDefs(),
+		tools:           filterToolsByToolset(toolDefs(), opts.Toolset),
 		sessionToolLock: make(chan struct{}, 1),
 		sessions:        map[string]*browserSession{},
 		activeSession:   "default",
@@ -133,6 +148,63 @@ func New(opts Options) *Server {
 		s.toolIndex[s.tools[i].Name] = i
 	}
 	return s
+}
+
+// WarmUp pre-launches the default browser session and opens an initial tab so
+// the first tool call incurs zero cold-start latency.
+func (s *Server) WarmUp(ctx context.Context) error {
+	_, err := s.currentPage(ctx)
+	return err
+}
+
+func filterToolsByToolset(all []Tool, toolset string) []Tool {
+	switch strings.ToLower(strings.TrimSpace(toolset)) {
+	case "", "full":
+		return all
+	case "core":
+		keep := map[string]bool{
+			"navigate": true, "snapshot": true, "act": true, "read": true,
+			"extract": true, "find": true, "grep": true, "wait": true,
+			"tabs": true, "screenshot": true, "click": true, "fill": true,
+			"evaluate": true, "run_flow": true, "close_browser": true,
+		}
+		return filterToolMap(all, keep)
+	case "scrape":
+		keep := map[string]bool{
+			"navigate": true, "read": true, "extract": true, "grep": true,
+			"snapshot": true, "wait": true, "tabs": true, "list_frames": true,
+			"get_cookies": true, "run_flow": true, "close_browser": true,
+		}
+		return filterToolMap(all, keep)
+	case "interact":
+		keep := map[string]bool{
+			"navigate": true, "snapshot": true, "act": true, "click": true,
+			"fill": true, "type": true, "press_key": true, "select_option": true,
+			"fill_form": true, "wait": true, "tabs": true, "run_flow": true,
+			"close_browser": true,
+		}
+		return filterToolMap(all, keep)
+	case "audit":
+		keep := map[string]bool{
+			"navigate": true, "observe": true, "list_console_messages": true,
+			"list_network_requests": true, "get_network_request": true,
+			"web_vitals": true, "lighthouse_audit": true, "trace_start": true,
+			"trace_stop": true, "heap_snapshot": true, "close_browser": true,
+		}
+		return filterToolMap(all, keep)
+	default:
+		return all
+	}
+}
+
+func filterToolMap(all []Tool, keep map[string]bool) []Tool {
+	out := make([]Tool, 0, len(keep))
+	for _, t := range all {
+		if keep[t.Name] {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (s *Server) pathPolicy() PathPolicy {
@@ -356,6 +428,7 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 			"capabilities": map[string]any{
 				"tools":     map[string]any{},
 				"resources": map[string]any{},
+				"prompts":   map[string]any{},
 			},
 			"serverInfo":   map[string]any{"name": s.opts.ServerName, "version": s.opts.ServerVersion},
 			"instructions": "Use navigate to open pages, snapshot or read to inspect content, and act/click/fill with [ref=eN] handles (or selector/text) to interact. File outputs are confined to --output-dir.",
@@ -368,6 +441,15 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 		resp.Result = map[string]any{"resourceTemplates": s.listResourceTemplates()}
 	case "resources/read":
 		res, rpcErr := s.readResource(ctx, req.Params)
+		if rpcErr != nil {
+			resp.Error = rpcErr
+		} else {
+			resp.Result = res
+		}
+	case "prompts/list":
+		resp.Result = map[string]any{"prompts": s.listPrompts()}
+	case "prompts/get":
+		res, rpcErr := s.getPrompt(req.Params)
 		if rpcErr != nil {
 			resp.Error = rpcErr
 		} else {
@@ -389,6 +471,9 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 				resp.Result = toolError(err)
 				break
 			}
+		} else if tset := strings.ToLower(strings.TrimSpace(s.opts.Toolset)); tset != "" && tset != "full" {
+			resp.Result = toolError(fmt.Errorf("tool %q is not enabled in toolset %q", params.Name, s.opts.Toolset))
+			break
 		}
 		callCtx := ctx
 		var cancel context.CancelFunc

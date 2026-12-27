@@ -15,6 +15,7 @@ func TestParseMoney(t *testing.T) {
 		{"€ 1.234,50", true, 1234.50, "EUR"},
 		{"₫ 250.000", true, 250000, "VND"},
 		{"250.000 VND", true, 250000, "VND"},
+		{"199.000đ", true, 199000, "VND"},
 		{"£19", true, 19, "GBP"},
 		{"¥1,500", true, 1500, "JPY"},
 		{"USD 49.5", true, 49.5, "USD"},

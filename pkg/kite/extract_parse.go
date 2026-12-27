@@ -132,7 +132,9 @@ func ParseMoney(s string) (MoneyValue, bool) {
 	}
 	curr := ""
 	switch {
-	case strings.Contains(raw, "₫"):
+	case strings.Contains(raw, "₫") || strings.Contains(strings.ToLower(raw), "đ"):
+		// Vietnamese prices are commonly written with the "đ" letter (U+0111),
+		// not only the "₫" currency sign.
 		curr = "VND"
 	case strings.Contains(raw, "€"):
 		curr = "EUR"

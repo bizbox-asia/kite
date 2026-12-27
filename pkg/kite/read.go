@@ -309,7 +309,7 @@ func (p *Page) Read(ctx context.Context, opts ...ReadOptions) (string, error) {
 			readArgs["frame"] = ""
 			v, err = p.evalReadOnlyInFrame(ctx, opt.Frame, readScript, readArgs)
 		} else {
-			v, err = p.evalInternal(ctx, readScript, readArgs)
+			v, err = p.evalRuntimeHelper(ctx, "", "read", readScript, readArgs)
 		}
 		if err != nil {
 			return "", err

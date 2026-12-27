@@ -1,14 +1,14 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite: Go Browser Automation & 75-Tool MCP Server" width="760" />
+<img src="docs/assets/kite-hero.jpg" alt="Kite: Go Browser Automation & 76-Tool MCP Server" width="760" />
 
 # Kite
 
-Go browser automation core and 75-tool MCP server built on Chrome DevTools Protocol (CDP).
+Go browser automation core and 76-tool MCP server built on Chrome DevTools Protocol (CDP).
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-75_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-76_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements)
 
-[Why Kite](#why-kite) · [Features](FEATURES.md) · [Benchmarks](#benchmarks) · [Capabilities](#core-capabilities) · [Quick Start](#quick-start) · [Doctor](#doctor) · [MCP Setup](#mcp-client-setup) · [Go SDK](#go-sdk) · [75 MCP Tools](#mcp-tools-overview)
+[Why Kite](#why-kite) · [Features](FEATURES.md) · [Benchmarks](#benchmarks) · [Capabilities](#core-capabilities) · [Quick Start](#quick-start) · [Doctor](#doctor) · [MCP Setup](#mcp-client-setup) · [Go SDK](#go-sdk) · [76 MCP Tools](#mcp-tools-overview)
 
 **English** · [Tiếng Việt](docs/vi/README.md) · [简体中文](docs/zh-CN/README.md) · [日本語](docs/ja/README.md) · [한국어](docs/ko/README.md) · [Bahasa Indonesia](docs/id/README.md) · [Español](docs/es/README.md) · [Français](docs/fr/README.md) · [Deutsch](docs/de/README.md) · [Português](docs/pt-BR/README.md) · [Русский](docs/ru/README.md)
 
@@ -23,7 +23,7 @@ Kite is a single static Go binary that speaks WebSocket or Pipe CDP directly to 
 - **Stealth defaults**: CDP `Runtime` domain is disabled by default (avoiding `Runtime.enable` leaks), with coherent UA-CH/`navigator.platform` metadata, WebRTC proxy leak policy, `kite-profile.json` identity binding, and optional `--human-input` pointer/typing curves.
 - **Performance**: 3.99× faster end-to-end (37.30× faster page `read`) than BrowserOS neo (Rust) on live pages, using Go-side snapshot caching and batched CDP evaluation (`EvalBatch`).
 - **DOM-signal settle**: Tracks in-page mutation counters instead of fixed sleeps, paired with single-call `act` (action, settle, verify, diff).
-- **Token-budget output**: Paginated `read` and `snapshot`, visibility pruning, and 75 annotated MCP tools sharing one Go core.
+- **Token-budget output**: Paginated `read` and `snapshot`, visibility pruning, and 76 annotated MCP tools sharing one Go core.
 - **Minimal dependencies**: Single external dependency (`gorilla/websocket`), `os.Root` path confinement, and non-destructive attach mode.
 
 ---
@@ -365,7 +365,7 @@ fmt.Printf("detected=%v provider=%s bypass=%s handoff=%v\n",
 
 ## MCP Tools Overview
 
-Kite exposes **75 tools** with full JSON schemas and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). See [`docs/TOOLS.md`](docs/TOOLS.md) for the complete reference.
+Kite exposes **76 tools** with full JSON schemas and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). See [`docs/TOOLS.md`](docs/TOOLS.md) for the complete reference.
 
 | Category | Tools |
 | :--- | :--- |
@@ -441,6 +441,8 @@ By default Kite **never auto-bypasses** challenges: `bypass_attempted=false`, `b
 | `--auto-bypass` | `false` | Opt in to automatic handling of detected CAPTCHA/anti-bot challenges via a registered `BypassStrategy` (off by default = detect + human handoff only; never bypasses when false). |
 | `--bypass-timeout` | `0` | Strict per-attempt timeout for `--auto-bypass` (`0` = `5s` default). |
 | `--bypass-max-attempts` | `0` | Maximum `--auto-bypass` attempts per challenge (`0` = `1` default, capped at `3`). |
+| `--toolset` | `full` | Select exposed MCP toolset profile (`full`, `core`, `scrape`, `interact`, or `audit`). |
+| `--warm` | `false` | Pre-launch and warm the browser on startup so the first tool call is instant. |
 | `--version` | `false` | Print `kite-mcp` version and exit. |
 
 </details>

@@ -182,6 +182,21 @@ sr.getElementById('sb').addEventListener('click', () => window.__sbClicks = (win
 </script>
 </body></html>`
 
+const shapeHTML = `<!doctype html><html><head><title>shape</title>
+<script type="application/json" id="product-state">{"sku":"BK-1001","stock":12,"authors":[{"name":"Alice Nguyen"},{"name":"Bob Tran"}]}</script>
+</head><body>
+<article class="product">
+  <h2 class="title">Dynamic Widget</h2>
+  <ul class="specs"><li><strong>Publisher:</strong> Acme Press</li><li><strong>Pages:</strong> 320</li></ul>
+  <span class="price">199.000đ</span>
+</article>
+<article class="product">
+  <h2 class="title">Second Widget</h2>
+  <ul class="specs"><li><strong>Publisher:</strong> Beta Press</li></ul>
+  <span class="price">99.000đ</span>
+</article>
+</body></html>`
+
 func newFixtureMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	html := func(body string) http.HandlerFunc {
@@ -212,6 +227,7 @@ func newFixtureMux() *http.ServeMux {
 	mux.HandleFunc("/iframe-occlusion", html(iframeOcclusionHTML))
 	mux.HandleFunc("/shadow-occlusion", html(shadowOcclusionHTML))
 	mux.HandleFunc("/second", html(`<!doctype html><html><head><title>second</title></head><body><h1>Second Page</h1></body></html>`))
+	mux.HandleFunc("/shape", html(shapeHTML))
 	mux.HandleFunc("/act-errors", html(`<!doctype html><html><head><title>act-errors</title></head><body>
 <button id=err onclick="console.error('act-boom'); fetch('/missing-404.png').catch(()=>{})">Err</button></body></html>`))
 	mux.HandleFunc("/throws.js", func(w http.ResponseWriter, r *http.Request) {

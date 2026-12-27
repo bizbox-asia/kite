@@ -57,6 +57,29 @@ type ExtractField struct {
 	Trim *bool `json:"trim,omitempty"`
 	// Ref registers the matched element in window.__kite_refs and returns its "eN" ref string.
 	Ref bool `json:"ref,omitempty"`
+	// Source selects where the value comes from: "" / "dom" (default, DOM query),
+	// "json" (embedded or captured network JSON via JSONPath), "const" (literal
+	// Value) or "template" ("{field}" interpolation over sibling fields).
+	Source string `json:"source,omitempty"`
+	// JSONPath is the dot/bracket path into the JSON source when Source == "json"
+	// (supports a.b[0].c and items[*].name). Empty = the whole source.
+	JSONPath string `json:"jsonPath,omitempty"`
+	// JSONSource narrows which embedded JSON source to read (case-insensitive
+	// substring match against kind, id or source). Empty = try every source in order.
+	JSONSource string `json:"jsonSource,omitempty"`
+	// Value is the literal returned when Source == "const".
+	Value any `json:"value,omitempty"`
+	// Template is a "{field}" interpolation over sibling fields when Source == "template".
+	Template string `json:"template,omitempty"`
+	// Map turns repeating sub-elements (ItemSelector, default: the field Selector)
+	// into an object with dynamic keys instead of a fixed set of field names.
+	Map bool `json:"map,omitempty"`
+	// KeySelector / KeyAttr read the dynamic key of each map element (default: the element text).
+	KeySelector string `json:"keySelector,omitempty"`
+	KeyAttr     string `json:"keyAttr,omitempty"`
+	// ValueSelector / ValueAttr read the map value (default: element text with the key removed).
+	ValueSelector string `json:"valueSelector,omitempty"`
+	ValueAttr     string `json:"valueAttr,omitempty"`
 }
 
 // ExtractOptions configures Page.Extract.
@@ -110,6 +133,10 @@ type ExtractOptions struct {
 	MaxItems int `json:"maxItems,omitempty"`
 	// WithRefs enables binding matched elements for fields with Ref: true into window.__kite_refs.
 	WithRefs bool `json:"withRefs,omitempty"`
+	// Result selects the top-level result shape: "items" (default) or "shape".
+	// With "shape", ExtractResult.Shape is the single mapped object when one
+	// container was matched, or the []map[string]any slice otherwise.
+	Result string `json:"result,omitempty"`
 }
 
 // ExtractedTable is one HTML table parsed into headers, rows, and optional records.
@@ -172,8 +199,10 @@ type ExtractDiagnostics struct {
 
 // ExtractResult holds structured data returned by Page.Extract.
 type ExtractResult struct {
-	Tables           []ExtractedTable       `json:"tables,omitempty"`
-	Items            []map[string]any       `json:"items,omitempty"`
+	Tables []ExtractedTable `json:"tables,omitempty"`
+	Items  []map[string]any `json:"items,omitempty"`
+	// Shape holds the dynamic mapped structure when ExtractOptions.Result == "shape".
+	Shape            any                    `json:"shape,omitempty"`
 	Metadata         *PageMetadata          `json:"metadata,omitempty"`
 	KeyValues        []KeyValueGroup        `json:"keyValues,omitempty"`
 	DetectedLists    []DetectedList         `json:"detectedLists,omitempty"`
@@ -198,6 +227,7 @@ type rawFieldMatch struct {
 	UsedSel     string                     `json:"usedSel,omitempty"`
 	Scalar      string                     `json:"scalar,omitempty"`
 	Values      []string                   `json:"values,omitempty"`
+	MapPairs    [][2]string                `json:"mapPairs,omitempty"`
 	NestedItems []map[string]rawFieldMatch `json:"nestedItems,omitempty"`
 	Error       string                     `json:"error,omitempty"`
 }
@@ -214,6 +244,11 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 	case "", "tables", "schema", "metadata", "kv", "cards", "links", "forms", "json", "state", "auto":
 	default:
 		return ExtractResult{}, &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: unknown mode %q", opts.Mode)}
+	}
+	switch opts.Result {
+	case "", "items", "shape":
+	default:
+		return ExtractResult{}, &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: unknown result %q", opts.Result)}
 	}
 	if opts.WithRefs && opts.Frame != "" && opts.Frame != "main" {
 		return ExtractResult{}, &KiteError{Code: ErrCodeInvalidArg, Message: "extract: with_refs is not supported with non-main frame"}
@@ -339,7 +374,7 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 	if opts.Frame != "" && opts.Frame != "main" {
 		v, err = p.evalReadOnlyInFrame(ctx, opts.Frame, extractScript, scriptArgs)
 	} else {
-		v, err = p.evalInternal(ctx, extractScript, scriptArgs)
+		v, err = p.evalRuntimeHelper(ctx, "", "extract", extractScript, scriptArgs)
 	}
 	if err != nil {
 		return ExtractResult{}, err
@@ -349,7 +384,19 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 	if err := v.Unmarshal(&out); err != nil {
 		return ExtractResult{}, err
 	}
-	res, err := buildExtractResult(out, opts, mode, start)
+	// Dynamic mapping fields may read embedded / captured network JSON instead of the DOM.
+	var embedded []EmbeddedData
+	if fieldsNeedJSON(opts.Fields) {
+		emb, jWarns, jErr := p.extractEmbeddedJSON(ctx, opts)
+		if jErr != nil {
+			return ExtractResult{}, jErr
+		}
+		embedded = emb
+		if len(jWarns) > 0 {
+			out.Warnings = append(out.Warnings, jWarns...)
+		}
+	}
+	res, err := buildExtractResultWithJSON(out, opts, mode, start, embedded)
 	if err != nil {
 		return res, err
 	}
@@ -425,6 +472,10 @@ type rawExtractPayload struct {
 }
 
 func buildExtractResult(out rawExtractPayload, opts ExtractOptions, mode string, start time.Time) (ExtractResult, error) {
+	return buildExtractResultWithJSON(out, opts, mode, start, nil)
+}
+
+func buildExtractResultWithJSON(out rawExtractPayload, opts ExtractOptions, mode string, start time.Time, embedded []EmbeddedData) (ExtractResult, error) {
 	if out.Error != "" {
 		return ExtractResult{}, &KiteError{Code: ErrCodeInvalidArg, Message: out.Error}
 	}
@@ -496,7 +547,7 @@ func buildExtractResult(out rawExtractPayload, opts ExtractOptions, mode string,
 		}
 		items := make([]map[string]any, 0, len(out.RawItems))
 		for _, rawRow := range out.RawItems {
-			item := processRawItem(rawRow, opts.Fields, baseURI, rawClean, fieldDiags)
+			item := processRawItem(rawRow, opts.Fields, baseURI, rawClean, fieldDiags, embedded, nil)
 			items = append(items, item)
 		}
 		if len(opts.DedupeBy) > 0 || opts.ValidationMode != "" || opts.MinItems > 0 || opts.MaxItems > 0 || opts.TextClean != "raw" {
@@ -521,6 +572,13 @@ func buildExtractResult(out rawExtractPayload, opts ExtractOptions, mode string,
 			items = items[:opts.Limit]
 		}
 		res.Items = items
+		if opts.Result == "shape" {
+			if len(res.Items) == 1 {
+				res.Shape = res.Items[0]
+			} else {
+				res.Shape = res.Items
+			}
+		}
 		if res.Stats != nil {
 			res.Stats.Returned = len(res.Items)
 		}
@@ -582,6 +640,22 @@ func validateExtractFields(fields map[string]ExtractField, depth int) error {
 		return &KiteError{Code: ErrCodeInvalidArg, Message: "extract: nested fields exceed max depth 8"}
 	}
 	for k, f := range fields {
+		switch f.Source {
+		case "", "dom", "json", "const", "template":
+		default:
+			return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q unknown source %q", k, f.Source)}
+		}
+		if f.Source == "template" && strings.TrimSpace(f.Template) == "" {
+			return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q source \"template\" requires template", k)}
+		}
+		if f.Map {
+			if strings.TrimSpace(f.ItemSelector) == "" && strings.TrimSpace(f.Selector) == "" {
+				return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q map requires itemSelector or selector", k)}
+			}
+			if len(f.Fields) > 0 {
+				return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q cannot combine map with fields", k)}
+			}
+		}
 		if f.Regex != "" {
 			if _, err := compileExtractRegex(f.Regex); err != nil {
 				return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q invalid regex: %v", k, err)}
@@ -601,16 +675,68 @@ func validateExtractFields(fields map[string]ExtractField, depth int) error {
 	return nil
 }
 
-func processRawItem(raw map[string]rawFieldMatch, fields map[string]ExtractField, baseURI string, rawClean bool, diags map[string]FieldDiagnostics) map[string]any {
+func processRawItem(raw map[string]rawFieldMatch, fields map[string]ExtractField, baseURI string, rawClean bool, diags map[string]FieldDiagnostics, embedded []EmbeddedData, jsonParent any) map[string]any {
 	item := make(map[string]any, len(fields))
-	for key, spec := range fields {
+	keys := sortedFieldKeys(fields)
+
+	// Pass 1: DOM / JSON / const / map fields.
+	for _, key := range keys {
+		spec := fields[key]
+		if spec.Source == "template" {
+			continue // pass 2: templates may reference any sibling field
+		}
 		m := raw[key]
 		fd := diags[key]
+
+		if spec.Source == "json" {
+			item[key] = extractJSONFieldValue(spec, embedded, jsonParent, baseURI, rawClean, &fd)
+			diags[key] = fd
+			continue
+		}
+		if spec.Source == "const" {
+			item[key] = extractConstFieldValue(spec, baseURI, rawClean, &fd)
+			diags[key] = fd
+			continue
+		}
+		if spec.Map {
+			vals := make(map[string]any, len(m.MapPairs))
+			for _, pair := range m.MapPairs {
+				k := strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(pair[0]), ":"))
+				if k == "" {
+					continue
+				}
+				v := strings.TrimSpace(pair[1])
+				if spec.Type != "" {
+					if cv, ok := coerceTypedValue(v, spec.Type); ok {
+						vals[k] = cv
+						continue
+					}
+				}
+				vals[k] = v
+			}
+			if len(vals) > 0 {
+				fd.MatchedCount++
+				item[key] = vals
+			} else {
+				fd.MissedCount++
+				if spec.Required {
+					fd.RequiredMisses++
+				}
+				if spec.NullOnMiss {
+					item[key] = nil
+				} else {
+					item[key] = vals
+				}
+			}
+			diags[key] = fd
+			continue
+		}
+
 		if len(spec.Fields) > 0 {
 			if spec.All {
 				sub := make([]map[string]any, 0, len(m.NestedItems))
 				for _, nr := range m.NestedItems {
-					sub = append(sub, processRawItem(nr, spec.Fields, baseURI, rawClean, map[string]FieldDiagnostics{}))
+					sub = append(sub, processRawItem(nr, spec.Fields, baseURI, rawClean, map[string]FieldDiagnostics{}, embedded, nil))
 				}
 				item[key] = sub
 				if len(sub) > 0 {
@@ -619,7 +745,7 @@ func processRawItem(raw map[string]rawFieldMatch, fields map[string]ExtractField
 					fd.MissedCount++
 				}
 			} else if len(m.NestedItems) > 0 {
-				item[key] = processRawItem(m.NestedItems[0], spec.Fields, baseURI, rawClean, map[string]FieldDiagnostics{})
+				item[key] = processRawItem(m.NestedItems[0], spec.Fields, baseURI, rawClean, map[string]FieldDiagnostics{}, embedded, nil)
 				fd.MatchedCount++
 			} else if spec.NullOnMiss {
 				item[key] = nil
@@ -687,6 +813,44 @@ func processRawItem(raw map[string]rawFieldMatch, fields map[string]ExtractField
 					item[key] = v
 				}
 			}
+		}
+		diags[key] = fd
+	}
+
+	// Pass 2: template fields over the fields resolved in pass 1.
+	for _, key := range keys {
+		spec := fields[key]
+		if spec.Source != "template" {
+			continue
+		}
+		fd := diags[key]
+		expanded := expandFieldTemplate(spec.Template, item)
+		if expanded == "" {
+			fd.MissedCount++
+			if spec.Required {
+				fd.RequiredMisses++
+			}
+			switch {
+			case spec.Default != nil:
+				item[key] = spec.Default
+			case spec.NullOnMiss || spec.Type != "":
+				item[key] = nil
+			default:
+				item[key] = ""
+			}
+			diags[key] = fd
+			continue
+		}
+		v, ok := evalScalarSpec(expanded, spec, baseURI, rawClean, &fd)
+		if ok {
+			fd.MatchedCount++
+			item[key] = v
+		} else if spec.Default != nil {
+			item[key] = spec.Default
+		} else if spec.NullOnMiss || spec.Type != "" {
+			item[key] = nil
+		} else {
+			item[key] = ""
 		}
 		diags[key] = fd
 	}

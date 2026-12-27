@@ -15,6 +15,10 @@ import (
 func formatExtractOutput(res kite.ExtractResult, format string, csvSafe bool) (string, error) {
 	switch format {
 	case "", "json":
+		if res.Shape != nil {
+			b, err := json.Marshal(res.Shape)
+			return string(b), err
+		}
 		b, err := json.Marshal(res)
 		return string(b), err
 	case "compact":

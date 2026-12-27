@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -57,7 +58,54 @@ func (p *Page) resetIsolatedWorld() {
 	p.isolatedWorldID = 0
 	p.mainFrameID = ""
 	p.frameWorlds = nil
+	p.rtHelpers = nil
 	p.worldMu.Unlock()
+}
+
+func (p *Page) hasRuntimeHelper(name string) bool {
+	p.worldMu.Lock()
+	defer p.worldMu.Unlock()
+	return p.rtHelpers[name]
+}
+
+func (p *Page) setRuntimeHelper(name string, ok bool) {
+	p.worldMu.Lock()
+	if ok {
+		if p.rtHelpers == nil {
+			p.rtHelpers = make(map[string]bool, 4)
+		}
+		p.rtHelpers[name] = true
+	} else {
+		delete(p.rtHelpers, name)
+	}
+	p.worldMu.Unlock()
+}
+
+// evalRuntimeHelper caches fnExpr on window.__kite_rt[name] inside the page's
+// isolated world so repeated calls (Read, Extract) only send a tiny invocation
+// instead of re-sending and re-parsing multi-KB JS scripts over CDP.
+func (p *Page) evalRuntimeHelper(ctx context.Context, frame, name, fnExpr string, arg any) (Value, error) {
+	if frame != "" && frame != "main" {
+		return p.evalReadOnlyInFrame(ctx, frame, fnExpr, arg)
+	}
+	qName := strconv.Quote(name)
+	if p.hasRuntimeHelper(name) {
+		invoke := "(arg) => { const fn = window.__kite_rt && window.__kite_rt[" + qName + "]; if (!fn) throw new Error('kite_rt_miss'); return fn(arg); }"
+		v, err := p.evalInternal(ctx, invoke, arg)
+		if err == nil {
+			return v, nil
+		}
+		if !strings.Contains(err.Error(), "kite_rt_miss") && !isStaleContextError(err) {
+			return Value{}, err
+		}
+		p.setRuntimeHelper(name, false)
+	}
+	install := "(arg) => { window.__kite_rt = window.__kite_rt || {}; const fn = " + fnExpr + "; window.__kite_rt[" + qName + "] = fn; return fn(arg); }"
+	v, err := p.evalInternal(ctx, install, arg)
+	if err == nil {
+		p.setRuntimeHelper(name, true)
+	}
+	return v, err
 }
 
 func (p *Page) ensureIsolatedWorld(ctx context.Context) (int, error) {

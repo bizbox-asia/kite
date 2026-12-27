@@ -77,6 +77,7 @@ var toolTitles = map[string]string{
 	"session":               "Manage browser sessions",
 	"check_challenge":       "Check bot challenge",
 	"web_vitals":            "Get Web Vitals",
+	"run_flow":              "Run tool flow",
 	"batch":                 "Run action batch",
 }
 

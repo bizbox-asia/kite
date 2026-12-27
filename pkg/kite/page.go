@@ -61,6 +61,7 @@ type Page struct {
 	mainFrameID     string
 	isolatedWorldID int
 	frameWorlds     map[string]int
+	rtHelpers       map[string]bool
 
 	mouseX, mouseY   float64
 	mouseInit        bool

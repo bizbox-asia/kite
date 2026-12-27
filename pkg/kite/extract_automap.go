@@ -70,61 +70,63 @@ func resolveAutoMappedFields(meta PageMetadata, dom map[string]FieldCandidate, k
 		cands[field] = append(cands[field], c)
 	}
 
-	// 1. JSON-LD (0.90 - 0.98)
-	for _, b := range meta.JSONLD {
-		if b.Data == nil {
+	// 1. JSON-LD (0.90 - 0.98) via SchemaGraph (@graph / @id / @type normalized)
+	graph := BuildSchemaGraph(meta)
+	for _, n := range graph.Nodes {
+		if n.Source != "jsonld" {
 			continue
 		}
+		data := graph.ResolveNode(n)
 		typeName := "JSONLD"
-		if len(b.Type) > 0 {
-			typeName = b.Type[0]
+		if len(n.Types) > 0 {
+			typeName = n.Types[0]
 		}
-		if v, ok := b.Data["name"].(string); ok {
+		if v, ok := data["name"].(string); ok {
 			add("title", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "jsonld", Path: typeName + ".name", Confidence: 0.95})
-		} else if v, ok := b.Data["headline"].(string); ok {
+		} else if v, ok := data["headline"].(string); ok {
 			add("title", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "jsonld", Path: typeName + ".headline", Confidence: 0.95})
 		}
-		if v, ok := b.Data["description"].(string); ok {
+		if v, ok := data["description"].(string); ok {
 			add("description", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "jsonld", Path: typeName + ".description", Confidence: 0.94})
 		}
-		if v, ok := b.Data["sku"].(string); ok {
+		if v, ok := data["sku"].(string); ok {
 			add("sku", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "jsonld", Path: typeName + ".sku", Confidence: 0.96})
 		}
-		if br, ok := b.Data["brand"].(map[string]any); ok {
+		if br, ok := data["brand"].(map[string]any); ok {
 			if bn, ok := br["name"].(string); ok {
 				add("brand", FieldCandidate{Value: cleanExtractText(bn, false), Raw: bn, Source: "jsonld", Path: typeName + ".brand.name", Confidence: 0.95})
 			}
-		} else if bn, ok := b.Data["brand"].(string); ok {
+		} else if bn, ok := data["brand"].(string); ok {
 			add("brand", FieldCandidate{Value: cleanExtractText(bn, false), Raw: bn, Source: "jsonld", Path: typeName + ".brand", Confidence: 0.94})
 		}
-		if au, ok := b.Data["author"].(map[string]any); ok {
+		if au, ok := data["author"].(map[string]any); ok {
 			if an, ok := au["name"].(string); ok {
 				add("author", FieldCandidate{Value: cleanExtractText(an, false), Raw: an, Source: "jsonld", Path: typeName + ".author.name", Confidence: 0.95})
 			}
-		} else if an, ok := b.Data["author"].(string); ok {
+		} else if an, ok := data["author"].(string); ok {
 			add("author", FieldCandidate{Value: cleanExtractText(an, false), Raw: an, Source: "jsonld", Path: typeName + ".author", Confidence: 0.93})
 		}
-		if v, ok := b.Data["datePublished"].(string); ok {
+		if v, ok := data["datePublished"].(string); ok {
 			if iso, ok := ParseISODate(v); ok {
 				add("published_at", FieldCandidate{Value: iso, Raw: v, Source: "jsonld", Path: typeName + ".datePublished", Confidence: 0.96})
 			}
 		}
-		if v, ok := b.Data["dateModified"].(string); ok {
+		if v, ok := data["dateModified"].(string); ok {
 			if iso, ok := ParseISODate(v); ok {
 				add("modified_at", FieldCandidate{Value: iso, Raw: v, Source: "jsonld", Path: typeName + ".dateModified", Confidence: 0.96})
 			}
 		}
-		if img, ok := b.Data["image"].(string); ok {
+		if img, ok := data["image"].(string); ok {
 			add("image", FieldCandidate{Value: ResolveExtractURL(img, meta.BaseURI), Raw: img, Source: "jsonld", Path: typeName + ".image", Confidence: 0.94})
 		}
-		if offers, ok := b.Data["offers"].(map[string]any); ok {
+		if offers, ok := data["offers"].(map[string]any); ok {
 			extractOfferCandidates(offers, typeName+".offers", add)
-		} else if offersArr, ok := b.Data["offers"].([]any); ok && len(offersArr) > 0 {
+		} else if offersArr, ok := data["offers"].([]any); ok && len(offersArr) > 0 {
 			if om, ok := offersArr[0].(map[string]any); ok {
 				extractOfferCandidates(om, typeName+".offers[0]", add)
 			}
 		}
-		if ar, ok := b.Data["aggregateRating"].(map[string]any); ok {
+		if ar, ok := data["aggregateRating"].(map[string]any); ok {
 			if rv, ok := parseAnyFloat(ar["ratingValue"]); ok {
 				add("rating", FieldCandidate{Value: rv, Source: "jsonld", Path: typeName + ".aggregateRating.ratingValue", Confidence: 0.96})
 			}
@@ -132,7 +134,7 @@ func resolveAutoMappedFields(meta PageMetadata, dom map[string]FieldCandidate, k
 				add("review_count", FieldCandidate{Value: int(rc), Source: "jsonld", Path: typeName + ".aggregateRating.reviewCount", Confidence: 0.96})
 			}
 		}
-		if items, ok := b.Data["itemListElement"].([]any); ok && len(items) > 0 {
+		if items, ok := data["itemListElement"].([]any); ok && len(items) > 0 {
 			var crumbs []string
 			for _, it := range items {
 				if im, ok := it.(map[string]any); ok {
@@ -150,15 +152,51 @@ func resolveAutoMappedFields(meta PageMetadata, dom map[string]FieldCandidate, k
 	// 2. Microdata (0.82 - 0.89)
 	for _, md := range meta.Microdata {
 		if v, ok := md.Properties["name"].(string); ok {
-			add("title", FieldCandidate{Value: v, Raw: v, Source: "microdata", Path: "[itemprop=name]", Confidence: 0.86})
+			add("title", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "microdata", Path: "[itemprop=name]", Confidence: 0.86})
+		} else if v, ok := md.Properties["headline"].(string); ok {
+			add("title", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "microdata", Path: "[itemprop=headline]", Confidence: 0.86})
+		}
+		if v, ok := md.Properties["description"].(string); ok {
+			add("description", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "microdata", Path: "[itemprop=description]", Confidence: 0.85})
 		}
 		if v, ok := md.Properties["price"].(string); ok {
 			if mv, ok := ParseMoney(v); ok {
 				add("price", FieldCandidate{Value: mv, Raw: v, Source: "microdata", Path: "[itemprop=price]", Confidence: 0.87})
 			}
 		}
+		if v, ok := md.Properties["priceCurrency"].(string); ok {
+			add("currency", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "microdata", Path: "[itemprop=priceCurrency]", Confidence: 0.86})
+		}
+		if v, ok := md.Properties["availability"].(string); ok {
+			add("availability", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "microdata", Path: "[itemprop=availability]", Confidence: 0.85})
+		}
 		if v, ok := md.Properties["sku"].(string); ok {
-			add("sku", FieldCandidate{Value: v, Raw: v, Source: "microdata", Path: "[itemprop=sku]", Confidence: 0.87})
+			add("sku", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "microdata", Path: "[itemprop=sku]", Confidence: 0.87})
+		}
+		if v, ok := md.Properties["brand"].(string); ok {
+			add("brand", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "microdata", Path: "[itemprop=brand]", Confidence: 0.86})
+		}
+		if v, ok := md.Properties["author"].(string); ok {
+			add("author", FieldCandidate{Value: cleanExtractText(v, false), Raw: v, Source: "microdata", Path: "[itemprop=author]", Confidence: 0.85})
+		}
+		if v, ok := md.Properties["image"].(string); ok {
+			add("image", FieldCandidate{Value: ResolveExtractURL(v, meta.BaseURI), Raw: v, Source: "microdata", Path: "[itemprop=image]", Confidence: 0.85})
+		}
+		if v, ok := md.Properties["datePublished"].(string); ok {
+			if iso, ok := ParseISODate(v); ok {
+				add("published_at", FieldCandidate{Value: iso, Raw: v, Source: "microdata", Path: "[itemprop=datePublished]", Confidence: 0.86})
+			}
+		}
+		if v, ok := md.Properties["dateModified"].(string); ok {
+			if iso, ok := ParseISODate(v); ok {
+				add("modified_at", FieldCandidate{Value: iso, Raw: v, Source: "microdata", Path: "[itemprop=dateModified]", Confidence: 0.86})
+			}
+		}
+		if rv, ok := parseAnyFloat(md.Properties["ratingValue"]); ok {
+			add("rating", FieldCandidate{Value: rv, Source: "microdata", Path: "[itemprop=ratingValue]", Confidence: 0.87})
+		}
+		if rc, ok := parseAnyFloat(md.Properties["reviewCount"]); ok {
+			add("review_count", FieldCandidate{Value: int(rc), Source: "microdata", Path: "[itemprop=reviewCount]", Confidence: 0.87})
 		}
 	}
 

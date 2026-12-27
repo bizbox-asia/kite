@@ -174,7 +174,7 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 				return toolError(err), true, nil
 			}
 			tpl := map[string]any{}
-			for _, k := range []string{"mode", "selector", "fields", "output_schema", "dedupe_by"} {
+			for _, k := range []string{"mode", "selector", "fields", "output_schema", "dedupe_by", "result"} {
 				if v, ok := args[k]; ok && v != nil {
 					tpl[k] = v
 				}
@@ -187,6 +187,36 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 		p, err := s.currentPage(ctx)
 		if err != nil {
 			return toolError(err), true, nil
+		}
+		if modeStr, _ := args["mode"].(string); modeStr == "schema_org" {
+			schemaType, _ := args["schema_type"].(string)
+			var schemaMap map[string]any
+			if rawMap, ok := args["schema_map"]; ok && rawMap != nil {
+				var mapErr error
+				schemaMap, mapErr = decodeArg[map[string]any](args, "schema_map")
+				if mapErr != nil {
+					return toolError(fmt.Errorf("extract: schema_map: %w", mapErr)), true, nil
+				}
+			}
+			var sr kite.SchemaOrgResult
+			if len(schemaMap) > 0 {
+				sr, err = p.ApplySchemaMap(ctx, schemaMap, schemaType)
+			} else {
+				sr, err = p.ExtractSchemaOrg(ctx, schemaType)
+			}
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			scOut, b, mErr := redactSchemaOrgResult(&sr, s.opts.IncludeSecrets)
+			if mErr != nil {
+				return toolError(mErr), true, nil
+			}
+			autoRel := fmt.Sprintf("extract/schema-%d.json", time.Now().UnixNano())
+			outRes := s.deliverTextOutput(args, autoRel, string(b))
+			if !outRes.IsError && outRes.StructuredContent == nil {
+				outRes.StructuredContent = scOut
+			}
+			return outRes, true, nil
 		}
 		opts, err := parseExtractOptions(args)
 		if err != nil {
@@ -228,7 +258,7 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 		}
 		redactExtractResult(&res, s.opts.IncludeSecrets)
 
-		violations, schemaErrRes := validateExtractOutputSchema(args, res.Items)
+		violations, schemaErrRes := validateExtractOutputSchema(args, res)
 		if schemaErrRes != nil {
 			return *schemaErrRes, true, nil
 		}
@@ -379,6 +409,7 @@ func parseExtractOptions(args map[string]any) (kite.ExtractOptions, error) {
 	opts.NetworkURLContains, _ = args["network_url_contains"].(string)
 	opts.JSONPath, _ = args["json_path"].(string)
 	opts.ValidationMode, _ = args["validation_mode"].(string)
+	opts.Result, _ = args["result"].(string)
 	if n, ok := numberArg(args, "max_json_bytes"); ok {
 		opts.MaxJSONBytes = int(n)
 	}
@@ -443,7 +474,7 @@ func extractStructuredContent(res kite.ExtractResult, violations []SchemaViolati
 	return scMap
 }
 
-func validateExtractOutputSchema(args map[string]any, items []map[string]any) ([]SchemaViolation, *ToolResult) {
+func validateExtractOutputSchema(args map[string]any, res kite.ExtractResult) ([]SchemaViolation, *ToolResult) {
 	rawSchema, hasSchema := args["output_schema"]
 	if !hasSchema || rawSchema == nil {
 		return nil, nil
@@ -456,22 +487,42 @@ func validateExtractOutputSchema(args map[string]any, items []map[string]any) ([
 	if len(outSchema) == 0 {
 		return nil, nil
 	}
-	// Round-trip items through JSON so typed Go structs/numbers match JSON Schema primitives.
-	var jsonItems []any
-	if len(items) > 0 {
-		if b, mErr := json.Marshal(items); mErr == nil {
-			_ = json.Unmarshal(b, &jsonItems)
-		}
-	}
 	var violations []SchemaViolation
-	if outSchema["type"] == "array" {
-		violations = validateJSONValue("items", outSchema, jsonItems)
+	if resultArg, _ := args["result"].(string); resultArg == "shape" && res.Shape != nil {
+		// Validate the dynamic shape itself (single object or array of objects).
+		var shapeJSON any
+		if b, mErr := json.Marshal(res.Shape); mErr == nil {
+			_ = json.Unmarshal(b, &shapeJSON)
+		}
+		if arr, isArr := shapeJSON.([]any); isArr && outSchema["type"] != "array" {
+			for i, it := range arr {
+				violations = append(violations, validateJSONValue(fmt.Sprintf("shape[%d]", i), outSchema, it)...)
+				if len(violations) >= 50 {
+					violations = violations[:50]
+					break
+				}
+			}
+		} else {
+			violations = validateJSONValue("shape", outSchema, shapeJSON)
+		}
 	} else {
-		for i, it := range jsonItems {
-			violations = append(violations, validateJSONValue(fmt.Sprintf("items[%d]", i), outSchema, it)...)
-			if len(violations) >= 50 {
-				violations = violations[:50]
-				break
+		items := res.Items
+		// Round-trip items through JSON so typed Go structs/numbers match JSON Schema primitives.
+		var jsonItems []any
+		if len(items) > 0 {
+			if b, mErr := json.Marshal(items); mErr == nil {
+				_ = json.Unmarshal(b, &jsonItems)
+			}
+		}
+		if outSchema["type"] == "array" {
+			violations = validateJSONValue("items", outSchema, jsonItems)
+		} else {
+			for i, it := range jsonItems {
+				violations = append(violations, validateJSONValue(fmt.Sprintf("items[%d]", i), outSchema, it)...)
+				if len(violations) >= 50 {
+					violations = violations[:50]
+					break
+				}
 			}
 		}
 	}

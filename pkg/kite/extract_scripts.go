@@ -351,6 +351,54 @@ const extractScript = `(opts) => {
 
   const matchField = (c, spec, depth) => {
     if (depth > 8) return { matched: false };
+    if (spec.map) {
+      const itemSel = spec.itemSelector || spec.selector || '';
+      let els;
+      try { els = itemSel ? queryDeep(c, itemSel) : [c]; }
+      catch (e) { throw new Error('invalid CSS selector ' + JSON.stringify(itemSel) + ': ' + e.message); }
+      const attrOf = (el, name) => {
+        if (!el || !name) return '';
+        const v = el.getAttribute(name);
+        return v !== null ? v : (el[name] !== undefined ? String(el[name]) : '');
+      };
+      const pairs = [];
+      for (const el of els) {
+        if (!includeHidden && el !== c && isHidden(el)) continue;
+        let key = '';
+        if (spec.keySelector) {
+          let kels;
+          try { kels = queryDeep(el, spec.keySelector); }
+          catch (e) { throw new Error('invalid CSS selector ' + JSON.stringify(spec.keySelector) + ': ' + e.message); }
+          const kel = kels.find(x => includeHidden || !isHidden(x));
+          if (!kel) continue;
+          key = spec.keyAttr ? attrOf(kel, spec.keyAttr) : txt(kel);
+        } else if (spec.keyAttr) {
+          key = attrOf(el, spec.keyAttr);
+        } else {
+          key = txt(el);
+        }
+        key = cleanTxt(key).replace(/:\s*$/, '').trim();
+        if (!key) continue;
+        let val = '';
+        if (spec.valueSelector) {
+          let vels;
+          try { vels = queryDeep(el, spec.valueSelector); }
+          catch (e) { throw new Error('invalid CSS selector ' + JSON.stringify(spec.valueSelector) + ': ' + e.message); }
+          const vel = vels.find(x => includeHidden || !isHidden(x));
+          if (vel) val = spec.valueAttr ? attrOf(vel, spec.valueAttr) : txt(vel);
+        } else if (spec.valueAttr) {
+          val = attrOf(el, spec.valueAttr);
+        } else if (spec.keySelector) {
+          const clone = el.cloneNode(true);
+          for (const k of clone.querySelectorAll(spec.keySelector)) k.remove();
+          val = cleanTxt(clone.textContent || '');
+        } else {
+          val = txt(el);
+        }
+        pairs.push([key, cleanTxt(val)]);
+      }
+      return { matched: pairs.length > 0, mapPairs: pairs };
+    }
     if (spec.fields && Object.keys(spec.fields).length > 0) {
       let subEls = [c];
       if (spec.itemSelector) {

@@ -1,6 +1,6 @@
 # Kite MCP Tools
 
-Total: 75 tools.
+Total: 76 tools.
 
 ### `navigate`
 
@@ -791,6 +791,26 @@ Input schema:
             "description": "CSS selector for nested repeating sub-items",
             "type": "string"
           },
+          "jsonPath": {
+            "description": "Dot/bracket JSONPath into embedded/network JSON when source=json (supports a.b[0].c and items[*].name)",
+            "type": "string"
+          },
+          "jsonSource": {
+            "description": "Filter embedded JSON source by kind/id/source substring when source=json (e.g. application_json, window_state, network_json)",
+            "type": "string"
+          },
+          "keyAttr": {
+            "description": "Attribute to read for map keys instead of text",
+            "type": "string"
+          },
+          "keySelector": {
+            "description": "CSS selector for the key element in map mode (default: element text)",
+            "type": "string"
+          },
+          "map": {
+            "description": "Turn repeating elements (itemSelector or selector) into an object with dynamic keys",
+            "type": "boolean"
+          },
           "max": {
             "description": "Maximum numeric value",
             "type": "number"
@@ -838,6 +858,20 @@ Input schema:
             },
             "type": "array"
           },
+          "source": {
+            "description": "Value origin: dom (default), json (embedded/network JSON), const, or template",
+            "enum": [
+              "dom",
+              "json",
+              "const",
+              "template"
+            ],
+            "type": "string"
+          },
+          "template": {
+            "description": "Template with {field} placeholders over sibling fields when source=template",
+            "type": "string"
+          },
           "textMode": {
             "description": "Text extraction mode",
             "enum": [
@@ -873,6 +907,17 @@ Input schema:
               "html",
               "json"
             ],
+            "type": "string"
+          },
+          "value": {
+            "description": "Literal value returned when source=const"
+          },
+          "valueAttr": {
+            "description": "Attribute to read for map values instead of text",
+            "type": "string"
+          },
+          "valueSelector": {
+            "description": "CSS selector for the value element in map mode (default: element text minus the key)",
             "type": "string"
           },
           "xpath": {
@@ -951,10 +996,11 @@ Input schema:
       "type": "number"
     },
     "mode": {
-      "description": "Extraction mode: tables, schema, metadata, kv, cards, links, forms, json, state, or auto",
+      "description": "Extraction mode: tables, schema, schema_org, metadata, kv, cards, links, forms, json, state, or auto",
       "enum": [
         "tables",
         "schema",
+        "schema_org",
         "metadata",
         "kv",
         "cards",
@@ -1017,6 +1063,14 @@ Input schema:
       },
       "type": "object"
     },
+    "result": {
+      "description": "Top-level result: items (default) or shape (dynamic mapped structure in result.shape)",
+      "enum": [
+        "items",
+        "shape"
+      ],
+      "type": "string"
+    },
     "same_origin_only": {
       "description": "Filter discovered links to same-origin URLs in links/auto mode",
       "type": "boolean"
@@ -1029,8 +1083,25 @@ Input schema:
       "description": "Write full output to this path (relative to --output-dir)",
       "type": "string"
     },
+    "schema_map": {
+      "description": "Dynamic runtime field mapping rules when mode=schema_org (e.g. {\"title\": [\"schema:name\", \"og:title\"]})",
+      "type": "object"
+    },
     "schema_ref": {
       "description": "Load a previously saved extraction template by name",
+      "type": "string"
+    },
+    "schema_type": {
+      "description": "Target Schema.org type when mode=schema_org: Auto (default), Product, Article, Event, JobPosting, LocalBusiness, or BreadcrumbList",
+      "enum": [
+        "Auto",
+        "Product",
+        "Article",
+        "Event",
+        "JobPosting",
+        "LocalBusiness",
+        "BreadcrumbList"
+      ],
       "type": "string"
     },
     "scroll_steps": {
@@ -3445,6 +3516,59 @@ Output schema:
 ```json
 {
   "description": "Core Web Vitals report",
+  "type": "object"
+}
+```
+
+### `run_flow`
+
+- Title: Run tool flow
+- Description: Execute a multi-step tool pipeline (e.g. navigate -> wait -> extract/read) in a single MCP roundtrip and return per-step results plus the final output.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "steps": {
+      "description": "Ordered tool steps ({tool, args}), max 20",
+      "items": {
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "description": "Arguments for the tool",
+            "type": "object"
+          },
+          "tool": {
+            "description": "Target MCP tool name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "stop_on_error": {
+      "description": "Stop immediately when a step fails (default true)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "steps"
+  ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Flow step results and final output",
   "type": "object"
 }
 ```

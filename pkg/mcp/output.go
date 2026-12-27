@@ -9,7 +9,56 @@ const (
 	defaultMaxInlineBytes = 64 * 1024
 	minMaxInlineBytes     = 1024
 	maxMaxInlineBytes     = 4 * 1024 * 1024
+	maxMemArtifactEntries = 32
+	maxMemArtifactBytes   = 16 * 1024 * 1024
 )
+
+func (s *Server) cacheArtifact(rel string, data []byte) {
+	if rel == "" {
+		return
+	}
+	s.memMu.Lock()
+	defer s.memMu.Unlock()
+	if len(data) > maxMemArtifactBytes {
+		if prev, ok := s.memArtifacts[rel]; ok {
+			s.memBytes -= len(prev.data)
+			delete(s.memArtifacts, rel)
+		}
+		return
+	}
+	if s.memArtifacts == nil {
+		s.memArtifacts = make(map[string]memArtifact)
+	}
+	if prev, ok := s.memArtifacts[rel]; ok {
+		s.memBytes -= len(prev.data)
+	} else {
+		s.memOrder = append(s.memOrder, rel)
+	}
+	cp := make([]byte, len(data))
+	copy(cp, data)
+	s.memArtifacts[rel] = memArtifact{data: cp}
+	s.memBytes += len(cp)
+	for (len(s.memOrder) > maxMemArtifactEntries || s.memBytes > maxMemArtifactBytes) && len(s.memOrder) > 0 {
+		oldest := s.memOrder[0]
+		s.memOrder = s.memOrder[1:]
+		if ent, ok := s.memArtifacts[oldest]; ok {
+			s.memBytes -= len(ent.data)
+			delete(s.memArtifacts, oldest)
+		}
+	}
+}
+
+func (s *Server) getCachedArtifact(rel string) ([]byte, bool) {
+	s.memMu.Lock()
+	defer s.memMu.Unlock()
+	ent, ok := s.memArtifacts[rel]
+	if !ok {
+		return nil, false
+	}
+	cp := make([]byte, len(ent.data))
+	copy(cp, ent.data)
+	return cp, true
+}
 
 func parseMaxInlineArg(args map[string]any) (int, error) {
 	if args == nil {
@@ -57,6 +106,7 @@ func (s *Server) deliverTextOutput(args map[string]any, defaultAutoRel, data str
 		if err != nil {
 			return toolError(err)
 		}
+		s.cacheArtifact(saveTo, []byte(data))
 		res := toolText(fmt.Sprintf("Saved to %s (%d bytes)", path, len(data)))
 		res.StructuredContent = map[string]any{
 			"saved_to": path,
@@ -89,6 +139,7 @@ func (s *Server) deliverTextOutput(args map[string]any, defaultAutoRel, data str
 		if err != nil {
 			return toolError(err)
 		}
+		s.cacheArtifact(defaultAutoRel, []byte(data))
 		previewMax := maxChars
 		if previewMax == 0 || previewMax > 4000 {
 			previewMax = 4000

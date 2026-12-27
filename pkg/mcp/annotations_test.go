@@ -30,8 +30,8 @@ var originalToolNames = map[string]bool{
 
 func TestToolAnnotationsComplete(t *testing.T) {
 	defs := toolDefs()
-	if len(defs) != 75 {
-		t.Fatalf("tools = %d, want 75", len(defs))
+	if len(defs) != 76 {
+		t.Fatalf("tools = %d, want 76", len(defs))
 	}
 	for _, d := range defs {
 		if d.Title == "" {
