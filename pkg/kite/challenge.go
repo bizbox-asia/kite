@@ -2,6 +2,7 @@ package kite
 
 import (
 	"context"
+	"fmt"
 )
 
 // ChallengeReport describes a detected anti-bot or CAPTCHA challenge on a page
@@ -44,6 +45,11 @@ const (
 	// ChallengeKindAccessDenied is an HTTP 403 access-denied page.
 	ChallengeKindAccessDenied = "access_denied"
 )
+
+// ChallengeProviderGenericVerification is the provider reported for a
+// human-verification page that matched generic/Vietnamese text or a slider or
+// puzzle widget instead of a known CAPTCHA vendor.
+const ChallengeProviderGenericVerification = "generic-verification"
 
 const detectChallengeScript = `() => {
   const url = location.href || '';
@@ -116,6 +122,12 @@ const detectChallengeScript = `() => {
   if (blockTitle) {
     return { detected: true, kind: 'access_denied', provider: 'http-403', reason: '403 access denied page markers detected', status_code: status, url };
   }
+  const rawText = ((document.body && document.body.textContent) || '').slice(0, 20000).toLowerCase();
+  const verifyText = /(xác minh|xác thực|người dùng thật|verify you are human|are you a robot|checking your browser|human verification)/.test(rawText);
+  const verifyWidget = q('[class*=slider i][class*=verify i], [id*=slider i][id*=verify i], [class*=verify-slider i], .geetest_holder, #aliyunCaptcha, [class*=puzzle i][class*=captcha i], iframe[src*="captcha"], iframe[src*="challenge"]');
+  if (verifyText && (verifyWidget || rawText.length < 800)) {
+    return { detected: true, kind: 'captcha', provider: 'generic-verification', reason: 'Human-verification text or widget detected', status_code: status, url };
+  }
   return { detected: false, status_code: status, url };
 }`
 
@@ -154,4 +166,30 @@ func (p *Page) DetectChallenge(ctx context.Context) (ChallengeReport, error) {
 	rep.HumanHandoffRequired = rep.Detected
 	rep.BypassStatus = BypassStatusNotAttempted
 	return rep, nil
+}
+
+// challengeWaitError builds the typed challenge_required error returned by
+// wait when a challenge blocks progress. Provider and Kind are carried as
+// structured fields so clients do not need to re-detect.
+func challengeWaitError(rep ChallengeReport) *KiteError {
+	provider := rep.Provider
+	if provider == "" {
+		provider = "unknown"
+	}
+	kind := rep.Kind
+	if kind == "" {
+		kind = ChallengeKindCaptcha
+	}
+	reason := rep.Reason
+	if reason == "" {
+		reason = "challenge page detected"
+	}
+	return &KiteError{
+		Code:      ErrCodeChallengeRequired,
+		Message:   fmt.Sprintf("human_handoff_required: %s (%s): %s", provider, kind, reason),
+		Retryable: false,
+		Hint:      "Hand off to a human to complete the challenge in the browser",
+		Provider:  provider,
+		Kind:      kind,
+	}
 }

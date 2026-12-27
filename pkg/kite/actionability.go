@@ -95,6 +95,9 @@ func (p *Page) actionCenterForce(ctx context.Context, ref string, timeout time.D
 			continue
 		}
 		havePrev = false
+		if reason == "missing" {
+			return 0, 0, actionabilityError(ref, reason, timeout)
+		}
 		if time.Now().After(deadline) {
 			return 0, 0, actionabilityError(ref, reason, timeout)
 		}
@@ -132,6 +135,9 @@ func (p *Page) actionFocus(ctx context.Context, ref string, selectAll bool, time
 		if reason == "" {
 			return nil
 		}
+		if reason == "missing" {
+			return actionabilityError(ref, reason, timeout)
+		}
 		if time.Now().After(deadline) {
 			return actionabilityError(ref, reason, timeout)
 		}
@@ -155,7 +161,7 @@ func (p *Page) waitRef(ctx context.Context, ref string, timeout time.Duration) e
 	deadline := time.Now().Add(timeout)
 	script := `ref => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
-		if (!el) return 'missing';
+		if (!el || !el.isConnected) return 'missing';
 		if (el.disabled) return 'disabled';
 		if (el.getAttribute && el.getAttribute('aria-disabled') === 'true') return 'aria-disabled';
 		if (el.closest && el.closest('[inert]') !== null) return 'inert';
@@ -170,6 +176,9 @@ func (p *Page) waitRef(ctx context.Context, ref string, timeout time.Duration) e
 		reason := v.String()
 		if reason == "" {
 			return nil
+		}
+		if reason == "missing" {
+			return actionabilityError(ref, reason, timeout)
 		}
 		if time.Now().After(deadline) {
 			return actionabilityError(ref, reason, timeout)
@@ -194,7 +203,7 @@ func firstTimeout(timeouts []time.Duration) time.Duration {
 func (p *Page) elementCenter(ctx context.Context, ref string, force bool) (float64, float64, string, error) {
 	v, err := p.evalForRef(ctx, ref, `(ref, force) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
-		if (!el) return { reason: 'missing' };
+		if (!el || !el.isConnected) return { reason: 'missing' };
 		if (el.disabled) return { reason: 'disabled' };
 		if (el.getAttribute && el.getAttribute('aria-disabled') === 'true') return { reason: 'aria-disabled' };
 		if (el.checkVisibility && !el.checkVisibility({ checkOpacity: false, checkVisibilityCSS: true })) return { reason: 'hidden' };

@@ -376,7 +376,7 @@ func (p *Page) registerReadRefs(nodes []Node, frame string) {
 	if len(valid) == 0 {
 		return
 	}
-	p.recordRefGens(valid, true)
+	p.recordRefGens("", valid, true)
 	p.registerRefFrames(valid, frame)
 	p.mu.RLock()
 	includeSensitive := p.includeSensitive

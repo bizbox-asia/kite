@@ -41,7 +41,10 @@ type WaitOptions struct {
 	JS         string
 	MinCount   int
 	HasJSONLD  bool
-	Timeout    time.Duration
+	// FailOnChallenge aborts the wait immediately when a CAPTCHA/anti-bot
+	// challenge is detected instead of waiting for the timeout.
+	FailOnChallenge bool
+	Timeout         time.Duration
 }
 
 // Wait polls until every provided condition holds at the same time, or the
@@ -76,6 +79,15 @@ func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 	var lastRect []float64
 	var stableSince time.Time
 	for {
+		if opts.FailOnChallenge {
+			rep, err := p.DetectChallenge(ctx)
+			if err != nil {
+				return err
+			}
+			if rep.Detected {
+				return challengeWaitError(rep)
+			}
+		}
 		if opts.Selector != "" || opts.State != "" || opts.Text != "" || opts.TextHidden || opts.URL != "" || opts.Frame != "" || opts.MinCount > 0 || opts.HasJSONLD {
 			waitArgs := map[string]any{
 				"selector":   opts.Selector,
@@ -139,6 +151,9 @@ func (p *Page) Wait(ctx context.Context, opts WaitOptions) error {
 		}
 	checkJS:
 		if time.Now().After(deadline) {
+			if rep, err := p.DetectChallenge(ctx); err == nil && rep.Detected {
+				return challengeWaitError(rep)
+			}
 			if opts.State != "" {
 				return fmt.Errorf("wait %s %q timeout after %s", opts.State, opts.Selector, timeout)
 			}
@@ -501,6 +516,9 @@ func (p *Page) Expect(ctx context.Context, opts ExpectOptions) error {
 		if lastErr == nil {
 			return nil
 		}
+		if errors.Is(lastErr, ErrStaleRef) {
+			return lastErr
+		}
 		if time.Now().After(deadline) {
 			return lastErr
 		}
@@ -513,6 +531,11 @@ func (p *Page) Expect(ctx context.Context, opts ExpectOptions) error {
 }
 
 func (p *Page) expectOnce(ctx context.Context, opts ExpectOptions) error {
+	if opts.Ref != "" {
+		if err := p.checkRefGen(opts.Ref); err != nil {
+			return err
+		}
+	}
 	if opts.Frame != "" && opts.Frame != "main" {
 		if _, err := p.Frames(ctx); err != nil {
 			return err
@@ -555,7 +578,7 @@ func (p *Page) expectOnce(ctx context.Context, opts ExpectOptions) error {
 		if (o.Text && !(doc.body && doc.body.innerText.includes(o.Text))) problems.push('text not found: ' + o.Text);
 		if (o.Ref) {
 			const el = window.__kite_refs && window.__kite_refs[o.Ref];
-			if (!el) problems.push('ref not found: ' + o.Ref);
+			if (!el || !el.isConnected) problems.push('__stale_ref__:' + o.Ref);
 			else {
 				if ((o.HasValue || o.Value) && String(el.value) !== o.Value) problems.push('value ' + JSON.stringify(String(el.value)) + ' != ' + JSON.stringify(o.Value));
 				checkState(el, o.Ref);
@@ -581,6 +604,11 @@ func (p *Page) expectOnce(ctx context.Context, opts ExpectOptions) error {
 	var problems []string
 	if err := v.Unmarshal(&problems); err != nil {
 		return err
+	}
+	for _, problem := range problems {
+		if strings.HasPrefix(problem, "__stale_ref__:") {
+			return fmt.Errorf("%w: ref %s is missing or disconnected", ErrStaleRef, opts.Ref)
+		}
 	}
 	if len(problems) > 0 {
 		return fmt.Errorf("expect failed: %s", strings.Join(problems, "; "))

@@ -26,11 +26,39 @@ const (
 	ErrCodeProxyFailed          ErrorCode = "proxy_failed"
 	ErrCodeLeakDetected         ErrorCode = "leak_detected"
 	ErrCodeChallengeRequired    ErrorCode = "challenge_required"
+	ErrCodeHeadfulRequired      ErrorCode = "headful_required"
 	ErrCodeSchemaMismatch       ErrorCode = "schema_mismatch"
 	ErrCodeRateLimited          ErrorCode = "rate_limited"
 	ErrCodeCDPError             ErrorCode = "cdp_error"
 	ErrCodeInternal             ErrorCode = "internal"
 )
+
+// AllErrorCodes returns every stable ErrorCode in declaration order. It is the
+// canonical list used by documentation, schema export and recovery mapping
+// tests, so a new code is visible everywhere it must be handled.
+func AllErrorCodes() []ErrorCode {
+	return []ErrorCode{
+		ErrCodeInvalidArg,
+		ErrCodeNotFound,
+		ErrCodeTimeout,
+		ErrCodeCanceled,
+		ErrCodePageClosed,
+		ErrCodeTargetDestroyed,
+		ErrCodeNavigationFailed,
+		ErrCodeElementNotActionable,
+		ErrCodeStaleRef,
+		ErrCodePolicyDenied,
+		ErrCodePathRejected,
+		ErrCodeProxyFailed,
+		ErrCodeLeakDetected,
+		ErrCodeChallengeRequired,
+		ErrCodeHeadfulRequired,
+		ErrCodeSchemaMismatch,
+		ErrCodeRateLimited,
+		ErrCodeCDPError,
+		ErrCodeInternal,
+	}
+}
 
 // KiteError is a classified error with a stable ErrorCode and retry guidance.
 type KiteError struct {
@@ -39,7 +67,11 @@ type KiteError struct {
 	Retryable    bool      `json:"retryable"`
 	Hint         string    `json:"hint,omitempty"`
 	RetryAfterMs int       `json:"retry_after_ms,omitempty"`
-	Err          error     `json:"-"`
+	// Provider and Kind are set on challenge_required errors so clients can
+	// tell which anti-bot gate was detected without re-probing the page.
+	Provider string `json:"provider,omitempty"`
+	Kind     string `json:"kind,omitempty"`
+	Err      error  `json:"-"`
 }
 
 func (e *KiteError) Error() string {

@@ -72,17 +72,57 @@ func applyTransforms(s string, transforms []string) string {
 	return s
 }
 
-// ParseNumber parses US ("1,234.56") and EU ("1.234,56") formatted numbers.
+// ParseNumber parses US ("1,234.56") and EU ("1.234,56") formatted numbers,
+// Vietnamese multipliers ("1,5 triệu", "2 nghìn", "150k", "1,5 tỷ"), and
+// ranges (returns the lower bound by default; use ParseNumberBound/Range field
+// for explicit min/max).
 func ParseNumber(s string) (float64, bool) {
+	return parseNumberBound(s, "")
+}
+
+func parseNumberBound(s, rangeSel string) (float64, bool) {
 	s = cleanExtractText(s, false)
 	if s == "" {
 		return 0, false
 	}
-	m := reMoneyAmount.FindString(s)
-	if m == "" {
-		return 0, false
+	if left, right, isRange := splitNumberRange(s); isRange {
+		lv, lok, lm := parseNumberValueToken(left)
+		rv, rok, rm := parseNumberValueToken(right)
+		if lok && rok {
+			if lm == 1 && rm != 1 {
+				lv *= rm
+			}
+			if rangeSel == "max" {
+				return rv, true
+			}
+			return lv, true
+		}
 	}
-	numStr := strings.ReplaceAll(strings.TrimSpace(m), " ", "")
+	v, ok, _ := parseNumberValueToken(s)
+	return v, ok
+}
+
+func parseNumberValueToken(s string) (float64, bool, float64) {
+	s = cleanExtractText(s, false)
+	if s == "" {
+		return 0, false, 1
+	}
+	loc := reMoneyAmount.FindStringIndex(s)
+	if loc == nil {
+		return 0, false, 1
+	}
+	numStr := s[loc[0]:loc[1]]
+	suffix := s[loc[1]:]
+	mult := numberMultiplier(suffix)
+	v, ok := parseNumericString(numStr)
+	if !ok {
+		return 0, false, 1
+	}
+	return v * mult, true, mult
+}
+
+func parseNumericString(numStr string) (float64, bool) {
+	numStr = strings.ReplaceAll(strings.TrimSpace(numStr), " ", "")
 	lastDot := strings.LastIndexByte(numStr, '.')
 	lastComma := strings.LastIndexByte(numStr, ',')
 
@@ -102,15 +142,13 @@ func ParseNumber(s string) (float64, bool) {
 			// Thousands separator: 1,234 or 1,234,567
 			numStr = strings.ReplaceAll(numStr, ",", "")
 		} else {
-			// Decimal comma: 12,50
+			// Decimal comma: 12,50 or 1,5
 			numStr = strings.ReplaceAll(numStr, ",", ".")
 		}
 	case lastDot >= 0:
 		dots := strings.Count(numStr, ".")
 		after := len(numStr) - lastDot - 1
 		if dots > 1 || (dots == 1 && after == 3 && len(numStr) >= 5 && !strings.HasPrefix(numStr, "0.")) {
-			// Heuristic for EU thousands like 250.000
-			// Keep 1.234 as 1.234 unless part of money or multiple dots, wait: 250.000 -> 250000
 			if dots > 1 || (len(strings.Split(numStr, ".")[0]) >= 2 && after == 3) {
 				numStr = strings.ReplaceAll(numStr, ".", "")
 			}
@@ -124,8 +162,110 @@ func ParseNumber(s string) (float64, bool) {
 	return v, true
 }
 
+func numberMultiplier(suffix string) float64 {
+	trimmed := strings.TrimLeftFunc(suffix, unicode.IsSpace)
+	lower := strings.ToLower(trimmed)
+	for _, m := range []struct {
+		word string
+		mult float64
+	}{
+		{"nghìn", 1e3}, {"nghin", 1e3}, {"ngàn", 1e3}, {"ngan", 1e3},
+		{"triệu", 1e6}, {"trieu", 1e6},
+		{"tỷ", 1e9}, {"ty", 1e9},
+		{"k", 1e3},
+	} {
+		if !strings.HasPrefix(lower, m.word) {
+			continue
+		}
+		rest := lower[len(m.word):]
+		if rest == "" {
+			return m.mult
+		}
+		var first rune
+		for _, r := range rest {
+			first = r
+			break
+		}
+		if !unicode.IsLetter(first) && !unicode.IsDigit(first) {
+			return m.mult
+		}
+	}
+	return 1
+}
+
+func isRangeDash(r rune) bool {
+	return r == '-' || r == '–' || r == '—' || r == '−'
+}
+
+// splitNumberRange splits "100-200k", "1.200.000₫ - 1.500.000₫" or
+// "1,5 - 2 triệu" into left and right numeric tokens (each keeping its suffix).
+func splitNumberRange(s string) (string, string, bool) {
+	loc := reMoneyAmount.FindStringIndex(s)
+	if loc == nil {
+		return "", "", false
+	}
+	firstEnd := loc[1]
+	rest := s[firstEnd:]
+	sepIdx, sepLen := findRangeSeparator(rest)
+	if sepIdx < 0 {
+		return "", "", false
+	}
+	leftSuffix := rest[:sepIdx]
+	after := strings.TrimLeftFunc(rest[sepIdx+sepLen:], unicode.IsSpace)
+	loc2 := reMoneyAmount.FindStringIndex(after)
+	if loc2 == nil {
+		return "", "", false
+	}
+	prefix := strings.TrimSpace(after[:loc2[0]])
+	if prefix != "" && !isCurrencyPrefix(prefix) {
+		return "", "", false
+	}
+	left := s[:firstEnd] + leftSuffix
+	right := after[loc2[0]:]
+	return left, right, true
+}
+
+func findRangeSeparator(rest string) (int, int) {
+	bestIdx := -1
+	bestLen := 0
+	for i, r := range rest {
+		if isRangeDash(r) {
+			if bestIdx < 0 || i < bestIdx {
+				bestIdx = i
+				bestLen = len(string(r))
+			}
+			break
+		}
+	}
+	lower := strings.ToLower(rest)
+	for _, word := range []string{" đến ", " den ", " to "} {
+		if idx := strings.Index(lower, word); idx >= 0 && (bestIdx < 0 || idx < bestIdx) {
+			bestIdx = idx
+			bestLen = len(word)
+		}
+	}
+	return bestIdx, bestLen
+}
+
+func isCurrencyPrefix(prefix string) bool {
+	for _, r := range prefix {
+		switch r {
+		case '$', '€', '£', '¥', '₫', 'đ', 'Đ':
+		default:
+			if !unicode.IsSpace(r) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // ParseMoney parses a currency amount and ISO-4217 currency code from text.
 func ParseMoney(s string) (MoneyValue, bool) {
+	return parseMoneyBound(s, "")
+}
+
+func parseMoneyBound(s, rangeSel string) (MoneyValue, bool) {
 	raw := cleanExtractText(s, false)
 	if raw == "" {
 		return MoneyValue{}, false
@@ -149,7 +289,7 @@ func ParseMoney(s string) (MoneyValue, bool) {
 			curr = m
 		}
 	}
-	amt, ok := ParseNumber(raw)
+	amt, ok := parseNumberBound(raw, rangeSel)
 	if !ok {
 		return MoneyValue{}, false
 	}
@@ -229,17 +369,21 @@ func ResolveExtractURL(raw, baseURI string) string {
 }
 
 func coerceTypedValue(raw string, typ string) (any, bool) {
+	return coerceTypedValueWithRange(raw, typ, "")
+}
+
+func coerceTypedValueWithRange(raw string, typ string, rangeSel string) (any, bool) {
 	switch typ {
 	case "", "string", "html":
 		return raw, true
 	case "int":
-		n, ok := ParseNumber(raw)
+		n, ok := parseNumberBound(raw, rangeSel)
 		if !ok {
 			return nil, false
 		}
 		return int(n), true
 	case "number":
-		n, ok := ParseNumber(raw)
+		n, ok := parseNumberBound(raw, rangeSel)
 		if !ok {
 			return nil, false
 		}
@@ -251,7 +395,7 @@ func coerceTypedValue(raw string, typ string) (any, bool) {
 		}
 		return b, true
 	case "money":
-		mv, ok := ParseMoney(raw)
+		mv, ok := parseMoneyBound(raw, rangeSel)
 		if !ok {
 			return nil, false
 		}

@@ -217,6 +217,10 @@ const embeddedJSONScript = `(maxBytes, win, doc) => {
     const kind = id === '__NEXT_DATA__' ? 'next_data' : (id === '__NUXT_DATA__' ? 'nuxt_data' : 'application_json');
     push(kind, id, id ? '#' + id : 'script[type="application/json"]', (s.textContent || '').trim());
   }
+  for (const s of doc.querySelectorAll('script[type="application/ld+json"]')) {
+    const id = s.id || '';
+    push('jsonld', id, id ? '#' + id : 'script[type="application/ld+json"]', (s.textContent || '').trim());
+  }
   for (const g of ['__INITIAL_STATE__', '__PRELOADED_STATE__', '__APOLLO_STATE__', '__REMIX_CONTEXT__']) {
     try {
       if (win[g] && typeof win[g] === 'object') {

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -106,6 +107,24 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if err != nil {
 			return toolError(err), true, nil
 		}
+		if ref != "" {
+			autoRecover := autoRecoverArg(args)
+			_, rec, err := runWithRefRecovery(ctx, p, ref, autoRecover, func(r string) error {
+				if timeout > 0 {
+					return p.Type(ctx, r, text, timeout)
+				}
+				return p.Type(ctx, r, text)
+			})
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			res := toolText("Typed text")
+			if rec != nil {
+				res.Content[0].Text += fmt.Sprintf(" (recovered from %s)", ref)
+				res = applyRefRecovery(res, rec)
+			}
+			return res, true, nil
+		}
 		if timeout > 0 {
 			err = p.Type(ctx, ref, text, timeout)
 		} else {
@@ -190,10 +209,18 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
 			timeout = append(timeout, time.Duration(ms)*time.Millisecond)
 		}
-		if err := p.Hover(ctx, ref, timeout...); err != nil {
+		usedRef, rec, err := runWithRefRecovery(ctx, p, ref, autoRecoverArg(args), func(r string) error {
+			return p.Hover(ctx, r, timeout...)
+		})
+		if err != nil {
 			return toolError(err), true, nil
 		}
-		return toolText("Hovered " + ref), true, nil
+		res := toolText("Hovered " + usedRef)
+		if rec != nil {
+			res.Content[0].Text += fmt.Sprintf(" (recovered from %s)", ref)
+			res = applyRefRecovery(res, rec)
+		}
+		return res, true, nil
 
 	case "drop":
 		ref, err := argString(args, "ref")
@@ -212,7 +239,7 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			}
 		}
 		if len(dd.Files) > 0 {
-			resolved, resolveErr := kite.ResolveUploadFiles(s.opts.UploadRoots, dd.Files)
+			resolved, resolveErr := kite.ResolveUploadFiles(s.effectiveUploadRoots(), dd.Files)
 			if resolveErr != nil {
 				for _, raw := range dd.Files {
 					s.logStderr("drop: rejected %s: %v", raw, resolveErr)
@@ -254,11 +281,23 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		selected, err := p.SelectWith(ctx, ref, kite.SelectOptions{Values: values, CaseInsensitive: ci, Timeout: timeout})
+		var selected []string
+		usedRef, rec, err := runWithRefRecovery(ctx, p, ref, autoRecoverArg(args), func(r string) error {
+			var selErr error
+			selected, selErr = p.SelectWith(ctx, r, kite.SelectOptions{Values: values, CaseInsensitive: ci, Timeout: timeout})
+			return selErr
+		})
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return jsonText(selected), true, nil
+		res := jsonText(selected)
+		if rec != nil {
+			sc := refRecoveryMap(rec)
+			sc["selected"] = selected
+			sc["ref"] = usedRef
+			res.StructuredContent = sc
+		}
+		return res, true, nil
 
 	case "scroll":
 		p, err := s.currentPage(ctx)
@@ -318,7 +357,7 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		}
 		if listFlag, _ := args["list"].(bool); listFlag {
 			dialogs := b.Dialogs()
-			if !s.opts.IncludeSecrets {
+			if !s.includeSecrets() {
 				for i := range dialogs {
 					dialogs[i].Message = kite.RedactSecrets(dialogs[i].Message)
 					dialogs[i].DefaultPrompt = kite.RedactSecrets(dialogs[i].DefaultPrompt)
@@ -353,7 +392,7 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		resolved, resolveErr := kite.ResolveUploadFiles(s.opts.UploadRoots, paths)
+		resolved, resolveErr := kite.ResolveUploadFiles(s.effectiveUploadRoots(), paths)
 		if resolveErr != nil {
 			for _, raw := range paths {
 				s.logStderr("upload_file: rejected %s: %v", raw, resolveErr)
@@ -454,14 +493,14 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			case "diff":
 				opts.DiffOnly = true
 			case "compact":
-				opts.SnapshotOptions = &kite.SnapshotOptions{Compact: true, IncludeSensitiveValues: s.opts.IncludeSecrets}
+				opts.SnapshotOptions = &kite.SnapshotOptions{Compact: true, IncludeSensitiveValues: s.includeSecrets()}
 			case "interactive":
-				opts.SnapshotOptions = &kite.SnapshotOptions{Mode: "interactive", IncludeSensitiveValues: s.opts.IncludeSecrets}
+				opts.SnapshotOptions = &kite.SnapshotOptions{Mode: "interactive", IncludeSensitiveValues: s.includeSecrets()}
 			case "full":
-				opts.SnapshotOptions = &kite.SnapshotOptions{Mode: "full", IncludeSensitiveValues: s.opts.IncludeSecrets}
+				opts.SnapshotOptions = &kite.SnapshotOptions{Mode: "full", IncludeSensitiveValues: s.includeSecrets()}
 			}
 		} else {
-			opts.SnapshotOptions = &kite.SnapshotOptions{IncludeSensitiveValues: s.opts.IncludeSecrets}
+			opts.SnapshotOptions = &kite.SnapshotOptions{IncludeSensitiveValues: s.includeSecrets()}
 		}
 		if raw, ok := args["max_chars"]; ok && raw != nil {
 			n, isNum := numberArg(args, "max_chars")
@@ -474,7 +513,34 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if miErr != nil {
 			return toolError(miErr), true, nil
 		}
-		res, err := p.Act(ctx, action, opts)
+		oldRef := opts.Ref
+		autoRecover := autoRecoverArg(args)
+		runAct := func(r string) (kite.ActResult, error) {
+			o := opts
+			o.Ref = r
+			if o.Expect != nil && oldRef != "" && o.Expect.Ref == oldRef {
+				e := *o.Expect
+				e.Ref = r
+				o.Expect = &e
+			}
+			return p.Act(ctx, action, o)
+		}
+		res, err := runAct(oldRef)
+		var rec *kite.RefRecovery
+		if err != nil && oldRef != "" && autoRecover && isStaleRefErr(err) {
+			recVal, recErr := p.RecoverRef(ctx, oldRef)
+			if recErr != nil {
+				err = recErr
+			} else {
+				rec = &recVal
+				if res, err = runAct(rec.NewRef); err == nil {
+					res.Recovered = true
+					res.OldRef = oldRef
+					res.NewRef = rec.NewRef
+					res.SnapshotGeneration = rec.SnapshotGeneration
+				}
+			}
+		}
 		if err != nil {
 			msg := err.Error()
 			if !strings.HasPrefix(msg, "act ") {
@@ -483,9 +549,19 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			if res.Challenge != nil {
 				msg += challengeTextSuffix(*res.Challenge)
 			}
+			if isStaleRefErr(err) {
+				ke := kite.ClassifyError(err)
+				return toolError(&kite.KiteError{
+					Code:         ke.Code,
+					Message:      msg,
+					Retryable:    ke.Retryable,
+					Hint:         ke.Hint,
+					RetryAfterMs: ke.RetryAfterMs,
+				}), true, nil
+			}
 			return toolError(errors.New(msg)), true, nil
 		}
-		if !s.opts.IncludeSecrets {
+		if !s.includeSecrets() {
 			for i := range res.ConsoleErrors {
 				res.ConsoleErrors[i] = redactConsoleEntry(res.ConsoleErrors[i])
 			}
@@ -503,6 +579,9 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		return result, true, nil
 
 	case "batch":
+		if dry, _ := args["dry_run"].(bool); dry {
+			return s.batchDryRun(args), true, nil
+		}
 		type batchStep struct {
 			Tool string         `json:"tool"`
 			Args map[string]any `json:"args"`
@@ -595,7 +674,7 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		var snapText string
 		if wantSnap {
 			if p, pErr := s.currentPage(ctx); pErr == nil {
-				sOpts := kite.SnapshotOptions{IncludeSensitiveValues: s.opts.IncludeSecrets}
+				sOpts := kite.SnapshotOptions{IncludeSensitiveValues: s.includeSecrets()}
 				switch snapMode {
 				case "compact":
 					sOpts.Compact = true
@@ -616,7 +695,7 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		}
 
 		obs := b.ObserveWithContext(ctx, seqBefore, false)
-		if !s.opts.IncludeSecrets {
+		if !s.includeSecrets() {
 			redactObserveResult(&obs)
 		}
 		payload := map[string]any{
@@ -624,6 +703,28 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			"steps":    stepResults,
 			"snapshot": snapText,
 			"observe":  obs,
+		}
+		if saveTo := stringArg(args, "save_to"); saveTo != "" {
+			b, mErr := json.Marshal(payload)
+			if mErr != nil {
+				return toolError(mErr), true, nil
+			}
+			path, wErr := s.pathPolicy().WriteFile(saveTo, b)
+			if wErr != nil {
+				return toolError(wErr), true, nil
+			}
+			s.cacheArtifact(saveTo, b)
+			res := toolText(fmt.Sprintf("Saved to %s (%d bytes)", path, len(b)))
+			res.StructuredContent = map[string]any{
+				"ok":       allOK,
+				"data":     "",
+				"saved_to": path,
+				"bytes":    len(b),
+			}
+			if !allOK {
+				res.IsError = true
+			}
+			return res, true, nil
 		}
 		out := jsonText(payload)
 		out.StructuredContent = payload

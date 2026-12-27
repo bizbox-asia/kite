@@ -20,9 +20,13 @@ type PathPolicy struct {
 	Root           string
 	AllowAbsolute  bool
 	AllowOverwrite bool
+	Disabled       bool
 }
 
 func (p PathPolicy) rootDir() (string, error) {
+	if p.Disabled {
+		return "", fmt.Errorf("path policy: output path is disabled by operator policy")
+	}
 	root := p.Root
 	if root == "" {
 		cwd, err := os.Getwd()

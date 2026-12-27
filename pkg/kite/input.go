@@ -302,7 +302,7 @@ func (p *Page) humanType(ctx context.Context, text string) error {
 func (p *Page) focusRef(ctx context.Context, ref string, selectAll bool) (string, error) {
 	v, err := p.evalForRef(ctx, ref, `(ref, selectAll) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
-		if (!el) return 'missing';
+		if (!el || !el.isConnected) return 'missing';
 		if (el.disabled) return 'disabled';
 		if (el.readOnly || el.getAttribute('readonly') !== null) return 'readonly';
 		if (el.getAttribute('aria-disabled') === 'true') return 'aria-disabled';

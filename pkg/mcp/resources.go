@@ -82,7 +82,7 @@ func (s *Server) readResource(ctx context.Context, params json.RawMessage) (map[
 		if err != nil {
 			return nil, &rpcError{Code: codeInternalError, Message: err.Error()}
 		}
-		snap, err := pg.Snapshot(ctx, kite.SnapshotOptions{IncludeSensitiveValues: s.opts.IncludeSecrets})
+		snap, err := pg.Snapshot(ctx, kite.SnapshotOptions{IncludeSensitiveValues: s.includeSecrets()})
 		if err != nil {
 			return nil, &rpcError{Code: codeInternalError, Message: err.Error()}
 		}

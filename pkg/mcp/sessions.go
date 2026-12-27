@@ -97,13 +97,7 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		_ = s.ensureSessionLocked()
 		sess, exists := s.sessions[id]
 		if !exists {
-			maxSess := s.opts.MaxSessions
-			if maxSess <= 0 {
-				maxSess = 8
-			}
-			if maxSess > 32 {
-				maxSess = 32
-			}
+			maxSess := s.effectiveMaxSessions()
 			if len(s.sessions) >= maxSess {
 				return toolError(fmt.Errorf("session: max sessions limit (%d) reached", maxSess))
 			}

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -17,6 +18,9 @@ type flowStepResult struct {
 }
 
 func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResult {
+	if dry, _ := args["dry_run"].(bool); dry {
+		return s.runFlowDryRun(args)
+	}
 	rawSteps, err := decodeArg[[]map[string]any](args, "steps")
 	if err != nil {
 		return toolError(fmt.Errorf("run_flow: %w", err))
@@ -31,8 +35,42 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 	if v, ok := args["stop_on_error"].(bool); ok {
 		stopOnError = v
 	}
+	var outputs map[string]any
+	if rawOutputs, ok := args["outputs"]; ok && rawOutputs != nil {
+		var oErr error
+		outputs, oErr = decodeArg[map[string]any](args, "outputs")
+		if oErr != nil {
+			return toolError(flowInvalidArg("run_flow: outputs: %v", oErr))
+		}
+	}
+
+	// Validate step names and all template references before executing any
+	// step so a static reference error has no side effects.
+	for i, step := range rawSteps {
+		toolName, _ := step["tool"].(string)
+		if toolName == "" {
+			return toolError(fmt.Errorf("run_flow: step %d missing tool", i))
+		}
+		if toolName == "run_flow" {
+			return toolError(fmt.Errorf("run_flow: nested run_flow at step %d is not allowed", i))
+		}
+		if _, ok := s.toolByName(toolName); !ok {
+			return toolError(fmt.Errorf("run_flow: step %d unknown tool %q", i, toolName))
+		}
+		if stepArgs, _ := step["args"].(map[string]any); stepArgs != nil {
+			if tplErr := validateTemplateValue(stepArgs, i, len(rawSteps), false); tplErr != nil {
+				return toolError(tplErr)
+			}
+		}
+	}
+	if outputs != nil {
+		if tplErr := validateTemplateValue(outputs, len(rawSteps), len(rawSteps), true); tplErr != nil {
+			return toolError(tplErr)
+		}
+	}
 
 	results := make([]flowStepResult, 0, len(rawSteps))
+	states := make([]flowStepState, len(rawSteps))
 	var finalText string
 	var finalData any
 	completed := 0
@@ -49,6 +87,13 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 		stepArgs, _ := step["args"].(map[string]any)
 		if stepArgs == nil {
 			stepArgs = map[string]any{}
+		} else {
+			var iErr error
+			interpolated, iErr := interpolateFlowValue(stepArgs, states, i, len(rawSteps), false)
+			if iErr != nil {
+				return toolError(iErr)
+			}
+			stepArgs, _ = interpolated.(map[string]any)
 		}
 		if tool, ok := s.toolByName(toolName); ok {
 			if vErr := validateToolArgs(tool, stepArgs); vErr != nil {
@@ -57,6 +102,7 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 				finalData = nil
 				sr := flowStepResult{Index: i, Tool: toolName, IsError: true, Text: scrubErrorText(vErr.Error())}
 				results = append(results, sr)
+				states[i] = flowStepState{Text: sr.Text}
 				if stopOnError {
 					res := jsonText(map[string]any{"completed": completed, "failed": failed, "failed_step": i, "steps": results})
 					res.IsError = true
@@ -77,6 +123,7 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 			txt = rpcErr.Message
 			sr := flowStepResult{Index: i, Tool: toolName, IsError: true, Text: txt}
 			results = append(results, sr)
+			states[i] = flowStepState{Text: txt}
 			if stopOnError {
 				out := jsonText(map[string]any{"completed": completed, "failed": failed, "failed_step": i, "steps": results})
 				out.IsError = true
@@ -101,6 +148,7 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 			Data:    res.StructuredContent,
 		}
 		results = append(results, sr)
+		states[i] = flowStepState{Text: txt, Data: normalizeFlowData(res.StructuredContent)}
 		if res.IsError {
 			failed++
 			finalText = ""
@@ -126,6 +174,39 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 		payload["result"] = finalData
 	} else if finalText != "" {
 		payload["result"] = finalText
+	}
+	if len(outputs) > 0 {
+		resolved := make(map[string]any, len(outputs))
+		for name, template := range outputs {
+			val, oErr := interpolateFlowValue(template, states, len(rawSteps), len(rawSteps), true)
+			if oErr != nil {
+				return toolError(oErr)
+			}
+			resolved[name] = val
+		}
+		payload["outputs"] = resolved
+	}
+	if saveTo := stringArg(args, "save_to"); saveTo != "" {
+		b, mErr := json.Marshal(payload)
+		if mErr != nil {
+			return toolError(fmt.Errorf("run_flow: %w", mErr))
+		}
+		path, wErr := s.pathPolicy().WriteFile(saveTo, b)
+		if wErr != nil {
+			return toolError(wErr)
+		}
+		s.cacheArtifact(saveTo, b)
+		res := toolText(fmt.Sprintf("Saved to %s (%d bytes)", path, len(b)))
+		res.StructuredContent = map[string]any{
+			"ok":       failed == 0,
+			"data":     "",
+			"saved_to": path,
+			"bytes":    len(b),
+		}
+		if failed > 0 {
+			res.IsError = true
+		}
+		return res
 	}
 	out := jsonText(payload)
 	if failed > 0 {

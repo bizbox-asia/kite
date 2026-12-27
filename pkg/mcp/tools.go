@@ -7,11 +7,14 @@ func toolDefs() []Tool {
 			Description:  "Navigate the current tab to an http(s) URL, optionally returning parsed page content or structured data in the same call.",
 			OutputSchema: genericOutputSchema("Navigation outcome and optional on_load data"),
 			InputSchema: objectSchema(map[string]any{
-				"url":       stringProp("URL to open"),
-				"return":    enumProp("Optional on-load content to return: none (default), metadata, read, snapshot, extract, or auto", "none", "metadata", "read", "snapshot", "extract", "auto"),
-				"read_mode": enumProp("Read mode when return=read: full (default), main, or article", "full", "main", "article"),
-				"extract":   map[string]any{"type": "object", "description": "ExtractOptions when return=extract"},
-				"max_chars": map[string]any{"type": "integer", "minimum": 0, "description": "Max runes for inline return=read/snapshot text"},
+				"url":        stringProp("URL to open"),
+				"return":     enumProp("Optional on-load content to return: none (default), metadata, read, snapshot, extract, or auto", "none", "metadata", "read", "snapshot", "extract", "auto"),
+				"read_mode":  enumProp("Read mode when return=read: full (default), main, or article", "full", "main", "article"),
+				"extract":    map[string]any{"type": "object", "description": "ExtractOptions when return=extract"},
+				"max_chars":  map[string]any{"type": "integer", "minimum": 0, "description": "Max runes for inline return=read/snapshot text"},
+				"offset":     map[string]any{"type": "integer", "minimum": 0, "description": "Rune offset for on-load read/snapshot text"},
+				"save_to":    stringProp("Write on-load read/snapshot/extract output to this path inside --output-dir"),
+				"max_inline": map[string]any{"type": "number", "minimum": 1024, "maximum": 4194304, "description": "Auto-save on-load output when it exceeds this many bytes"},
 			}, "url"),
 		},
 		{
@@ -29,6 +32,8 @@ func toolDefs() []Tool {
 				"frame":          stringProp("Scope the snapshot to one frame from list_frames (main, f1, ...)"),
 				"save_to":        stringProp("Write the snapshot to this file (relative to --output-dir) instead of returning it"),
 				"max_inline":     numberProp("Auto-save to snapshots/ when the snapshot exceeds this many bytes: range [1024, 4194304], default 65536"),
+				"offset":         map[string]any{"type": "integer", "minimum": 0, "description": "Rune offset into the snapshot text (default 0)"},
+				"max_chars":      map[string]any{"type": "integer", "minimum": 0, "description": "Max runes in this snapshot chunk (0 = no limit)"},
 				"closed_details": enumProp("Content of closed <details>: expand (default), mark or omit", "expand", "mark", "omit"),
 				"include_hidden": boolProp("Include display:none/visibility:hidden/content-visibility:hidden elements"),
 			}),
@@ -36,7 +41,7 @@ func toolDefs() []Tool {
 		{
 			Name:        "list_frames",
 			Description: "List the main frame and every iframe in pre-order document order (refs main, f1, f2, ...). Pass a frame ref to snapshot to scope the snapshot and its refs to that frame.",
-			InputSchema: objectSchema(map[string]any{}),
+			InputSchema: objectSchema(outputDeliveryProps()),
 		},
 		{
 			Name:         "evaluate",
@@ -61,36 +66,39 @@ func toolDefs() []Tool {
 			Name:        "click",
 			Description: "Click an element by ref, CSS selector, or visible text.",
 			InputSchema: objectSchema(map[string]any{
-				"ref":         stringProp("Ref from snapshot, e.g. e12"),
-				"selector":    stringProp("CSS selector fallback when ref is omitted"),
-				"text":        stringProp("Visible text fallback when ref and selector are omitted"),
-				"timeout_ms":  numberProp("Max time to wait for the element to be actionable (default 5000)"),
-				"button":      enumProp("Mouse button", "left", "right", "middle"),
-				"click_count": numberProp("Number of clicks (2 = double click)"),
-				"offset_x":    numberProp("Horizontal offset in pixels from element center"),
-				"offset_y":    numberProp("Vertical offset in pixels from element center"),
-				"modifiers":   modifierArrayProp("Modifier keys held: Alt, Control, Meta, Shift"),
-				"force":       boolProp("Skip the occlusion hit-test"),
+				"ref":          stringProp("Ref from snapshot, e.g. e12"),
+				"selector":     stringProp("CSS selector fallback when ref is omitted"),
+				"text":         stringProp("Visible text fallback when ref and selector are omitted"),
+				"timeout_ms":   numberProp("Max time to wait for the element to be actionable (default 5000)"),
+				"button":       enumProp("Mouse button", "left", "right", "middle"),
+				"click_count":  numberProp("Number of clicks (2 = double click)"),
+				"offset_x":     numberProp("Horizontal offset in pixels from element center"),
+				"offset_y":     numberProp("Vertical offset in pixels from element center"),
+				"modifiers":    modifierArrayProp("Modifier keys held: Alt, Control, Meta, Shift"),
+				"force":        boolProp("Skip the occlusion hit-test"),
+				"auto_recover": boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
 			}),
 		},
 		{
 			Name:        "fill",
 			Description: "Focus an input by ref, CSS selector, or visible text, select its content and insert text.",
 			InputSchema: objectSchema(map[string]any{
-				"ref":        stringProp("Ref from snapshot"),
-				"selector":   stringProp("CSS selector fallback when ref is omitted"),
-				"text":       stringProp("Visible text/label fallback when ref and selector are omitted"),
-				"value":      stringProp("Text to insert"),
-				"timeout_ms": numberProp("Max time to wait for the element to be actionable (default 5000)"),
+				"ref":          stringProp("Ref from snapshot"),
+				"selector":     stringProp("CSS selector fallback when ref is omitted"),
+				"text":         stringProp("Visible text/label fallback when ref and selector are omitted"),
+				"value":        stringProp("Text to insert"),
+				"timeout_ms":   numberProp("Max time to wait for the element to be actionable (default 5000)"),
+				"auto_recover": boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
 			}, "value"),
 		},
 		{
 			Name:        "type",
 			Description: "Insert text (including Unicode/IME characters) at the caret without replacing existing content. Focuses ref if provided, otherwise types into the currently focused element.",
 			InputSchema: objectSchema(map[string]any{
-				"ref":        stringProp("Optional ref from snapshot to focus before typing"),
-				"text":       stringProp("Text to insert (Unicode/IME supported)"),
-				"timeout_ms": numberProp("Max time to wait for ref if provided (default 5000)"),
+				"ref":          stringProp("Optional ref from snapshot to focus before typing"),
+				"text":         stringProp("Text to insert (Unicode/IME supported)"),
+				"timeout_ms":   numberProp("Max time to wait for ref if provided (default 5000)"),
+				"auto_recover": boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
 			}, "text"),
 		},
 		{
@@ -104,25 +112,26 @@ func toolDefs() []Tool {
 		{
 			Name:        "get_css_styles",
 			Description: "Read computed CSS properties of a ref. Omit properties to return all of them.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"ref":        stringProp("Ref from snapshot"),
 				"properties": stringsArrayProp("Property names to return (e.g. display, color)"),
-			}, "ref"),
+			}, outputDeliveryProps()), "ref"),
 		},
 		{
 			Name:        "expect",
 			Description: "Assert page state: selector exists (optionally with an exact count including 0), text is present, or a ref's value/state matches.",
 			InputSchema: objectSchema(map[string]any{
-				"selector":   stringProp("CSS selector that must match"),
-				"count":      numberProp("Exact number of selector matches (supports 0)"),
-				"text":       stringProp("Substring that must appear in body innerText"),
-				"ref":        stringProp("Ref that must exist"),
-				"value":      stringProp("Expected value of ref (requires ref)"),
-				"visible":    boolProp("Assert ref/selector visibility"),
-				"enabled":    boolProp("Assert ref/selector enabled state"),
-				"checked":    boolProp("Assert ref/selector checked state"),
-				"frame":      stringProp("Frame ref from list_frames (main, f1, ...)"),
-				"timeout_ms": numberProp("Poll/retry timeout in ms (default 2000)"),
+				"selector":     stringProp("CSS selector that must match"),
+				"count":        numberProp("Exact number of selector matches (supports 0)"),
+				"text":         stringProp("Substring that must appear in body innerText"),
+				"ref":          stringProp("Ref that must exist"),
+				"value":        stringProp("Expected value of ref (requires ref)"),
+				"visible":      boolProp("Assert ref/selector visibility"),
+				"enabled":      boolProp("Assert ref/selector enabled state"),
+				"checked":      boolProp("Assert ref/selector checked state"),
+				"frame":        stringProp("Frame ref from list_frames (main, f1, ...)"),
+				"timeout_ms":   numberProp("Poll/retry timeout in ms (default 2000)"),
+				"auto_recover": boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
 			}),
 		},
 		{
@@ -160,11 +169,22 @@ func toolDefs() []Tool {
 			Description:  "Extract structured HTML tables, metadata, key-value groups, repeating cards, links, forms, embedded JSON, or schema-mapped fields as JSON/JSONL/CSV without writing custom JavaScript.",
 			OutputSchema: genericOutputSchema("Extracted structured data or saved file envelope"),
 			InputSchema: objectSchema(mergeProps(map[string]any{
-				"mode":                 enumProp("Extraction mode: tables, schema, schema_org, metadata, kv, cards, links, forms, json, state, or auto", "tables", "schema", "schema_org", "metadata", "kv", "cards", "links", "forms", "json", "state", "auto"),
-				"schema_type":          enumProp("Target Schema.org type when mode=schema_org: Auto (default), Product, Article, Event, JobPosting, LocalBusiness, or BreadcrumbList", "Auto", "Product", "Article", "Event", "JobPosting", "LocalBusiness", "BreadcrumbList"),
-				"schema_map":           map[string]any{"type": "object", "description": "Dynamic runtime field mapping rules when mode=schema_org (e.g. {\"title\": [\"schema:name\", \"og:title\"]})"},
-				"selector":             stringProp("CSS selector for container elements (schema) or table elements (tables)"),
-				"fields":               extractFieldsSchema(),
+				"mode":        enumProp("Extraction mode: tables, schema, schema_org, metadata, kv, cards, links, forms, json, state, or auto", "tables", "schema", "schema_org", "metadata", "kv", "cards", "links", "forms", "json", "state", "auto"),
+				"schema_type": enumProp("Target Schema.org type when mode=schema_org: Auto (default), Product, Article, Event, JobPosting, LocalBusiness, or BreadcrumbList", "Auto", "Product", "Article", "Event", "JobPosting", "LocalBusiness", "BreadcrumbList"),
+				"schema_map":  map[string]any{"type": "object", "description": "Dynamic runtime field mapping rules when mode=schema_org (e.g. {\"title\": [\"schema:name\", \"og:title\"]})"},
+				"selector":    stringProp("CSS selector for container elements (schema) or table elements (tables)"),
+				"fields":      extractFieldsSchema(),
+				"items_from": map[string]any{
+					"type":                 "object",
+					"description":          "Extract records from a JSON array (embedded state, captured network JSON, JSON-LD @graph) instead of DOM containers",
+					"additionalProperties": false,
+					"properties": map[string]any{
+						"kind":       enumProp("JSON source kind", "jsonld", "embedded_json", "network_json"),
+						"path":       stringProp("Dot/bracket JSONPath to the array within the source (e.g. @graph or data.items)"),
+						"jsonSource": stringProp("Optional substring filter over source kind/id/url"),
+						"filter":     stringProp("Optional regex/substring filter applied to serialized array elements"),
+					},
+				},
 				"result":               enumProp("Top-level result: items (default) or shape (dynamic mapped structure in result.shape)", "items", "shape"),
 				"include_hidden":       boolProp("Include display:none/visibility:hidden/content-visibility:hidden elements"),
 				"table_format":         enumProp("Table row format: rows (default), records, or both", "rows", "records", "both"),
@@ -232,31 +252,34 @@ func toolDefs() []Tool {
 			Name:        "wait",
 			Description: "Wait for a CSS selector, text in the page, or a duration (seconds).",
 			InputSchema: objectSchema(map[string]any{
-				"selector":       stringProp("CSS selector to wait for"),
-				"state":          enumProp("Selector state to wait for (requires selector)", "visible", "hidden", "attached", "detached", "enabled", "editable", "checked", "unchecked", "stable"),
-				"text":           stringProp("Substring that must appear in document.body.innerText"),
-				"text_hidden":    boolProp("Wait until text is absent"),
-				"url":            stringProp("Wait until location.href contains this value (or glob with *)"),
-				"frame":          stringProp("Frame ref for wait (main, f1, ...)"),
-				"js":             stringProp("JavaScript expression that must become truthy"),
-				"network_idle":   boolProp("Wait until the network is idle"),
-				"idle_ms":        numberProp("Quiet window in ms for network_idle (default 300)"),
-				"network_url":    stringProp("Wait for a captured network request whose URL contains this substring"),
-				"network_method": stringProp("Filter network_url wait by HTTP method"),
-				"network_status": numberProp("Filter network_url wait by HTTP status code"),
-				"time":           numberProp("Sleep duration in seconds; cannot be combined with other wait conditions"),
-				"timeout_ms":     numberProp("Timeout for waits (default 30000)"),
+				"selector":          stringProp("CSS selector to wait for"),
+				"state":             enumProp("Selector state to wait for (requires selector)", "visible", "hidden", "attached", "detached", "enabled", "editable", "checked", "unchecked", "stable"),
+				"text":              stringProp("Substring that must appear in document.body.innerText"),
+				"text_hidden":       boolProp("Wait until text is absent"),
+				"url":               stringProp("Wait until location.href contains this value (or glob with *)"),
+				"frame":             stringProp("Frame ref for wait (main, f1, ...)"),
+				"js":                stringProp("JavaScript expression that must become truthy"),
+				"network_idle":      boolProp("Wait until the network is idle"),
+				"idle_ms":           numberProp("Quiet window in ms for network_idle (default 300)"),
+				"network_url":       stringProp("Wait for a captured network request whose URL contains this substring"),
+				"network_method":    stringProp("Filter network_url wait by HTTP method"),
+				"network_status":    numberProp("Filter network_url wait by HTTP status code"),
+				"min_count":         numberProp("Wait until at least N visible elements match selector (requires selector)"),
+				"has_jsonld":        boolProp("Wait until a valid application/ld+json script tag is present"),
+				"time":              numberProp("Sleep duration in seconds; cannot be combined with other wait conditions"),
+				"timeout_ms":        numberProp("Timeout for waits (default 30000)"),
+				"fail_on_challenge": boolProp("Abort the wait immediately when a CAPTCHA/anti-bot challenge is detected"),
 			}),
 		},
 		{
 			Name:        "tabs",
 			Description: "Manage tabs: list, open a new one, switch, or close.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"action":     enumProp("Tab action", "list", "new", "switch", "close"),
 				"id":         stringProp("Page id from action=list"),
 				"url":        stringProp("URL for action=new (http/https only)"),
 				"new_window": boolProp("Open action=new in a new OS window"),
-			}),
+			}, outputDeliveryProps())),
 		},
 		{
 			Name:        "get_cookies",
@@ -309,28 +332,32 @@ func toolDefs() []Tool {
 			Name:        "route",
 			Description: "Mock network responses matching a URL glob pattern (e.g. */api/*). Supports abort, pass-through and delay.",
 			InputSchema: objectSchema(map[string]any{
-				"pattern":       stringProp("URL glob pattern"),
-				"body":          stringProp("Response body"),
-				"status":        numberProp("HTTP status (default 200)"),
-				"content_type":  stringProp("Content-Type header"),
-				"headers":       map[string]any{"type": "object", "description": "Extra response headers", "additionalProperties": map[string]any{"type": "string"}},
-				"action":        enumProp("Route action", "fulfill", "abort", "continue"),
-				"method":        stringProp("Optional HTTP method filter (e.g. POST)"),
-				"resource_type": stringProp("Optional CDP ResourceType filter (e.g. Image, Script, Stylesheet, Font)"),
-				"delay_ms":      numberProp("Delay before applying the action"),
+				"pattern":            stringProp("URL glob pattern"),
+				"body":               stringProp("Response body"),
+				"status":             numberProp("HTTP status (default 200)"),
+				"content_type":       stringProp("Content-Type header"),
+				"headers":            map[string]any{"type": "object", "description": "Extra response headers", "additionalProperties": map[string]any{"type": "string"}},
+				"action":             enumProp("Route action", "fulfill", "abort", "continue"),
+				"method":             stringProp("Optional HTTP method filter (e.g. POST)"),
+				"resource_type":      stringProp("Optional CDP ResourceType filter (e.g. Image, Script, Stylesheet, Font)"),
+				"delay_ms":           numberProp("Delay before applying the action"),
+				"continue_headers":   map[string]any{"type": "object", "description": "Request headers to override when action=continue", "additionalProperties": map[string]any{"type": "string"}},
+				"continue_post_data": stringProp("Request body to override when action=continue"),
+				"body_base64":        map[string]any{"description": "Base64-encoded binary response body (string), or true to treat body as base64"},
 			}, "pattern"),
 		},
 		{
 			Name:        "unroute",
-			Description: "Remove a mocked route by pattern. Omit pattern to remove all.",
+			Description: "Remove a mocked route by id or pattern. Omit id and pattern to remove all.",
 			InputSchema: objectSchema(map[string]any{
+				"id":      stringProp("Route id returned by route or list_routes"),
 				"pattern": stringProp("Pattern previously passed to route"),
 			}),
 		},
 		{
 			Name:        "list_routes",
 			Description: "List the registered routes in match order.",
-			InputSchema: objectSchema(map[string]any{}),
+			InputSchema: objectSchema(outputDeliveryProps()),
 		},
 		{
 			Name:        "screenshot",
@@ -369,9 +396,9 @@ func toolDefs() []Tool {
 		{
 			Name:        "trace_analyze",
 			Description: "Summarize a saved trace: event counts by category, long tasks (> 50 ms) and scripting/rendering time.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"path": stringProp("Trace JSON file written by trace_stop"),
-			}, "path"),
+			}, outputDeliveryProps()), "path"),
 		},
 		{
 			Name:        "trace_export",
@@ -522,14 +549,16 @@ func toolDefs() []Tool {
 				"values":           stringsArrayProp("Option values or texts to select"),
 				"case_insensitive": boolProp("Match option values/texts case-insensitively"),
 				"timeout_ms":       numberProp("Max time to wait for the ref to be actionable (default 5000)"),
+				"auto_recover":     boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
 			}, "ref", "values"),
 		},
 		{
 			Name:        "hover",
 			Description: "Move the mouse over an element by ref.",
 			InputSchema: objectSchema(map[string]any{
-				"ref":        stringProp("Ref from snapshot"),
-				"timeout_ms": numberProp("Max time to wait for the ref to be actionable (default 5000)"),
+				"ref":          stringProp("Ref from snapshot"),
+				"timeout_ms":   numberProp("Max time to wait for the ref to be actionable (default 5000)"),
+				"auto_recover": boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
 			}, "ref"),
 		},
 		{
@@ -676,6 +705,12 @@ func toolDefs() []Tool {
 			InputSchema: objectSchema(map[string]any{}),
 		},
 		{
+			Name:         "kite_capabilities",
+			Description:  "Report this Kite instance's version, active toolset and tools, effective flags, limits, output paths, policy status, and contract version. Read-only.",
+			OutputSchema: genericOutputSchema("Kite instance capabilities and effective configuration"),
+			InputSchema:  objectSchema(map[string]any{}),
+		},
+		{
 			Name:         "act",
 			Description:  "Perform one action, wait for settle, optionally verify an expectation, capture a snapshot/diff and new console/network errors in one call.",
 			OutputSchema: genericOutputSchema("Action outcome, snapshot/diff, and console/network errors"),
@@ -704,9 +739,10 @@ func toolDefs() []Tool {
 						"timeout_ms": numberProp("Expectation polling timeout in ms"),
 					},
 				},
-				"timeout_ms": numberProp("Timeout for action/expect in ms (default 5000)"),
-				"snapshot":   boolProp("Capture a fresh snapshot after the action (default true)"),
-				"max_chars":  numberProp("Truncate the returned snapshot to this many runes"),
+				"timeout_ms":   numberProp("Timeout for action/expect in ms (default 5000)"),
+				"auto_recover": boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
+				"snapshot":     boolProp("Capture a fresh snapshot after the action (default true)"),
+				"max_chars":    numberProp("Truncate the returned snapshot to this many runes"),
 			}, "action"),
 		},
 		{
@@ -740,9 +776,9 @@ func toolDefs() []Tool {
 		{
 			Name:        "profile_list",
 			Description: "List profile identities found one directory level below root.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"root": stringProp("Parent directory containing profile directories"),
-			}, "root"),
+			}, outputDeliveryProps()), "root"),
 		},
 		{
 			Name:        "export_har",
@@ -755,18 +791,18 @@ func toolDefs() []Tool {
 		{
 			Name:        "performance_metrics",
 			Description: "Collect Chromium Performance.getMetrics values for the current page.",
-			InputSchema: objectSchema(map[string]any{}),
+			InputSchema: objectSchema(outputDeliveryProps()),
 		},
 		{
 			Name:        "downloads",
 			Description: "Opt in to and manage browser downloads (disabled by default): enable, list, wait, or get.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"action":     enumProp("Download action", "enable", "list", "wait", "get"),
 				"dir":        stringProp("Download directory inside --output-dir for action=enable (default downloads)"),
 				"guid":       stringProp("Download GUID for action=get"),
 				"timeout_ms": numberProp("Timeout for action=wait (default 30000)"),
 				"after_seq":  numberProp("For action=wait: ignore downloads whose terminal seq is <= this cursor"),
-			}, "action"),
+			}, outputDeliveryProps()), "action"),
 		},
 		{
 			Name:        "fingerprint_report",
@@ -794,16 +830,45 @@ func toolDefs() []Tool {
 			InputSchema:  objectSchema(map[string]any{}),
 		},
 		{
+			Name:         "handoff",
+			Description:  "Pause for a human to complete a CAPTCHA, 2FA/OTP or consent step in the visible browser, then resume when resume_on conditions hold. Requires headful mode; returns headful_required under --headless.",
+			OutputSchema: genericOutputSchema("Handoff status, matched condition, page URL, elapsed time and initial challenge report"),
+			InputSchema: objectSchema(map[string]any{
+				"timeout_ms":            numberProp("Max time to wait for the human in ms (default 600000)"),
+				"poll_ms":               numberProp("Poll interval in ms (default 250)"),
+				"auto_detect_challenge": boolProp("Detect an initial challenge and resume once it clears"),
+				"resume_on": map[string]any{
+					"type":                 "object",
+					"description":          "Conditions that must all hold before resuming",
+					"additionalProperties": false,
+					"properties": map[string]any{
+						"url_glob":      stringProp("Location URL/path must contain this value or match a glob with *"),
+						"selector_gone": stringProp("CSS selector that must be absent/detached"),
+						"text":          stringProp("Substring that must appear in document.body.innerText"),
+						"js":            stringProp("JavaScript expression that must become truthy"),
+					},
+				},
+			}),
+		},
+		{
+			Name:         "diagnose",
+			Description:  "Classify the current page before acting: ok, login_required, mfa_required, consent_required, paywall, challenge, rate_limited, not_found, server_error, empty, form_errors, success or unknown, with confidence and evidence. Read-only.",
+			OutputSchema: genericOutputSchema("Page state classification with confidence and evidence"),
+			InputSchema: objectSchema(map[string]any{
+				"include_screenshot": boolProp("Also save a screenshot of the page under the output directory"),
+			}),
+		},
+		{
 			Name:         "web_vitals",
 			Description:  "Collect Core Web Vitals (TTFB, FCP, LCP, CLS, INP) for the current page.",
 			OutputSchema: genericOutputSchema("Core Web Vitals report"),
-			InputSchema:  objectSchema(map[string]any{}),
+			InputSchema:  objectSchema(outputDeliveryProps()),
 		},
 		{
 			Name:         "run_flow",
 			Description:  "Execute a multi-step tool pipeline (e.g. navigate -> wait -> extract/read) in a single MCP roundtrip and return per-step results plus the final output.",
 			OutputSchema: genericOutputSchema("Flow step results and final output"),
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"steps": map[string]any{
 					"type":        "array",
 					"description": "Ordered tool steps ({tool, args}), max 20",
@@ -817,12 +882,18 @@ func toolDefs() []Tool {
 					},
 				},
 				"stop_on_error": boolProp("Stop immediately when a step fails (default true)"),
-			}, "steps"),
+				"dry_run":       boolProp("Validate the plan statically without launching a browser or running steps"),
+				"outputs": map[string]any{
+					"type":                 "object",
+					"description":          "Named outputs resolved from step results after the flow finishes ({{steps.N.path}} or {{steps.last.text}})",
+					"additionalProperties": map[string]any{"type": "string"},
+				},
+			}, outputDeliveryProps()), "steps"),
 		},
 		{
 			Name:        "batch",
 			Description: "Execute up to 25 UI/navigation/wait actions sequentially in a single call, returning per-step results, one trailing snapshot/diff, and redacted errors.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"steps": map[string]any{
 					"type":        "array",
 					"description": "Ordered action steps ({tool, args}), max 25",
@@ -836,11 +907,17 @@ func toolDefs() []Tool {
 					},
 				},
 				"stop_on_error": boolProp("Stop immediately on first failing step (default true)"),
+				"dry_run":       boolProp("Validate the plan statically without launching a browser or running steps"),
 				"snapshot":      boolProp("Capture a trailing snapshot after all steps complete (default true)"),
 				"snapshot_mode": enumProp("Trailing snapshot mode: compact (default), interactive, full, diff, or none", "compact", "interactive", "full", "diff", "none"),
 				"max_inline":    map[string]any{"type": "number", "minimum": 1024, "maximum": 4194304, "description": "Auto-save trailing snapshot when it exceeds this many bytes (default 65536)"},
-			}, "steps"),
+			}, outputDeliveryProps()), "steps"),
 		},
+	}
+	for i := range defs {
+		if len(defs[i].OutputSchema) == 0 {
+			defs[i].OutputSchema = genericOutputSchema(defs[i].Name + " structured output")
+		}
 	}
 	annotateTools(defs)
 	return defs
@@ -954,6 +1031,30 @@ func extractFieldsSchema() map[string]any {
 				"keyAttr":       stringProp("Attribute to read for map keys instead of text"),
 				"valueSelector": stringProp("CSS selector for the value element in map mode (default: element text minus the key)"),
 				"valueAttr":     stringProp("Attribute to read for map values instead of text"),
+				"range":         enumProp("Return this bound when a number/money value is a range: min or max", "min", "max"),
+				"keyNormalize":  enumProp("Normalize dynamic map keys and dedupe_by values: case_ascii", "case_ascii"),
+				"when": map[string]any{
+					"type":                 "object",
+					"description":          "Conditional emission: all set operators must hold against pass-1 sibling values or a container selector",
+					"additionalProperties": false,
+					"properties": map[string]any{
+						"field":         stringProp("Sibling field name to test"),
+						"present":       boolProp("Field must be present/non-empty (true) or missing/empty (false)"),
+						"equals":        map[string]any{"description": "Field must equal this value"},
+						"not_equals":    map[string]any{"description": "Field must not equal this value"},
+						"notEquals":     map[string]any{"description": "Alias for not_equals"},
+						"matches":       stringProp("Go regexp the field value must match"),
+						"in":            map[string]any{"type": "array", "description": "Field value must equal/contain one of these values", "items": map[string]any{"description": "Allowed value"}},
+						"gt":            numberProp("Field numeric value must be greater than this"),
+						"lt":            numberProp("Field numeric value must be less than this"),
+						"when_selector": stringProp("CSS selector that must match a visible element in the container"),
+						"whenSelector":  stringProp("Alias for when_selector"),
+						"else":          map[string]any{"description": "Value emitted when the condition is false (default: omit the key)"},
+					},
+				},
+				"when_selector": stringProp("CSS selector that must match a visible element in the container (alias for when.when_selector)"),
+				"whenSelector":  stringProp("Alias for when_selector"),
+				"else":          map[string]any{"description": "Value emitted when the condition is false (default: omit the key)"},
 			},
 		},
 	}

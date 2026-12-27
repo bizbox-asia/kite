@@ -1,7 +1,9 @@
 package mcp
 
 import (
+	"encoding/json"
 	"fmt"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -95,6 +97,37 @@ func sliceRunes(s string, offset, maxChars int) (chunk string, totalRunes int, n
 	return string(runes[offset:end]), totalRunes, end
 }
 
+// resultText joins all text content blocks of a tool result.
+func resultText(res ToolResult) string {
+	parts := make([]string, 0, len(res.Content))
+	for _, c := range res.Content {
+		if c.Text != "" {
+			parts = append(parts, c.Text)
+		}
+	}
+	return strings.Join(parts, "\n")
+}
+
+// envelopeData returns parsed JSON when text is an object/array, else the raw text.
+func envelopeData(text string) any {
+	trimmed := strings.TrimSpace(text)
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") {
+		var v any
+		if json.Unmarshal([]byte(trimmed), &v) == nil {
+			return v
+		}
+	}
+	return text
+}
+
+// envelopeForResult builds the shared success envelope for text-only tools.
+func envelopeForResult(res ToolResult) map[string]any {
+	return map[string]any{
+		"ok":   true,
+		"data": envelopeData(resultText(res)),
+	}
+}
+
 func (s *Server) deliverTextOutput(args map[string]any, defaultAutoRel, data string) ToolResult {
 	maxInline, err := parseMaxInlineArg(args)
 	if err != nil {
@@ -109,6 +142,8 @@ func (s *Server) deliverTextOutput(args map[string]any, defaultAutoRel, data str
 		s.cacheArtifact(saveTo, []byte(data))
 		res := toolText(fmt.Sprintf("Saved to %s (%d bytes)", path, len(data)))
 		res.StructuredContent = map[string]any{
+			"ok":       true,
+			"data":     "",
 			"saved_to": path,
 			"bytes":    len(data),
 		}
@@ -126,9 +161,13 @@ func (s *Server) deliverTextOutput(args map[string]any, defaultAutoRel, data str
 
 	out := data
 	footer := ""
+	truncatedPaged := false
+	nextOffset := 0
 	if offset > 0 || maxChars > 0 {
 		chunk, total, next := sliceRunes(data, offset, maxChars)
 		out = chunk
+		nextOffset = next
+		truncatedPaged = next < total
 		if next < total {
 			footer = fmt.Sprintf("\n…[%d..%d of %d chars; pass offset=%d]", offset, next, total, next)
 		}
@@ -158,6 +197,8 @@ func (s *Server) deliverTextOutput(args map[string]any, defaultAutoRel, data str
 		}
 		res := toolText(fmt.Sprintf("Saved to %s (%d bytes)\n\n%s", path, len(data), preview))
 		res.StructuredContent = map[string]any{
+			"ok":          true,
+			"data":        preview,
 			"saved_to":    path,
 			"bytes":       len(data),
 			"total_chars": utf8.RuneCountInString(data),
@@ -166,5 +207,19 @@ func (s *Server) deliverTextOutput(args map[string]any, defaultAutoRel, data str
 		}
 		return res
 	}
-	return toolText(out + footer)
+	res := toolText(out + footer)
+	if offset > 0 || maxChars > 0 || truncatedPaged {
+		sc := map[string]any{
+			"ok":   true,
+			"data": out,
+		}
+		if truncatedPaged {
+			sc["truncated"] = true
+		}
+		if nextOffset > 0 {
+			sc["next_offset"] = nextOffset
+		}
+		res.StructuredContent = sc
+	}
+	return res
 }

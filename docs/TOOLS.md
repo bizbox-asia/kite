@@ -1,6 +1,6 @@
 # Kite MCP Tools
 
-Total: 76 tools.
+Total: 79 tools.
 
 ### `navigate`
 
@@ -19,6 +19,17 @@ Input schema:
     },
     "max_chars": {
       "description": "Max runes for inline return=read/snapshot text",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save on-load output when it exceeds this many bytes",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset for on-load read/snapshot text",
       "minimum": 0,
       "type": "integer"
     },
@@ -41,6 +52,10 @@ Input schema:
         "extract",
         "auto"
       ],
+      "type": "string"
+    },
+    "save_to": {
+      "description": "Write on-load read/snapshot/extract output to this path inside --output-dir",
       "type": "string"
     },
     "url": {
@@ -104,6 +119,11 @@ Input schema:
       "description": "Include display:none/visibility:hidden/content-visibility:hidden elements",
       "type": "boolean"
     },
+    "max_chars": {
+      "description": "Max runes in this snapshot chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
     "max_inline": {
       "description": "Auto-save to snapshots/ when the snapshot exceeds this many bytes: range [1024, 4194304], default 65536",
       "type": "number"
@@ -119,6 +139,11 @@ Input schema:
         "interactive"
       ],
       "type": "string"
+    },
+    "offset": {
+      "description": "Rune offset into the snapshot text (default 0)",
+      "minimum": 0,
+      "type": "integer"
     },
     "ref": {
       "description": "Scope the snapshot to this ref from the previous snapshot",
@@ -181,7 +206,37 @@ Input schema:
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "list_frames structured output",
   "type": "object"
 }
 ```
@@ -316,6 +371,10 @@ Input schema:
 ```json
 {
   "properties": {
+    "auto_recover": {
+      "description": "Re-resolve a stale ref once after re-snapshot (default true)",
+      "type": "boolean"
+    },
     "button": {
       "description": "Mouse button",
       "enum": [
@@ -375,6 +434,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "click structured output",
+  "type": "object"
+}
+```
+
 ### `fill`
 
 - Title: Fill input
@@ -386,6 +454,10 @@ Input schema:
 ```json
 {
   "properties": {
+    "auto_recover": {
+      "description": "Re-resolve a stale ref once after re-snapshot (default true)",
+      "type": "boolean"
+    },
     "ref": {
       "description": "Ref from snapshot",
       "type": "string"
@@ -414,6 +486,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "fill structured output",
+  "type": "object"
+}
+```
+
 ### `type`
 
 - Title: Type text
@@ -425,6 +506,10 @@ Input schema:
 ```json
 {
   "properties": {
+    "auto_recover": {
+      "description": "Re-resolve a stale ref once after re-snapshot (default true)",
+      "type": "boolean"
+    },
     "ref": {
       "description": "Optional ref from snapshot to focus before typing",
       "type": "string"
@@ -441,6 +526,15 @@ Input schema:
   "required": [
     "text"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "type structured output",
   "type": "object"
 }
 ```
@@ -473,6 +567,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "get_attribute structured output",
+  "type": "object"
+}
+```
+
 ### `get_css_styles`
 
 - Title: Get CSS styles
@@ -484,6 +587,22 @@ Input schema:
 ```json
 {
   "properties": {
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
     "properties": {
       "description": "Property names to return (e.g. display, color)",
       "items": {
@@ -494,11 +613,24 @@ Input schema:
     "ref": {
       "description": "Ref from snapshot",
       "type": "string"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
     }
   },
   "required": [
     "ref"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "get_css_styles structured output",
   "type": "object"
 }
 ```
@@ -514,6 +646,10 @@ Input schema:
 ```json
 {
   "properties": {
+    "auto_recover": {
+      "description": "Re-resolve a stale ref once after re-snapshot (default true)",
+      "type": "boolean"
+    },
     "checked": {
       "description": "Assert ref/selector checked state",
       "type": "boolean"
@@ -559,6 +695,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "expect structured output",
+  "type": "object"
+}
+```
+
 ### `find`
 
 - Title: Find in snapshot
@@ -598,6 +743,15 @@ Input schema:
   "required": [
     "pattern"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "find structured output",
   "type": "object"
 }
 ```
@@ -773,6 +927,9 @@ Input schema:
           "default": {
             "description": "Fallback value when element is missing or empty"
           },
+          "else": {
+            "description": "Value emitted when the condition is false (default: omit the key)"
+          },
           "enum": {
             "description": "Allowed enum values",
             "items": {
@@ -803,6 +960,13 @@ Input schema:
             "description": "Attribute to read for map keys instead of text",
             "type": "string"
           },
+          "keyNormalize": {
+            "description": "Normalize dynamic map keys and dedupe_by values: case_ascii",
+            "enum": [
+              "case_ascii"
+            ],
+            "type": "string"
+          },
           "keySelector": {
             "description": "CSS selector for the key element in map mode (default: element text)",
             "type": "string"
@@ -825,6 +989,14 @@ Input schema:
           },
           "pattern": {
             "description": "Validation regexp",
+            "type": "string"
+          },
+          "range": {
+            "description": "Return this bound when a number/money value is a range: min or max",
+            "enum": [
+              "min",
+              "max"
+            ],
             "type": "string"
           },
           "ref": {
@@ -920,6 +1092,68 @@ Input schema:
             "description": "CSS selector for the value element in map mode (default: element text minus the key)",
             "type": "string"
           },
+          "when": {
+            "additionalProperties": false,
+            "description": "Conditional emission: all set operators must hold against pass-1 sibling values or a container selector",
+            "properties": {
+              "else": {
+                "description": "Value emitted when the condition is false (default: omit the key)"
+              },
+              "equals": {
+                "description": "Field must equal this value"
+              },
+              "field": {
+                "description": "Sibling field name to test",
+                "type": "string"
+              },
+              "gt": {
+                "description": "Field numeric value must be greater than this",
+                "type": "number"
+              },
+              "in": {
+                "description": "Field value must equal/contain one of these values",
+                "items": {
+                  "description": "Allowed value"
+                },
+                "type": "array"
+              },
+              "lt": {
+                "description": "Field numeric value must be less than this",
+                "type": "number"
+              },
+              "matches": {
+                "description": "Go regexp the field value must match",
+                "type": "string"
+              },
+              "notEquals": {
+                "description": "Alias for not_equals"
+              },
+              "not_equals": {
+                "description": "Field must not equal this value"
+              },
+              "present": {
+                "description": "Field must be present/non-empty (true) or missing/empty (false)",
+                "type": "boolean"
+              },
+              "whenSelector": {
+                "description": "Alias for when_selector",
+                "type": "string"
+              },
+              "when_selector": {
+                "description": "CSS selector that must match a visible element in the container",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "whenSelector": {
+            "description": "Alias for when_selector",
+            "type": "string"
+          },
+          "when_selector": {
+            "description": "CSS selector that must match a visible element in the container (alias for when.when_selector)",
+            "type": "string"
+          },
           "xpath": {
             "description": "Relative XPath expression",
             "type": "string"
@@ -963,6 +1197,34 @@ Input schema:
     "item_offset": {
       "description": "Skip the first N extracted items",
       "type": "number"
+    },
+    "items_from": {
+      "additionalProperties": false,
+      "description": "Extract records from a JSON array (embedded state, captured network JSON, JSON-LD @graph) instead of DOM containers",
+      "properties": {
+        "filter": {
+          "description": "Optional regex/substring filter applied to serialized array elements",
+          "type": "string"
+        },
+        "jsonSource": {
+          "description": "Optional substring filter over source kind/id/url",
+          "type": "string"
+        },
+        "kind": {
+          "description": "JSON source kind",
+          "enum": [
+            "jsonld",
+            "embedded_json",
+            "network_json"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "description": "Dot/bracket JSONPath to the array within the source (e.g. @graph or data.items)",
+          "type": "string"
+        }
+      },
+      "type": "object"
     },
     "json_path": {
       "description": "Dot/bracket JSONPath filter in mode=json",
@@ -1278,9 +1540,17 @@ Input schema:
 ```json
 {
   "properties": {
+    "fail_on_challenge": {
+      "description": "Abort the wait immediately when a CAPTCHA/anti-bot challenge is detected",
+      "type": "boolean"
+    },
     "frame": {
       "description": "Frame ref for wait (main, f1, ...)",
       "type": "string"
+    },
+    "has_jsonld": {
+      "description": "Wait until a valid application/ld+json script tag is present",
+      "type": "boolean"
     },
     "idle_ms": {
       "description": "Quiet window in ms for network_idle (default 300)",
@@ -1289,6 +1559,10 @@ Input schema:
     "js": {
       "description": "JavaScript expression that must become truthy",
       "type": "string"
+    },
+    "min_count": {
+      "description": "Wait until at least N visible elements match selector (requires selector)",
+      "type": "number"
     },
     "network_idle": {
       "description": "Wait until the network is idle",
@@ -1350,6 +1624,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "wait structured output",
+  "type": "object"
+}
+```
+
 ### `tabs`
 
 - Title: Manage tabs
@@ -1375,15 +1658,44 @@ Input schema:
       "description": "Page id from action=list",
       "type": "string"
     },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
     "new_window": {
       "description": "Open action=new in a new OS window",
       "type": "boolean"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
     },
     "url": {
       "description": "URL for action=new (http/https only)",
       "type": "string"
     }
   },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "tabs structured output",
   "type": "object"
 }
 ```
@@ -1436,6 +1748,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "get_cookies structured output",
+  "type": "object"
+}
+```
+
 ### `set_cookies`
 
 - Title: Set cookies
@@ -1458,6 +1779,15 @@ Input schema:
   "required": [
     "cookies"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "set_cookies structured output",
   "type": "object"
 }
 ```
@@ -1506,6 +1836,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "local_storage structured output",
+  "type": "object"
+}
+```
+
 ### `session_storage`
 
 - Title: Session storage
@@ -1550,6 +1889,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "session_storage structured output",
+  "type": "object"
+}
+```
+
 ### `save_state`
 
 - Title: Save storage state
@@ -1580,6 +1928,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "save_state structured output",
+  "type": "object"
+}
+```
+
 ### `load_state`
 
 - Title: Load storage state
@@ -1599,6 +1956,15 @@ Input schema:
   "required": [
     "path"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "load_state structured output",
   "type": "object"
 }
 ```
@@ -1627,8 +1993,22 @@ Input schema:
       "description": "Response body",
       "type": "string"
     },
+    "body_base64": {
+      "description": "Base64-encoded binary response body (string), or true to treat body as base64"
+    },
     "content_type": {
       "description": "Content-Type header",
+      "type": "string"
+    },
+    "continue_headers": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Request headers to override when action=continue",
+      "type": "object"
+    },
+    "continue_post_data": {
+      "description": "Request body to override when action=continue",
       "type": "string"
     },
     "delay_ms": {
@@ -1666,10 +2046,19 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "route structured output",
+  "type": "object"
+}
+```
+
 ### `unroute`
 
 - Title: Remove network route
-- Description: Remove a mocked route by pattern. Omit pattern to remove all.
+- Description: Remove a mocked route by id or pattern. Omit id and pattern to remove all.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}`
 
 Input schema:
@@ -1677,11 +2066,24 @@ Input schema:
 ```json
 {
   "properties": {
+    "id": {
+      "description": "Route id returned by route or list_routes",
+      "type": "string"
+    },
     "pattern": {
       "description": "Pattern previously passed to route",
       "type": "string"
     }
   },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "unroute structured output",
   "type": "object"
 }
 ```
@@ -1696,7 +2098,37 @@ Input schema:
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "list_routes structured output",
   "type": "object"
 }
 ```
@@ -1749,6 +2181,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "screenshot structured output",
+  "type": "object"
+}
+```
+
 ### `pdf`
 
 - Title: Print page to PDF
@@ -1769,6 +2210,15 @@ Input schema:
       "type": "string"
     }
   },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "pdf structured output",
   "type": "object"
 }
 ```
@@ -1796,6 +2246,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "trace_start structured output",
+  "type": "object"
+}
+```
+
 ### `trace_stop`
 
 - Title: Stop trace
@@ -1816,6 +2275,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "trace_stop structured output",
+  "type": "object"
+}
+```
+
 ### `trace_analyze`
 
 - Title: Analyze trace
@@ -1827,14 +2295,43 @@ Input schema:
 ```json
 {
   "properties": {
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
     "path": {
       "description": "Trace JSON file written by trace_stop",
+      "type": "string"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
       "type": "string"
     }
   },
   "required": [
     "path"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "trace_analyze structured output",
   "type": "object"
 }
 ```
@@ -1874,6 +2371,15 @@ Input schema:
   "required": [
     "path"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "trace_export structured output",
   "type": "object"
 }
 ```
@@ -1918,6 +2424,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "screencast_start structured output",
+  "type": "object"
+}
+```
+
 ### `screencast_stop`
 
 - Title: Stop screencast
@@ -1946,6 +2461,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "screencast_stop structured output",
+  "type": "object"
+}
+```
+
 ### `heap_snapshot`
 
 - Title: Capture heap snapshot
@@ -1962,6 +2486,15 @@ Input schema:
       "type": "string"
     }
   },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "heap_snapshot structured output",
   "type": "object"
 }
 ```
@@ -1993,6 +2526,15 @@ Input schema:
       "type": "string"
     }
   },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "lighthouse_audit structured output",
   "type": "object"
 }
 ```
@@ -2070,6 +2612,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "list_network_requests structured output",
+  "type": "object"
+}
+```
+
 ### `get_network_request`
 
 - Title: Get network request
@@ -2117,6 +2668,15 @@ Input schema:
   "required": [
     "id"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "get_network_request structured output",
   "type": "object"
 }
 ```
@@ -2176,6 +2736,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "list_console_messages structured output",
+  "type": "object"
+}
+```
+
 ### `go_back`
 
 - Title: Go back
@@ -2187,6 +2756,15 @@ Input schema:
 ```json
 {
   "properties": {},
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "go_back structured output",
   "type": "object"
 }
 ```
@@ -2206,6 +2784,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "go_forward structured output",
+  "type": "object"
+}
+```
+
 ### `reload`
 
 - Title: Reload page
@@ -2217,6 +2804,15 @@ Input schema:
 ```json
 {
   "properties": {},
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "reload structured output",
   "type": "object"
 }
 ```
@@ -2257,6 +2853,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "press_key structured output",
+  "type": "object"
+}
+```
+
 ### `key_down`
 
 - Title: Key down
@@ -2293,6 +2898,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "key_down structured output",
+  "type": "object"
+}
+```
+
 ### `key_up`
 
 - Title: Key up
@@ -2325,6 +2939,15 @@ Input schema:
   "required": [
     "key"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "key_up structured output",
   "type": "object"
 }
 ```
@@ -2387,6 +3010,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "mouse structured output",
+  "type": "object"
+}
+```
+
 ### `drop`
 
 - Title: Drop files or text
@@ -2425,6 +3057,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "drop structured output",
+  "type": "object"
+}
+```
+
 ### `select_option`
 
 - Title: Select option
@@ -2436,6 +3077,10 @@ Input schema:
 ```json
 {
   "properties": {
+    "auto_recover": {
+      "description": "Re-resolve a stale ref once after re-snapshot (default true)",
+      "type": "boolean"
+    },
     "case_insensitive": {
       "description": "Match option values/texts case-insensitively",
       "type": "boolean"
@@ -2464,6 +3109,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "select_option structured output",
+  "type": "object"
+}
+```
+
 ### `hover`
 
 - Title: Hover element
@@ -2475,6 +3129,10 @@ Input schema:
 ```json
 {
   "properties": {
+    "auto_recover": {
+      "description": "Re-resolve a stale ref once after re-snapshot (default true)",
+      "type": "boolean"
+    },
     "ref": {
       "description": "Ref from snapshot",
       "type": "string"
@@ -2487,6 +3145,15 @@ Input schema:
   "required": [
     "ref"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "hover structured output",
   "type": "object"
 }
 ```
@@ -2523,6 +3190,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "scroll structured output",
+  "type": "object"
+}
+```
+
 ### `drag`
 
 - Title: Drag element
@@ -2551,6 +3227,15 @@ Input schema:
     "start_ref",
     "end_ref"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "drag structured output",
   "type": "object"
 }
 ```
@@ -2597,6 +3282,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "handle_dialog structured output",
+  "type": "object"
+}
+```
+
 ### `upload_file`
 
 - Title: Upload files
@@ -2631,6 +3325,15 @@ Input schema:
   "required": [
     "paths"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "upload_file structured output",
   "type": "object"
 }
 ```
@@ -2675,6 +3378,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "get_html structured output",
+  "type": "object"
+}
+```
+
 ### `clear_cookies`
 
 - Title: Clear cookies
@@ -2699,6 +3411,15 @@ Input schema:
       "type": "string"
     }
   },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "clear_cookies structured output",
   "type": "object"
 }
 ```
@@ -2758,6 +3479,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "fill_form structured output",
+  "type": "object"
+}
+```
+
 ### `resize`
 
 - Title: Resize viewport
@@ -2782,6 +3512,15 @@ Input schema:
     "width",
     "height"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "resize structured output",
   "type": "object"
 }
 ```
@@ -2881,6 +3620,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "emulate structured output",
+  "type": "object"
+}
+```
+
 ### `permissions`
 
 - Title: Manage browser permissions
@@ -2916,6 +3664,15 @@ Input schema:
   "required": [
     "action"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "permissions structured output",
   "type": "object"
 }
 ```
@@ -2967,6 +3724,15 @@ Input schema:
   "required": [
     "action"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "clipboard structured output",
   "type": "object"
 }
 ```
@@ -3039,6 +3805,39 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "close_browser structured output",
+  "type": "object"
+}
+```
+
+### `kite_capabilities`
+
+- Title: Kite capabilities
+- Description: Report this Kite instance's version, active toolset and tools, effective flags, limits, output paths, policy status, and contract version. Read-only.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {},
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Kite instance capabilities and effective configuration",
+  "type": "object"
+}
+```
+
 ### `act`
 
 - Title: Act on page and verify
@@ -3062,6 +3861,10 @@ Input schema:
         "toggle"
       ],
       "type": "string"
+    },
+    "auto_recover": {
+      "description": "Re-resolve a stale ref once after re-snapshot (default true)",
+      "type": "boolean"
     },
     "expect": {
       "description": "Expectation to poll after the action",
@@ -3222,6 +4025,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "profile_create structured output",
+  "type": "object"
+}
+```
+
 ### `profile_show`
 
 - Title: Show profile
@@ -3241,6 +4053,15 @@ Input schema:
   "required": [
     "dir"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "profile_show structured output",
   "type": "object"
 }
 ```
@@ -3272,6 +4093,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "profile_export structured output",
+  "type": "object"
+}
+```
+
 ### `profile_list`
 
 - Title: List profiles
@@ -3283,14 +4113,43 @@ Input schema:
 ```json
 {
   "properties": {
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
     "root": {
       "description": "Parent directory containing profile directories",
+      "type": "string"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
       "type": "string"
     }
   },
   "required": [
     "root"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "profile_list structured output",
   "type": "object"
 }
 ```
@@ -3319,6 +4178,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "export_har structured output",
+  "type": "object"
+}
+```
+
 ### `performance_metrics`
 
 - Title: Get performance metrics
@@ -3329,7 +4197,37 @@ Input schema:
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    }
+  },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "performance_metrics structured output",
   "type": "object"
 }
 ```
@@ -3367,6 +4265,26 @@ Input schema:
       "description": "Download GUID for action=get",
       "type": "string"
     },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    },
     "timeout_ms": {
       "description": "Timeout for action=wait (default 30000)",
       "type": "number"
@@ -3375,6 +4293,15 @@ Input schema:
   "required": [
     "action"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "downloads structured output",
   "type": "object"
 }
 ```
@@ -3411,6 +4338,15 @@ Input schema:
       "type": "string"
     }
   },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "fingerprint_report structured output",
   "type": "object"
 }
 ```
@@ -3472,6 +4408,15 @@ Input schema:
 }
 ```
 
+Output schema:
+
+```json
+{
+  "description": "session structured output",
+  "type": "object"
+}
+```
+
 ### `check_challenge`
 
 - Title: Check bot challenge
@@ -3496,6 +4441,95 @@ Output schema:
 }
 ```
 
+### `handoff`
+
+- Title: Handoff to human
+- Description: Pause for a human to complete a CAPTCHA, 2FA/OTP or consent step in the visible browser, then resume when resume_on conditions hold. Requires headful mode; returns headful_required under --headless.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "auto_detect_challenge": {
+      "description": "Detect an initial challenge and resume once it clears",
+      "type": "boolean"
+    },
+    "poll_ms": {
+      "description": "Poll interval in ms (default 250)",
+      "type": "number"
+    },
+    "resume_on": {
+      "additionalProperties": false,
+      "description": "Conditions that must all hold before resuming",
+      "properties": {
+        "js": {
+          "description": "JavaScript expression that must become truthy",
+          "type": "string"
+        },
+        "selector_gone": {
+          "description": "CSS selector that must be absent/detached",
+          "type": "string"
+        },
+        "text": {
+          "description": "Substring that must appear in document.body.innerText",
+          "type": "string"
+        },
+        "url_glob": {
+          "description": "Location URL/path must contain this value or match a glob with *",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "timeout_ms": {
+      "description": "Max time to wait for the human in ms (default 600000)",
+      "type": "number"
+    }
+  },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Handoff status, matched condition, page URL, elapsed time and initial challenge report",
+  "type": "object"
+}
+```
+
+### `diagnose`
+
+- Title: Diagnose page state
+- Description: Classify the current page before acting: ok, login_required, mfa_required, consent_required, paywall, challenge, rate_limited, not_found, server_error, empty, form_errors, success or unknown, with confidence and evidence. Read-only.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "include_screenshot": {
+      "description": "Also save a screenshot of the page under the output directory",
+      "type": "boolean"
+    }
+  },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Page state classification with confidence and evidence",
+  "type": "object"
+}
+```
+
 ### `web_vitals`
 
 - Title: Get Web Vitals
@@ -3506,7 +4540,28 @@ Input schema:
 
 ```json
 {
-  "properties": {},
+  "properties": {
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    }
+  },
   "type": "object"
 }
 ```
@@ -3531,6 +4586,37 @@ Input schema:
 ```json
 {
   "properties": {
+    "dry_run": {
+      "description": "Validate the plan statically without launching a browser or running steps",
+      "type": "boolean"
+    },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "max_inline": {
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "maximum": 4194304,
+      "minimum": 1024,
+      "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "outputs": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Named outputs resolved from step results after the flow finishes ({{steps.N.path}} or {{steps.last.text}})",
+      "type": "object"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
+    },
     "steps": {
       "description": "Ordered tool steps ({tool, args}), max 20",
       "items": {
@@ -3584,11 +4670,29 @@ Input schema:
 ```json
 {
   "properties": {
+    "dry_run": {
+      "description": "Validate the plan statically without launching a browser or running steps",
+      "type": "boolean"
+    },
+    "max_chars": {
+      "description": "Max runes in this chunk (0 = no limit)",
+      "minimum": 0,
+      "type": "integer"
+    },
     "max_inline": {
-      "description": "Auto-save trailing snapshot when it exceeds this many bytes (default 65536)",
+      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
+    },
+    "offset": {
+      "description": "Rune offset into the output (default 0)",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "save_to": {
+      "description": "Write full output to this path (relative to --output-dir)",
+      "type": "string"
     },
     "snapshot": {
       "description": "Capture a trailing snapshot after all steps complete (default true)",
@@ -3648,6 +4752,15 @@ Input schema:
   "required": [
     "steps"
   ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "batch structured output",
   "type": "object"
 }
 ```

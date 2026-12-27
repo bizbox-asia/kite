@@ -177,6 +177,8 @@ type SnapshotOptions struct {
 	// IncludeAllAttrs keeps every DOM attribute in Node.Attrs. By default only
 	// semantic attributes (value, type, href, aria-*, data-test*, ...) are kept.
 	IncludeAllAttrs bool
+	// forceFresh bypasses the snapshot cache (used by ref recovery).
+	forceFresh bool
 }
 
 // Snapshot walks the DOM, records refs in the page, caches the nodes in Go and
@@ -216,10 +218,14 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 		return Snapshot{}, frameErr
 	}
 
-	if cached, mut, ok := p.trySnapshotCache(ctx, opt, frameWorld); ok {
-		return cached, nil
-	} else {
-		_ = mut
+	forceFresh := opt.forceFresh
+	opt.forceFresh = false
+	if !forceFresh {
+		if cached, mut, ok := p.trySnapshotCache(ctx, opt, frameWorld); ok {
+			return cached, nil
+		} else {
+			_ = mut
+		}
 	}
 	prevNodes, hasPrev := p.lastNodesForDiff()
 	useFrameWorld := frameWorld != ""
@@ -295,7 +301,7 @@ func (p *Page) Snapshot(ctx context.Context, opts ...SnapshotOptions) (Snapshot,
 		b.WriteByte('\n')
 	}
 	isScoped := opt.Selector != "" || opt.Ref != "" || useFrameWorld
-	gen := p.recordRefGens(raw.Nodes, isScoped)
+	gen := p.recordRefGens(raw.URL, raw.Nodes, isScoped)
 	p.registerRefFrames(raw.Nodes, frameWorld)
 	if isScoped {
 		p.mergeCache(cache, cachedNodes, opt.IncludeSensitiveValues)
@@ -559,7 +565,7 @@ func (p *Page) bumpSnapGen() {
 	p.mu.Unlock()
 }
 
-func (p *Page) recordRefGens(nodes []Node, scoped bool) uint64 {
+func (p *Page) recordRefGens(url string, nodes []Node, scoped bool) uint64 {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !scoped {
@@ -570,9 +576,26 @@ func (p *Page) recordRefGens(nodes []Node, scoped bool) uint64 {
 	if p.refGen == nil {
 		p.refGen = map[string]uint64{}
 	}
+	if p.refIdentities == nil {
+		p.refIdentities = map[uint64]map[string]Node{}
+	}
+	if p.refSnapURL == nil {
+		p.refSnapURL = map[uint64]string{}
+	}
+	if !scoped {
+		p.refIdentities[p.snapGen] = map[string]Node{}
+		p.refSnapURL[p.snapGen] = url
+	}
+	if p.refIdentities[p.snapGen] == nil {
+		p.refIdentities[p.snapGen] = map[string]Node{}
+	}
+	if p.refSnapURL[p.snapGen] == "" {
+		p.refSnapURL[p.snapGen] = url
+	}
 	for _, n := range nodes {
 		if n.Ref != "" {
 			p.refGen[n.Ref] = p.snapGen
+			p.refIdentities[p.snapGen][n.Ref] = n
 		}
 	}
 	if !scoped {
@@ -580,6 +603,12 @@ func (p *Page) recordRefGens(nodes []Node, scoped bool) uint64 {
 			if g+1 < p.snapGen {
 				delete(p.refGen, k)
 				delete(p.refFrames, k)
+			}
+		}
+		for g := range p.refIdentities {
+			if g+1 < p.snapGen {
+				delete(p.refIdentities, g)
+				delete(p.refSnapURL, g)
 			}
 		}
 	}

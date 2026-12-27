@@ -410,7 +410,7 @@ const extractScript = `(opts) => {
         if (!includeHidden && sub !== c && isHidden(sub)) continue;
         const obj = {};
         for (const [nk, nspec] of Object.entries(spec.fields)) {
-          obj[nk] = matchField(sub, nspec, depth + 1);
+          obj[nk] = matchFieldWithWhen(sub, nspec, depth + 1);
         }
         nestedItems.push(obj);
         if (!spec.all) break;
@@ -445,13 +445,25 @@ const extractScript = `(opts) => {
     return { matched: false, values: [] };
   };
 
+  const matchFieldWithWhen = (c, spec, depth) => {
+    const m = matchField(c, spec, depth) || {};
+    const wsel = spec.when_selector || (spec.when && spec.when.when_selector) || '';
+    if (wsel) {
+      let wels;
+      try { wels = queryDeep(c, wsel); }
+      catch (e) { throw new Error('invalid CSS selector ' + JSON.stringify(wsel) + ': ' + e.message); }
+      m.whenSelectorMatched = wels.some(el => includeHidden || !isHidden(el));
+    }
+    return m;
+  };
+
   const rawItems = [];
   const fields = opts.fields || {};
   try {
     for (const c of containers) {
       const row = {};
       for (const [key, spec] of Object.entries(fields)) {
-        row[key] = matchField(c, spec, 0);
+        row[key] = matchFieldWithWhen(c, spec, 0);
       }
       rawItems.push(row);
     }

@@ -247,7 +247,7 @@ func (p *Page) ExtractPaginated(ctx context.Context, opts ExtractOptions, pgOpts
 			dedupeKeys = []string{"*"}
 		}
 		for _, it := range res.Items {
-			k := buildDedupeKey(it, dedupeKeys)
+			k := buildDedupeKey(it, dedupeKeys, opts.Fields)
 			if len(opts.DedupeBy) > 0 && seenItemKeys[k] {
 				dedupedCount++
 				continue

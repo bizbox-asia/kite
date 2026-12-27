@@ -34,6 +34,8 @@ type Page struct {
 	cacheNodes      []cachedNode
 	snapGen         uint64
 	refGen          map[string]uint64
+	refIdentities   map[uint64]map[string]Node
+	refSnapURL      map[uint64]string
 	refFrames       map[string]string
 	hasLastSnap     bool
 	lastSnapMut     int64

@@ -83,6 +83,7 @@ func (s *Server) ensureBrowserSession(ctx context.Context) (*kite.Browser, *brow
 		_ = cur.Close()
 	}
 
+	uploadRoots := s.effectiveUploadRoots()
 	var b *kite.Browser
 	var err error
 	if s.opts.CDPEndpoint != "" {
@@ -91,21 +92,24 @@ func (s *Server) ensureBrowserSession(ctx context.Context) (*kite.Browser, *brow
 		}
 		b, err = kite.Connect(ctx, s.opts.CDPEndpoint)
 		if err == nil {
-			if len(s.opts.UploadRoots) > 0 {
-				b.SetUploadRoots(s.opts.UploadRoots...)
+			if len(uploadRoots) > 0 {
+				b.SetUploadRoots(uploadRoots...)
 			}
 			if s.opts.NavigateSettle != nil {
 				b.SetNavigateSettle(*s.opts.NavigateSettle)
 			}
 		}
 	} else {
-		if len(s.opts.UploadRoots) > 0 {
-			launchOpts = append(launchOpts, kite.WithUploadRoots(s.opts.UploadRoots...))
+		if len(uploadRoots) > 0 {
+			launchOpts = append(launchOpts, kite.WithUploadRoots(uploadRoots...))
 		}
 		if s.opts.NavigateSettle != nil {
 			launchOpts = append(launchOpts, kite.WithNavigateSettle(*s.opts.NavigateSettle))
 		}
 		if maxBody, ok := captureBodyBytes(s.opts); ok {
+			if cap := s.effectiveMaxBodyBytes(); cap < maxBody {
+				maxBody = cap
+			}
 			launchOpts = append(launchOpts, kite.WithCaptureBodies(maxBody))
 		}
 		if s.launchBrowser != nil {
@@ -171,7 +175,7 @@ func (s *Server) configureURLPolicy(ctx context.Context, b *kite.Browser) error 
 		if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
 			return nil
 		}
-		return validateNavigationURL(raw, s.opts.AllowPrivateNet)
+		return s.validateURLPolicy(raw)
 	})
 }
 
@@ -400,8 +404,17 @@ func validateNavigationURL(raw string, allowPrivate bool) error {
 // lighthouse_audit that run an external browser which cannot share Kite's
 // Fetch-based guard. Every redirect target is validated before it is followed.
 func validateNavigationRedirects(ctx context.Context, rawURL string, allowPrivate bool) error {
-	if allowPrivate {
+	return validateNavigationRedirectsWithCheck(ctx, rawURL, allowPrivate, nil)
+}
+
+func validateNavigationRedirectsWithCheck(ctx context.Context, rawURL string, allowPrivate bool, check func(string) error) error {
+	if allowPrivate && check == nil {
 		return nil
+	}
+	if check != nil {
+		if err := check(rawURL); err != nil {
+			return err
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
@@ -416,7 +429,7 @@ func validateNavigationRedirects(ctx context.Context, rawURL string, allowPrivat
 				return nil, splitErr
 			}
 			if ip := net.ParseIP(host); ip != nil {
-				if isBlockedSSRFIP(ip) {
+				if !allowPrivate && isBlockedSSRFIP(ip) {
 					blocked = ssrfPolicyError("navigation to blocked IP %q is blocked", host)
 					return nil, blocked
 				}
@@ -427,7 +440,7 @@ func validateNavigationRedirects(ctx context.Context, rawURL string, allowPrivat
 				return nil, lErr
 			}
 			for _, ip := range ips {
-				if isBlockedSSRFIP(ip.IP) {
+				if !allowPrivate && isBlockedSSRFIP(ip.IP) {
 					blocked = ssrfPolicyError("navigation to %q resolved to blocked IP %q", host, ip.IP.String())
 					return nil, blocked
 				}
@@ -446,7 +459,13 @@ func validateNavigationRedirects(ctx context.Context, rawURL string, allowPrivat
 			if len(via) >= 10 {
 				return fmt.Errorf("stopped after 10 redirects")
 			}
-			if err := validateNavigationURL(next.URL.String(), false); err != nil {
+			if check != nil {
+				if err := check(next.URL.String()); err != nil {
+					blocked = err
+					return err
+				}
+			}
+			if err := validateNavigationURL(next.URL.String(), allowPrivate); err != nil {
 				blocked = err
 				return err
 			}

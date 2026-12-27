@@ -259,10 +259,13 @@ func TestToolNames(t *testing.T) {
 		"fingerprint_report":  true,
 		"session":             true,
 		"check_challenge":     true,
+		"diagnose":            true,
 		"web_vitals":          true,
 		"evaluate_batch":      true,
 		"profile_create":      true, "profile_show": true, "profile_export": true, "profile_list": true,
 		"permissions": true, "clipboard": true, "observe": true, "batch": true, "run_flow": true,
+		"kite_capabilities": true,
+		"handoff":           true,
 	}
 
 	defs := toolDefs()
@@ -271,7 +274,7 @@ func TestToolNames(t *testing.T) {
 	}
 	seen := make(map[string]bool, len(defs))
 	for _, d := range defs {
-		if strings.HasPrefix(d.Name, "kite_") {
+		if strings.HasPrefix(d.Name, "kite_") && d.Name != "kite_capabilities" {
 			t.Errorf("tool %q still has the old kite_ prefix", d.Name)
 		}
 		if seen[d.Name] {
@@ -788,8 +791,8 @@ func TestToolsListGoldenSchemaAndNewToolsCoverage(t *testing.T) {
 	h.initialize()
 
 	tools := listTools(t, h, 1)
-	if len(tools) != 76 {
-		t.Fatalf("tools/list len = %d, want 76", len(tools))
+	if len(tools) != 79 {
+		t.Fatalf("tools/list len = %d, want 79", len(tools))
 	}
 	for _, tool := range tools {
 		name, _ := tool["name"].(string)

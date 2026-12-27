@@ -27,6 +27,8 @@ type ExtractField struct {
 	All bool `json:"all,omitempty"`
 	// Type coerces extracted text: "string", "int", "number", "bool", "money", "date", "url", "html", "json".
 	Type string `json:"type,omitempty"`
+	// Range selects which bound of a numeric/money range ("100-200k", "1.200.000₫ - 1.500.000₫") to return: "min", "max", or "" (lower bound).
+	Range string `json:"range,omitempty"`
 	// Regex extracts group 1 (or group 0 if no submatch) before type coercion.
 	Regex string `json:"regex,omitempty"`
 	// RegexGroup selects the regexp capture group (default 1 when a group exists, else 0).
@@ -80,6 +82,15 @@ type ExtractField struct {
 	// ValueSelector / ValueAttr read the map value (default: element text with the key removed).
 	ValueSelector string `json:"valueSelector,omitempty"`
 	ValueAttr     string `json:"valueAttr,omitempty"`
+	// KeyNormalize normalizes dynamic map keys (and dedupe_by values when set on the field): "case_ascii" folds case, strips Vietnamese diacritics and replaces separators with "_".
+	KeyNormalize string `json:"keyNormalize,omitempty"`
+	// When makes this field conditional on sibling fields or a container selector.
+	When *FieldCondition `json:"when,omitempty"`
+	// WhenSelector (direct alias for when.when_selector) matches a visible element in the container.
+	WhenSelector string `json:"when_selector,omitempty"`
+	// Else is emitted when the condition is false (instead of omitting the key).
+	Else    any  `json:"else,omitempty"`
+	ElseSet bool `json:"-"`
 }
 
 // ExtractOptions configures Page.Extract.
@@ -137,6 +148,9 @@ type ExtractOptions struct {
 	// With "shape", ExtractResult.Shape is the single mapped object when one
 	// container was matched, or the []map[string]any slice otherwise.
 	Result string `json:"result,omitempty"`
+	// ItemsFrom makes a JSON array (embedded state, captured network JSON or
+	// JSON-LD @graph) the record source instead of DOM containers.
+	ItemsFrom *ExtractItemSource `json:"itemsFrom,omitempty"`
 }
 
 // ExtractedTable is one HTML table parsed into headers, rows, and optional records.
@@ -230,6 +244,9 @@ type rawFieldMatch struct {
 	MapPairs    [][2]string                `json:"mapPairs,omitempty"`
 	NestedItems []map[string]rawFieldMatch `json:"nestedItems,omitempty"`
 	Error       string                     `json:"error,omitempty"`
+	// WhenSelectorMatched reports whether the field's when_selector found a
+	// visible element in the container.
+	WhenSelectorMatched bool `json:"whenSelectorMatched,omitempty"`
 }
 
 // Extract extracts structured tables, metadata, KV groups, cards, or schema-mapped items from the page.
@@ -255,6 +272,9 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 	}
 	if opts.Mode == "schema" && len(opts.Fields) == 0 {
 		return ExtractResult{}, &KiteError{Code: ErrCodeInvalidArg, Message: "extract: mode=\"schema\" requires fields"}
+	}
+	if err := validateItemsFrom(opts.ItemsFrom); err != nil {
+		return ExtractResult{}, err
 	}
 	if err := validateExtractFields(opts.Fields, 0); err != nil {
 		return ExtractResult{}, err
@@ -386,8 +406,15 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 	}
 	// Dynamic mapping fields may read embedded / captured network JSON instead of the DOM.
 	var embedded []EmbeddedData
-	if fieldsNeedJSON(opts.Fields) {
-		emb, jWarns, jErr := p.extractEmbeddedJSON(ctx, opts)
+	if fieldsNeedJSON(opts.Fields) || opts.ItemsFrom != nil {
+		jsonOpts := opts
+		if opts.ItemsFrom != nil {
+			if strings.EqualFold(strings.TrimSpace(opts.ItemsFrom.Kind), "network_json") {
+				jsonOpts.IncludeNetworkJSON = true
+			}
+			jsonOpts.JSONPath = ""
+		}
+		emb, jWarns, jErr := p.extractEmbeddedJSON(ctx, jsonOpts)
 		if jErr != nil {
 			return ExtractResult{}, jErr
 		}
@@ -545,10 +572,29 @@ func buildExtractResultWithJSON(out rawExtractPayload, opts ExtractOptions, mode
 				warnList = append(warnList, fmt.Sprintf("selector %q matched 0 elements", opts.Selector))
 			}
 		}
-		items := make([]map[string]any, 0, len(out.RawItems))
-		for _, rawRow := range out.RawItems {
-			item := processRawItem(rawRow, opts.Fields, baseURI, rawClean, fieldDiags, embedded, nil)
-			items = append(items, item)
+		var items []map[string]any
+		if opts.ItemsFrom != nil {
+			elements, warning, iErr := resolveItemsFrom(embedded, opts.ItemsFrom)
+			if iErr != nil {
+				return res, iErr
+			}
+			if warning != "" {
+				warnList = append(warnList, warning)
+			}
+			domRaw := map[string]rawFieldMatch{}
+			if len(out.RawItems) > 0 {
+				domRaw = out.RawItems[0]
+			}
+			items = make([]map[string]any, 0, len(elements))
+			for _, el := range elements {
+				items = append(items, processRawItem(domRaw, opts.Fields, baseURI, rawClean, fieldDiags, embedded, el))
+			}
+		} else {
+			items = make([]map[string]any, 0, len(out.RawItems))
+			for _, rawRow := range out.RawItems {
+				item := processRawItem(rawRow, opts.Fields, baseURI, rawClean, fieldDiags, embedded, nil)
+				items = append(items, item)
+			}
 		}
 		if len(opts.DedupeBy) > 0 || opts.ValidationMode != "" || opts.MinItems > 0 || opts.MaxItems > 0 || opts.TextClean != "raw" {
 			processed, issues, stats, vErr := postProcessExtractItems(items, opts.Fields, opts)
@@ -666,6 +712,24 @@ func validateExtractFields(fields map[string]ExtractField, depth int) error {
 				return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q invalid pattern: %v", k, err)}
 			}
 		}
+		if f.Range != "" {
+			if f.Range != "min" && f.Range != "max" {
+				return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q unknown range %q (want min or max)", k, f.Range)}
+			}
+			switch f.Type {
+			case "int", "number", "money":
+			default:
+				return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q range requires type number, int or money", k)}
+			}
+		}
+		if f.KeyNormalize != "" && f.KeyNormalize != "case_ascii" {
+			return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q unknown keyNormalize %q (want case_ascii)", k, f.KeyNormalize)}
+		}
+		if cond, hasCond := conditionForField(f); hasCond {
+			if err := validateFieldCondition(k, cond); err != nil {
+				return err
+			}
+		}
 		if len(f.Fields) > 0 {
 			if err := validateExtractFields(f.Fields, depth+1); err != nil {
 				return err
@@ -705,9 +769,15 @@ func processRawItem(raw map[string]rawFieldMatch, fields map[string]ExtractField
 				if k == "" {
 					continue
 				}
+				if spec.KeyNormalize == "case_ascii" {
+					k = normalizeKeyCaseASCII(k)
+					if k == "" {
+						continue
+					}
+				}
 				v := strings.TrimSpace(pair[1])
 				if spec.Type != "" {
-					if cv, ok := coerceTypedValue(v, spec.Type); ok {
+					if cv, ok := coerceTypedValueWithRange(v, spec.Type, spec.Range); ok {
 						vals[k] = cv
 						continue
 					}
@@ -817,10 +887,30 @@ func processRawItem(raw map[string]rawFieldMatch, fields map[string]ExtractField
 		diags[key] = fd
 	}
 
+	// Pass 1.5: conditional fields are applied after pass-1 values are resolved
+	// so conditions can reference any sibling field regardless of key order.
+	whenFalse := make(map[string]bool, len(keys))
+	for _, key := range keys {
+		spec := fields[key]
+		cond, hasCond := conditionForField(spec)
+		if !hasCond {
+			continue
+		}
+		if evalFieldCondition(cond, key, item, raw[key].WhenSelectorMatched) {
+			continue
+		}
+		whenFalse[key] = true
+		if cond.ElseSet || cond.Else != nil {
+			item[key] = cond.Else
+		} else {
+			delete(item, key)
+		}
+	}
+
 	// Pass 2: template fields over the fields resolved in pass 1.
 	for _, key := range keys {
 		spec := fields[key]
-		if spec.Source != "template" {
+		if spec.Source != "template" || whenFalse[key] {
 			continue
 		}
 		fd := diags[key]
@@ -898,7 +988,7 @@ func evalScalarSpec(s string, spec ExtractField, baseURI string, rawClean bool, 
 	if spec.Type == "" {
 		return s, true
 	}
-	val, ok := coerceTypedValue(s, spec.Type)
+	val, ok := coerceTypedValueWithRange(s, spec.Type, spec.Range)
 	if !ok {
 		fd.CoercionErrors++
 		return nil, false

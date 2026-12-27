@@ -38,6 +38,10 @@ type ActResult struct {
 	Diff                 string           `json:"diff,omitempty"`
 	ConsoleErrors        []ConsoleEntry   `json:"consoleErrors,omitempty"`
 	NetworkErrors        []NetworkEntry   `json:"networkErrors,omitempty"`
+	Recovered            bool             `json:"recovered,omitempty"`
+	OldRef               string           `json:"old_ref,omitempty"`
+	NewRef               string           `json:"new_ref,omitempty"`
+	SnapshotGeneration   uint64           `json:"snapshot_generation,omitempty"`
 }
 
 // Act performs one action, waits for the page to settle, optionally checks an
@@ -110,7 +114,7 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 		}
 		v, err := p.evalForRef(ctx, opts.Ref, `(ref) => {
 			const el = window.__kite_refs && window.__kite_refs[ref];
-			if (!el) return { found: false };
+			if (!el || !el.isConnected) return { found: false };
 			const checked = Boolean(el.checked || el.getAttribute('aria-checked') === 'true');
 			return { found: true, checked };
 		}`, opts.Ref)

@@ -37,6 +37,7 @@ type RouteResponse struct {
 
 // RouteInfo describes one registered route.
 type RouteInfo struct {
+	ID           string `json:"id,omitempty"`
 	Pattern      string `json:"pattern"`
 	Action       string `json:"action,omitempty"`
 	Status       int    `json:"status,omitempty"`
@@ -48,6 +49,7 @@ type RouteInfo struct {
 }
 
 type routeRule struct {
+	id      string
 	pattern string
 	resp    RouteResponse
 }
@@ -89,22 +91,34 @@ func patternToRegexp(pattern string) (*regexp.Regexp, error) {
 // Route mocks requests whose URL matches pattern (glob). Matching requests
 // are answered with resp instead of being sent to the network.
 func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse) error {
+	_, err := b.RouteWithID(ctx, pattern, resp)
+	return err
+}
+
+// RouteWithID registers a route like Route and returns its stable id. Replacing
+// an existing rule with the same pattern/method/resourceType preserves its id.
+func (b *Browser) RouteWithID(ctx context.Context, pattern string, resp RouteResponse) (string, error) {
 	switch resp.Action {
 	case "", "fulfill", "abort", "continue":
 	default:
-		return fmt.Errorf("route: unknown action %q", resp.Action)
+		return "", fmt.Errorf("route: unknown action %q", resp.Action)
 	}
 	var err error
 	pattern, err = normalizeGlobPattern(pattern)
 	if err != nil {
-		return err
+		return "", err
 	}
 	b.routeMu.Lock()
 	replaced := false
+	id := ""
 	for i := range b.routes {
 		r := &b.routes[i]
 		if r.pattern == pattern && strings.EqualFold(r.resp.Method, resp.Method) && strings.EqualFold(r.resp.ResourceType, resp.ResourceType) {
-			b.routes[i] = routeRule{pattern: pattern, resp: resp}
+			id = r.id
+			if id == "" {
+				id = b.nextRouteIDLocked()
+			}
+			b.routes[i] = routeRule{id: id, pattern: pattern, resp: resp}
 			replaced = true
 			break
 		}
@@ -112,9 +126,10 @@ func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse)
 	if !replaced {
 		if len(b.routes) >= maxRouteRules {
 			b.routeMu.Unlock()
-			return fmt.Errorf("route: max route limit (%d) reached", maxRouteRules)
+			return "", fmt.Errorf("route: max route limit (%d) reached", maxRouteRules)
 		}
-		b.routes = append([]routeRule{{pattern: pattern, resp: resp}}, b.routes...)
+		id = b.nextRouteIDLocked()
+		b.routes = append([]routeRule{{id: id, pattern: pattern, resp: resp}}, b.routes...)
 	}
 	sortRoutesBySpecificity(b.routes)
 	snap := make([]routeRule, len(b.routes))
@@ -131,7 +146,12 @@ func (b *Browser) Route(ctx context.Context, pattern string, resp RouteResponse)
 			firstErr = err
 		}
 	}
-	return firstErr
+	return id, firstErr
+}
+
+func (b *Browser) nextRouteIDLocked() string {
+	b.routeSeq++
+	return fmt.Sprintf("route-%d", b.routeSeq)
 }
 
 func fetchEnableParamsForRoutes(routes []routeRule) map[string]any {
@@ -152,17 +172,18 @@ func fetchEnableParamsForRoutes(routes []routeRule) map[string]any {
 	return map[string]any{"patterns": patterns}
 }
 
-// fetchEnableParamsForRoutesAndPolicy adds a Document-wide pattern when a URL
-// policy is active so redirect targets are intercepted even when they do not
+// fetchEnableParamsForRoutesAndPolicy adds a wildcard pattern when a URL
+// policy is active so every intercepted request (documents, redirects, fetch,
+// XHR, EventSource, WebSocket handshakes) is validated even when it does not
 // match any mocked route.
-func fetchEnableParamsForRoutesAndPolicy(routes []routeRule, enforceDocument bool) map[string]any {
+func fetchEnableParamsForRoutesAndPolicy(routes []routeRule, enforcePolicy bool) map[string]any {
 	var params map[string]any
 	if len(routes) == 0 {
 		params = map[string]any{"patterns": []map[string]any{}}
 	} else {
 		params = fetchEnableParamsForRoutes(routes)
 	}
-	if !enforceDocument {
+	if !enforcePolicy {
 		return params
 	}
 	patterns, _ := params["patterns"].([]map[string]any)
@@ -173,7 +194,7 @@ func fetchEnableParamsForRoutesAndPolicy(routes []routeRule, enforceDocument boo
 			}
 		}
 	}
-	patterns = append(patterns, map[string]any{"urlPattern": "*", "resourceType": "Document"})
+	patterns = append(patterns, map[string]any{"urlPattern": "*"})
 	return map[string]any{"patterns": patterns}
 }
 
@@ -282,6 +303,32 @@ func (b *Browser) UnrouteRule(ctx context.Context, pattern, method, resourceType
 // UnrouteAll removes every mocked route.
 func (b *Browser) UnrouteAll(ctx context.Context) error {
 	return b.Unroute(ctx, "")
+}
+
+// UnrouteID removes only the route with the given id (from RouteWithID or
+// RouteList). An unknown id is a no-op.
+func (b *Browser) UnrouteID(ctx context.Context, id string) error {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return fmt.Errorf("unroute: id must not be empty")
+	}
+	b.routeMu.RLock()
+	var pattern, method, resourceType string
+	found := false
+	for _, r := range b.routes {
+		if r.id == id {
+			pattern = r.pattern
+			method = r.resp.Method
+			resourceType = r.resp.ResourceType
+			found = true
+			break
+		}
+	}
+	b.routeMu.RUnlock()
+	if !found {
+		return nil
+	}
+	return b.UnrouteRule(ctx, pattern, method, resourceType)
 }
 
 // matchGlob matches pattern (where '*' matches any run of bytes) against s
@@ -418,12 +465,18 @@ func (b *Browser) BlockResources(ctx context.Context, opts ResourceBlockOptions)
 		for i := range b.routes {
 			r := &b.routes[i]
 			if r.pattern == nr.pattern && strings.EqualFold(r.resp.Method, nr.resp.Method) && strings.EqualFold(r.resp.ResourceType, nr.resp.ResourceType) {
+				id := r.id
+				if id == "" {
+					id = b.nextRouteIDLocked()
+				}
+				nr.id = id
 				b.routes[i] = nr
 				replaced = true
 				break
 			}
 		}
 		if !replaced {
+			nr.id = b.nextRouteIDLocked()
 			b.routes = append(b.routes, nr)
 		}
 	}
@@ -450,6 +503,7 @@ func (b *Browser) RouteList() []RouteInfo {
 	out := make([]RouteInfo, 0, len(b.routes))
 	for _, r := range b.routes {
 		out = append(out, RouteInfo{
+			ID:           r.id,
 			Pattern:      r.pattern,
 			Action:       r.resp.Action,
 			Status:       r.resp.Status,
@@ -464,11 +518,12 @@ func (b *Browser) RouteList() []RouteInfo {
 }
 
 type routeJob struct {
-	sessionID  string
-	requestID  string
-	requestURL string
-	resp       RouteResponse
-	hasRoute   bool
+	sessionID    string
+	requestID    string
+	requestURL   string
+	resourceType string
+	resp         RouteResponse
+	hasRoute     bool
 }
 
 func (b *Browser) validateURLPolicy(rawURL string) error {
@@ -527,14 +582,16 @@ func (b *Browser) dispatchRouteJob(job routeJob) {
 	if err := b.validateURLPolicy(job.requestURL); err != nil {
 		wrapped := fmt.Errorf("navigation to %s blocked: %w", job.requestURL, err)
 		errSess := job.sessionID
-		if parentTarget := b.targetForSession(job.sessionID); parentTarget != "" {
-			b.mu.Lock()
-			if pg := b.pages[parentTarget]; pg != nil {
-				errSess = pg.SessionID
+		if job.resourceType == "Document" {
+			if parentTarget := b.targetForSession(job.sessionID); parentTarget != "" {
+				b.mu.Lock()
+				if pg := b.pages[parentTarget]; pg != nil {
+					errSess = pg.SessionID
+				}
+				b.mu.Unlock()
 			}
-			b.mu.Unlock()
+			b.setURLPolicyError(errSess, wrapped)
 		}
-		b.setURLPolicyError(errSess, wrapped)
 		ctx, cancel := context.WithTimeout(b.lifeContext(), 5*time.Second)
 		_ = b.conn.Call(ctx, job.sessionID, "Fetch.failRequest", map[string]any{
 			"requestId":   job.requestID,
@@ -565,7 +622,7 @@ func (b *Browser) handleRequestPaused(sessionID string, raw json.RawMessage) {
 		return
 	}
 	resp, ok := b.matchRoute(e.Request.URL, e.Request.Method, e.ResourceType)
-	job := routeJob{sessionID: sessionID, requestID: e.RequestID, requestURL: e.Request.URL, resp: resp, hasRoute: ok}
+	job := routeJob{sessionID: sessionID, requestID: e.RequestID, requestURL: e.Request.URL, resourceType: e.ResourceType, resp: resp, hasRoute: ok}
 	if b.routeJobs != nil {
 		select {
 		case b.routeJobs <- job:
@@ -591,6 +648,7 @@ func (b *Browser) SetURLPolicy(fn func(string) error) error {
 func (b *Browser) SetURLPolicyWithContext(ctx context.Context, fn func(string) error) error {
 	b.routeMu.Lock()
 	b.urlPolicy = fn
+	b.wsGuardSource = buildWebSocketGuardScript(fn)
 	hasPolicy := fn != nil
 	hasRoutes := len(b.routes) > 0
 	wasEnabled := b.fetchEnabled

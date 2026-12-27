@@ -272,6 +272,11 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 			}{Source: runtimeFreeCaptureScript}},
 		)
 	}
+	if wsGuard := b.webSocketGuardScript(); wsGuard != "" {
+		cmds = append(cmds, attachCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
+			Source string `json:"source"`
+		}{Source: wsGuard}})
+	}
 	if b.timezone != "" {
 		cmds = append(cmds, attachCmd{method: "Emulation.setTimezoneOverride", params: struct {
 			TimezoneID string `json:"timezoneId"`
@@ -356,6 +361,12 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 	}
 	if !b.runtimeEvents {
 		if _, err := p.Eval(ctx, runtimeFreeCaptureScript); err != nil {
+			cleanupAttach()
+			return nil, err
+		}
+	}
+	if wsGuard := b.webSocketGuardScript(); wsGuard != "" {
+		if _, err := p.Eval(ctx, wsGuard); err != nil {
 			cleanupAttach()
 			return nil, err
 		}
@@ -511,6 +522,11 @@ func (b *Browser) initializeChildSession(childSessionID, targetType string, wait
 	}
 	if targetType == "iframe" || targetType == "page" || targetType == "webview" {
 		cmds = append(cmds, childCmd{method: "Page.enable"})
+		if wsGuard := b.webSocketGuardScript(); wsGuard != "" {
+			cmds = append(cmds, childCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
+				Source string `json:"source"`
+			}{Source: wsGuard}})
+		}
 	}
 	if b.timezone != "" {
 		cmds = append(cmds, childCmd{method: "Emulation.setTimezoneOverride", params: map[string]any{"timezoneId": b.timezone}})

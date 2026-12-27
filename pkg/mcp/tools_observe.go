@@ -112,7 +112,11 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return jsonText(frames), true, nil
+		fb, mErr := json.Marshal(frames)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("frames/frames-%d.json", time.Now().UnixNano()), string(fb)), true, nil
 
 	case "wait":
 		selector, _ := args["selector"].(string)
@@ -133,6 +137,16 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			idleDur = time.Duration(ms) * time.Millisecond
 		}
 		textHidden, _ := args["text_hidden"].(bool)
+		failOnChallenge, _ := args["fail_on_challenge"].(bool)
+		minCount := 0
+		if raw, ok := args["min_count"]; ok && raw != nil {
+			v, isNum := numberArg(args, "min_count")
+			if !isNum || v < 1 || v != float64(int(v)) {
+				return toolError(&kite.KiteError{Code: kite.ErrCodeInvalidArg, Message: "wait: min_count must be an integer >= 1"}), true, nil
+			}
+			minCount = int(v)
+		}
+		hasJSONLD, _ := args["has_jsonld"].(bool)
 		timeout := 30 * time.Second
 		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
 			timeout = time.Duration(ms) * time.Millisecond
@@ -143,7 +157,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			if !isNum {
 				return toolError(errors.New("wait: time must be a number")), true, nil
 			}
-			if selector != "" || text != "" || state != "" || textHidden || js != "" || urlArg != "" || frame != "" || networkIdle || hasNetworkMatch {
+			if selector != "" || text != "" || state != "" || textHidden || js != "" || urlArg != "" || frame != "" || networkIdle || hasNetworkMatch || failOnChallenge || minCount > 0 || hasJSONLD {
 				return toolError(errors.New("wait: time cannot be combined with other conditions")), true, nil
 			}
 			d := time.Duration(secs * float64(time.Second))
@@ -155,29 +169,35 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			}
 			return toolText(fmt.Sprintf("Waited %s", d)), true, nil
 		}
-		if selector == "" && text == "" && state == "" && !textHidden && js == "" && urlArg == "" && frame == "" && !networkIdle && !hasNetworkMatch {
-			return toolError(errors.New("wait requires selector, text, state, js, network_idle, network_url, url or text_hidden")), true, nil
+		if selector == "" && text == "" && state == "" && !textHidden && js == "" && urlArg == "" && frame == "" && !networkIdle && !hasNetworkMatch && minCount == 0 && !hasJSONLD {
+			return toolError(errors.New("wait requires selector, text, state, js, network_idle, network_url, url, text_hidden, min_count or has_jsonld")), true, nil
 		}
 		if state != "" && selector == "" {
 			return toolError(errors.New("wait: state requires selector")), true, nil
 		}
+		if minCount > 0 && selector == "" {
+			return toolError(&kite.KiteError{Code: kite.ErrCodeInvalidArg, Message: "wait: min_count must be used with selector"}), true, nil
+		}
 		if textHidden && text == "" {
 			return toolError(errors.New("wait: text_hidden requires text")), true, nil
 		}
-		if selector != "" || text != "" || state != "" || textHidden || js != "" || urlArg != "" || frame != "" {
+		if selector != "" || text != "" || state != "" || textHidden || js != "" || urlArg != "" || frame != "" || minCount > 0 || hasJSONLD {
 			p, err := s.currentPage(ctx)
 			if err != nil {
 				return toolError(err), true, nil
 			}
 			if err := p.Wait(ctx, kite.WaitOptions{
-				Selector:   selector,
-				State:      state,
-				Text:       text,
-				TextHidden: textHidden,
-				URL:        urlArg,
-				Frame:      frame,
-				JS:         js,
-				Timeout:    timeout,
+				Selector:        selector,
+				State:           state,
+				Text:            text,
+				TextHidden:      textHidden,
+				URL:             urlArg,
+				Frame:           frame,
+				JS:              js,
+				MinCount:        minCount,
+				HasJSONLD:       hasJSONLD,
+				FailOnChallenge: failOnChallenge,
+				Timeout:         timeout,
 			}); err != nil {
 				return toolError(err), true, nil
 			}
@@ -270,7 +290,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		out.Messages = trimTail(out.Messages, limit)
 		out.Errors = trimTail(out.Errors, limit)
-		if !s.opts.IncludeSecrets {
+		if !s.includeSecrets() {
 			for i := range out.Messages {
 				out.Messages[i] = redactConsoleEntry(out.Messages[i])
 			}
@@ -299,7 +319,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		clearLogs, _ := args["clear"].(bool)
 		bundle := b.ObserveWithContext(ctx, sinceSeq, clearLogs)
-		if !s.opts.IncludeSecrets {
+		if !s.includeSecrets() {
 			redactObserveResult(&bundle)
 		}
 		jb, mErr := json.Marshal(bundle)
@@ -358,7 +378,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			entries = filtered
 		}
 		entries = trimTail(entries, limit)
-		if !s.opts.IncludeSecrets {
+		if !s.includeSecrets() {
 			for i := range entries {
 				entries[i] = redactNetworkEntry(entries[i])
 			}
@@ -368,7 +388,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		if typ == "websocket" || typ == "all" {
 			ws = filterWebSocketFrames(allWS, sinceSeq, urlContains)
 			ws = trimTail(ws, limit)
-			if !s.opts.IncludeSecrets {
+			if !s.includeSecrets() {
 				for i := range ws {
 					ws[i] = redactWebSocketFrame(ws[i])
 				}
@@ -444,7 +464,7 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			entry.Body = body
 			entry.BodyBase64 = b64
 		}
-		if !s.opts.IncludeSecrets {
+		if !s.includeSecrets() {
 			entry = redactNetworkEntry(entry)
 		}
 		if bodyPath := stringArg(args, "body_path"); bodyPath != "" {
@@ -492,6 +512,86 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 		}
 		result := jsonText(rep)
 		result.StructuredContent = rep
+		return result, true, nil
+
+	case "handoff":
+		if s.opts.Headless {
+			return toolError(&kite.KiteError{
+				Code:      kite.ErrCodeHeadfulRequired,
+				Message:   "handoff requires a headful browser (--headless has no visible window for a human)",
+				Retryable: false,
+				Hint:      "Restart kite-mcp without --headless so a human can act in the visible browser.",
+			}), true, nil
+		}
+		timeout := 10 * time.Minute
+		if raw, ok := args["timeout_ms"]; ok && raw != nil {
+			ms, isNum := numberArg(args, "timeout_ms")
+			if !isNum || ms <= 0 {
+				return toolError(&kite.KiteError{Code: kite.ErrCodeInvalidArg, Message: "handoff: timeout_ms must be > 0"}), true, nil
+			}
+			timeout = time.Duration(ms) * time.Millisecond
+		}
+		poll := 250 * time.Millisecond
+		if raw, ok := args["poll_ms"]; ok && raw != nil {
+			ms, isNum := numberArg(args, "poll_ms")
+			if !isNum || ms <= 0 {
+				return toolError(&kite.KiteError{Code: kite.ErrCodeInvalidArg, Message: "handoff: poll_ms must be > 0"}), true, nil
+			}
+			poll = time.Duration(ms) * time.Millisecond
+		}
+		var resumeOn kite.HandoffResumeOn
+		if raw, ok := args["resume_on"]; ok && raw != nil {
+			ro, decErr := decodeArg[kite.HandoffResumeOn](args, "resume_on")
+			if decErr != nil {
+				return toolError(decErr), true, nil
+			}
+			resumeOn = ro
+		}
+		autoDetect, _ := args["auto_detect_challenge"].(bool)
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		res, err := p.Handoff(ctx, kite.HandoffOptions{
+			Timeout:             timeout,
+			Poll:                poll,
+			ResumeOn:            resumeOn,
+			AutoDetectChallenge: autoDetect,
+		})
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		result := jsonText(res)
+		result.StructuredContent = res
+		return result, true, nil
+
+	case "diagnose":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		d, err := p.Diagnose(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		sc := map[string]any{
+			"state":      string(d.State),
+			"confidence": d.Confidence,
+			"evidence":   d.Evidence,
+		}
+		if shot, _ := args["include_screenshot"].(bool); shot {
+			data, err := p.Screenshot(ctx, false)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			path, err := s.pathPolicy().WriteFile(fmt.Sprintf("diagnose/%d.png", time.Now().UnixNano()), data)
+			if err != nil {
+				return toolError(err), true, nil
+			}
+			sc["screenshot"] = path
+		}
+		result := jsonText(sc)
+		result.StructuredContent = sc
 		return result, true, nil
 
 	case "web_vitals":

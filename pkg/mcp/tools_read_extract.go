@@ -102,7 +102,7 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 				return toolError(err), true, nil
 			}
 			res := toolText(fmt.Sprintf("Saved read to %s (%d bytes)", path, len(full)))
-			res.StructuredContent = map[string]any{"saved_to": path, "bytes": len(full)}
+			res.StructuredContent = map[string]any{"ok": true, "data": "", "saved_to": path, "bytes": len(full)}
 			return res, true, nil
 		}
 		chunk := kite.PaginateRead(full, offset, maxChars)
@@ -119,6 +119,8 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 			preview := kite.PaginateRead(full, offset, previewMax)
 			res := toolText(fmt.Sprintf("Saved to %s (%d bytes)\n\n%s", path, len(full), preview))
 			res.StructuredContent = map[string]any{
+				"ok":        true,
+				"data":      preview,
 				"saved_to":  path,
 				"bytes":     len(full),
 				"truncated": true,
@@ -174,7 +176,7 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 				return toolError(err), true, nil
 			}
 			tpl := map[string]any{}
-			for _, k := range []string{"mode", "selector", "fields", "output_schema", "dedupe_by", "result"} {
+			for _, k := range []string{"mode", "selector", "fields", "items_from", "output_schema", "dedupe_by", "result"} {
 				if v, ok := args[k]; ok && v != nil {
 					tpl[k] = v
 				}
@@ -207,7 +209,7 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 			if err != nil {
 				return toolError(err), true, nil
 			}
-			scOut, b, mErr := redactSchemaOrgResult(&sr, s.opts.IncludeSecrets)
+			scOut, b, mErr := redactSchemaOrgResult(&sr, s.includeSecrets())
 			if mErr != nil {
 				return toolError(mErr), true, nil
 			}
@@ -234,6 +236,9 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 			if mp, ok := numberArg(pgMap, "max_pages"); ok {
 				pgOpts.MaxPages = int(mp)
 			}
+			if cap := s.effectiveMaxPages(); cap > 0 && (pgOpts.MaxPages <= 0 || pgOpts.MaxPages > cap) {
+				pgOpts.MaxPages = cap
+			}
 			if wm, ok := numberArg(pgMap, "wait_ms"); ok {
 				pgOpts.WaitMs = int(wm)
 			}
@@ -256,7 +261,7 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		redactExtractResult(&res, s.opts.IncludeSecrets)
+		redactExtractResult(&res, s.includeSecrets())
 
 		violations, schemaErrRes := validateExtractOutputSchema(args, res)
 		if schemaErrRes != nil {
@@ -454,6 +459,13 @@ func parseExtractOptions(args map[string]any) (kite.ExtractOptions, error) {
 			return opts, fmt.Errorf("extract: fields: %w", err)
 		}
 		opts.Fields = fields
+	}
+	if raw, ok := args["items_from"]; ok && raw != nil {
+		itemSrc, err := decodeArg[kite.ExtractItemSource](args, "items_from")
+		if err != nil {
+			return opts, fmt.Errorf("extract: items_from: %w", err)
+		}
+		opts.ItemsFrom = &itemSrc
 	}
 	return opts, nil
 }

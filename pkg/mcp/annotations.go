@@ -76,6 +76,9 @@ var toolTitles = map[string]string{
 	"fingerprint_report":    "Get fingerprint report",
 	"session":               "Manage browser sessions",
 	"check_challenge":       "Check bot challenge",
+	"diagnose":              "Diagnose page state",
+	"handoff":               "Handoff to human",
+	"kite_capabilities":     "Kite capabilities",
 	"web_vitals":            "Get Web Vitals",
 	"run_flow":              "Run tool flow",
 	"batch":                 "Run action batch",
@@ -88,7 +91,7 @@ var readOnlyTools = map[string]bool{
 	"list_network_requests": true, "get_network_request": true,
 	"list_console_messages": true, "trace_analyze": true,
 	"profile_show": true, "profile_list": true,
-	"performance_metrics": true, "fingerprint_report": true, "check_challenge": true, "web_vitals": true, "observe": true,
+	"performance_metrics": true, "fingerprint_report": true, "check_challenge": true, "web_vitals": true, "observe": true, "diagnose": true, "kite_capabilities": true, "handoff": true,
 }
 
 var destructiveTools = map[string]bool{
@@ -104,7 +107,7 @@ var idempotentTools = map[string]bool{
 }
 
 var localWorldTools = map[string]bool{
-	"trace_analyze": true, "trace_export": true, "export_har": true, "performance_metrics": true, "web_vitals": true, "downloads": true, "fingerprint_report": true, "check_challenge": true, "session": true, "route": true, "unroute": true,
+	"trace_analyze": true, "trace_export": true, "export_har": true, "performance_metrics": true, "web_vitals": true, "downloads": true, "fingerprint_report": true, "check_challenge": true, "session": true, "route": true, "unroute": true, "kite_capabilities": true, "handoff": true,
 	"list_routes": true, "resize": true, "emulate": true, "permissions": true, "clipboard": true,
 	"profile_create": true, "profile_show": true, "profile_export": true, "profile_list": true,
 }

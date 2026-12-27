@@ -76,7 +76,7 @@ func postProcessExtractItems(items []map[string]any, fields map[string]ExtractFi
 		seen := make(map[string]bool, len(items))
 		deduped = make([]map[string]any, 0, len(items))
 		for _, item := range items {
-			key := buildDedupeKey(item, opts.DedupeBy)
+			key := buildDedupeKey(item, opts.DedupeBy, fields)
 			if seen[key] {
 				stats.DroppedDuplicates++
 				continue
@@ -191,7 +191,7 @@ func postProcessExtractItems(items []map[string]any, fields map[string]ExtractFi
 	return deduped, issues, stats, nil
 }
 
-func buildDedupeKey(item map[string]any, keys []string) string {
+func buildDedupeKey(item map[string]any, keys []string, fields map[string]ExtractField) string {
 	if len(keys) == 1 && keys[0] == "*" {
 		b, _ := json.Marshal(item)
 		sum := sha256.Sum256(b)
@@ -199,7 +199,11 @@ func buildDedupeKey(item map[string]any, keys []string) string {
 	}
 	var parts []string
 	for _, k := range keys {
-		v := strings.TrimSpace(strings.ToLower(fmt.Sprint(item[k])))
+		raw := fmt.Sprint(item[k])
+		v := strings.TrimSpace(strings.ToLower(raw))
+		if spec, ok := fields[k]; ok && spec.KeyNormalize == "case_ascii" {
+			v = normalizeKeyCaseASCII(raw)
+		}
 		if strings.HasPrefix(v, "http://") || strings.HasPrefix(v, "https://") {
 			if u, err := url.Parse(v); err == nil {
 				u.Fragment = ""

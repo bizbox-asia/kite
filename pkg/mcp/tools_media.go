@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -154,7 +155,11 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return jsonText(insight), true, nil
+		ib, mErr := json.Marshal(insight)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("traces/trace-%d.json", time.Now().UnixNano()), string(ib)), true, nil
 
 	case "trace_export":
 		path, err := argString(args, "path")
@@ -259,7 +264,7 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 
 	case "export_har":
 		allTabs, _ := args["all_tabs"].(bool)
-		harOpt := kite.HAROptions{IncludeSecrets: s.opts.IncludeSecrets}
+		harOpt := kite.HAROptions{IncludeSecrets: s.includeSecrets()}
 		var (
 			data []byte
 			err  error
@@ -299,7 +304,11 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return jsonText(metrics), true, nil
+		mb, mErr := json.Marshal(metrics)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("perf/metrics-%d.json", time.Now().UnixNano()), string(mb)), true, nil
 
 	case "downloads":
 		action, err := argString(args, "action")
@@ -326,12 +335,16 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 			return toolText("Downloads enabled in " + dir), true, nil
 		case "list":
 			list := b.Downloads()
-			if !s.opts.IncludeSecrets {
+			if !s.includeSecrets() {
 				for i := range list {
 					list[i].URL = kite.RedactSecrets(list[i].URL)
 				}
 			}
-			return jsonText(list), true, nil
+			lb, mErr := json.Marshal(list)
+			if mErr != nil {
+				return toolError(mErr), true, nil
+			}
+			return s.deliverTextOutput(args, fmt.Sprintf("downloads/downloads-%d.json", time.Now().UnixNano()), string(lb)), true, nil
 		case "wait":
 			timeout := 30 * time.Second
 			if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
@@ -345,7 +358,7 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 			if err != nil {
 				return toolError(err), true, nil
 			}
-			if !s.opts.IncludeSecrets {
+			if !s.includeSecrets() {
 				d.URL = kite.RedactSecrets(d.URL)
 			}
 			return jsonText(d), true, nil
@@ -358,7 +371,7 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 			if !ok {
 				return toolError(fmt.Errorf("download %q not found", guid)), true, nil
 			}
-			if !s.opts.IncludeSecrets {
+			if !s.includeSecrets() {
 				d.URL = kite.RedactSecrets(d.URL)
 			}
 			return jsonText(d), true, nil
@@ -382,10 +395,10 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 		if err := kite.ValidateLighthouseURL(url); err != nil {
 			return toolError(err), true, nil
 		}
-		if err := validateNavigationURL(url, s.opts.AllowPrivateNet); err != nil {
+		if err := s.validateURLPolicy(url); err != nil {
 			return toolError(err), true, nil
 		}
-		if err := validateNavigationRedirects(ctx, url, s.opts.AllowPrivateNet); err != nil {
+		if err := validateNavigationRedirectsWithCheck(ctx, url, s.effectiveAllowPrivateNet(), s.checkHostPolicy); err != nil {
 			return toolError(err), true, nil
 		}
 		var opts kite.LighthouseOptions

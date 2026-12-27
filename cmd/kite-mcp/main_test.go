@@ -37,6 +37,13 @@ func TestParseMainFlagsIncludesNewFlags(t *testing.T) {
 	if cli.options.MaxSessions != 3 {
 		t.Fatalf("MaxSessions = %d, want 3", cli.options.MaxSessions)
 	}
+	cliPolicy, _, err := parseMainFlagsForTest(t, []string{"--policy", "kite.policy.json"})
+	if err != nil {
+		t.Fatalf("parse --policy: %v", err)
+	}
+	if cliPolicy.options.PolicyPath != "kite.policy.json" {
+		t.Fatalf("PolicyPath = %q, want kite.policy.json", cliPolicy.options.PolicyPath)
+	}
 	if cli.options.CDPEndpoint != "http://127.0.0.1:9222" {
 		t.Fatalf("CDPEndpoint = %q", cli.options.CDPEndpoint)
 	}
@@ -74,7 +81,7 @@ func TestParseMainFlagsHelpListsNewFlags(t *testing.T) {
 	if !errors.Is(err, flag.ErrHelp) {
 		t.Fatalf("parseMainFlags(--help) err = %v, want flag.ErrHelp", err)
 	}
-	for _, want := range []string{"-max-sessions", "-accept-language", "-proxy-bypass", "-allow-unsafe-args", "-profile-root", "-download-dir", "/json/version"} {
+	for _, want := range []string{"-max-sessions", "-accept-language", "-proxy-bypass", "-allow-unsafe-args", "-profile-root", "-download-dir", "/json/version", "-policy"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("help missing %q:\n%s", want, stderr)
 		}

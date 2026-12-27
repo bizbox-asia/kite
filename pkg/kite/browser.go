@@ -32,12 +32,14 @@ type Browser struct {
 	attachInflight map[string]*attachCall
 	discoverOnce   sync.Once
 
-	log          *EventLog
-	routes       []routeRule
-	routesSnap   atomic.Pointer[[]routeRule]
-	routeMu      sync.RWMutex
-	fetchEnabled bool
-	urlPolicy    func(string) error
+	log           *EventLog
+	routes        []routeRule
+	routesSnap    atomic.Pointer[[]routeRule]
+	routeMu       sync.RWMutex
+	fetchEnabled  bool
+	routeSeq      int
+	urlPolicy     func(string) error
+	wsGuardSource string
 
 	policyMu   sync.Mutex
 	policyErrs map[string]error
@@ -216,6 +218,7 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	b.navigateSettle = cfg.navigateSettle
 	b.maxBodyBytes = cfg.maxBodyBytes
 	b.urlPolicy = cfg.urlPolicy
+	b.wsGuardSource = buildWebSocketGuardScript(cfg.urlPolicy)
 	b.ConfigureAutoBypass(AutoBypassConfig{
 		Enabled:     cfg.autoBypass,
 		Strategies:  append([]BypassStrategy(nil), cfg.bypassStrategies...),

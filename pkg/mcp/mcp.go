@@ -84,6 +84,18 @@ type Options struct {
 	Toolset string
 	// Warm pre-launches the default browser session when true.
 	Warm bool
+	// Headless reports whether the browser runs without a UI (capabilities).
+	Headless bool
+	// AuditLog enables a structured JSONL audit log at this path (0600).
+	// Empty disables the audit log.
+	AuditLog string
+	// AuditMaxMB rotates the audit log after this many MiB, keeping 3 rotated
+	// files (<= 0 uses the default 10).
+	AuditMaxMB int
+	// PolicyPath loads a fail-closed operator policy JSON document that can
+	// only narrow the effective flags, tools, hosts, paths, secrets and limits.
+	// Empty disables policy enforcement.
+	PolicyPath string
 }
 
 type memArtifact struct {
@@ -111,9 +123,17 @@ type Server struct {
 	sessionToolLock chan struct{}
 
 	logMu         sync.Mutex
-	mu            sync.Mutex
 	sessions      map[string]*browserSession
+	mu            sync.Mutex
 	activeSession string
+	audit         *auditLogger
+
+	policyMu     sync.Mutex
+	policyLoaded bool
+	policyMod    time.Time
+	policySize   int64
+	policyDoc    *Policy
+	policyErr    error
 }
 
 // New creates a server. Nothing is launched until the first tool that needs a
@@ -131,6 +151,19 @@ func New(opts Options) *Server {
 		sessionToolLock: make(chan struct{}, 1),
 		sessions:        map[string]*browserSession{},
 		activeSession:   "default",
+	}
+	if opts.AuditLog != "" {
+		mb := opts.AuditMaxMB
+		if mb <= 0 {
+			mb = 10
+		}
+		s.audit = newAuditLogger(opts.AuditLog, int64(mb)<<20, 3)
+		if err := s.audit.ensureOpen(); err != nil {
+			s.logStderr("audit-log: %v", err)
+		}
+	}
+	if _, err := s.reloadPolicy(); err != nil {
+		s.logStderr("%v", err)
 	}
 	// With auto-bypass enabled, check_challenge may click/run a strategy, so it
 	// is no longer a read-only tool for this server instance.
@@ -167,6 +200,7 @@ func filterToolsByToolset(all []Tool, toolset string) []Tool {
 			"extract": true, "find": true, "grep": true, "wait": true,
 			"tabs": true, "screenshot": true, "click": true, "fill": true,
 			"evaluate": true, "run_flow": true, "close_browser": true,
+			"diagnose": true, "kite_capabilities": true, "handoff": true,
 		}
 		return filterToolMap(all, keep)
 	case "scrape":
@@ -174,6 +208,7 @@ func filterToolsByToolset(all []Tool, toolset string) []Tool {
 			"navigate": true, "read": true, "extract": true, "grep": true,
 			"snapshot": true, "wait": true, "tabs": true, "list_frames": true,
 			"get_cookies": true, "run_flow": true, "close_browser": true,
+			"diagnose": true, "kite_capabilities": true, "handoff": true,
 		}
 		return filterToolMap(all, keep)
 	case "interact":
@@ -181,7 +216,7 @@ func filterToolsByToolset(all []Tool, toolset string) []Tool {
 			"navigate": true, "snapshot": true, "act": true, "click": true,
 			"fill": true, "type": true, "press_key": true, "select_option": true,
 			"fill_form": true, "wait": true, "tabs": true, "run_flow": true,
-			"close_browser": true,
+			"close_browser": true, "diagnose": true, "kite_capabilities": true, "handoff": true,
 		}
 		return filterToolMap(all, keep)
 	case "audit":
@@ -190,6 +225,7 @@ func filterToolsByToolset(all []Tool, toolset string) []Tool {
 			"list_network_requests": true, "get_network_request": true,
 			"web_vitals": true, "lighthouse_audit": true, "trace_start": true,
 			"trace_stop": true, "heap_snapshot": true, "close_browser": true,
+			"kite_capabilities": true,
 		}
 		return filterToolMap(all, keep)
 	default:
@@ -208,21 +244,21 @@ func filterToolMap(all []Tool, keep map[string]bool) []Tool {
 }
 
 func (s *Server) pathPolicy() PathPolicy {
+	root, ok := s.effectiveOutputRoot()
 	return PathPolicy{
-		Root:           s.opts.OutputDir,
+		Root:           root,
 		AllowAbsolute:  s.opts.AllowAbsolutePaths,
 		AllowOverwrite: s.opts.Overwrite,
+		Disabled:       !ok,
 	}
 }
 
 func (s *Server) profilePathPolicy() PathPolicy {
 	root := s.opts.ProfileRoot
 	if root == "" {
-		base := s.opts.OutputDir
-		if base == "" {
-			if cwd, err := os.Getwd(); err == nil {
-				base = filepath.Join(cwd, "tmp")
-			}
+		base, ok := s.effectiveOutputRoot()
+		if !ok {
+			return PathPolicy{Disabled: true}
 		}
 		if base != "" {
 			root = filepath.Join(base, "profiles")
@@ -409,8 +445,8 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 	return scanner.Err()
 }
 
-func (s *Server) handle(ctx context.Context, req request) *response {
-	resp := &response{JSONRPC: "2.0", ID: req.ID}
+func (s *Server) handle(ctx context.Context, req request) (resp *response) {
+	resp = &response{JSONRPC: "2.0", ID: req.ID}
 	switch req.Method {
 	case "initialize":
 		proto := "2024-11-05"
@@ -431,7 +467,7 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 				"prompts":   map[string]any{},
 			},
 			"serverInfo":   map[string]any{"name": s.opts.ServerName, "version": s.opts.ServerVersion},
-			"instructions": "Use navigate to open pages, snapshot or read to inspect content, and act/click/fill with [ref=eN] handles (or selector/text) to interact. File outputs are confined to --output-dir.",
+			"instructions": s.capabilitiesJSON(),
 		}
 	case "ping":
 		resp.Result = map[string]any{}
@@ -464,6 +500,19 @@ func (s *Server) handle(ctx context.Context, req request) *response {
 		}
 		if err := json.Unmarshal(req.Params, &params); err != nil {
 			resp.Error = &rpcError{Code: codeInvalidParams, Message: "invalid tools/call params: " + err.Error()}
+			break
+		}
+		started := time.Now()
+		auditSession := s.activeSessionName()
+		defer func() {
+			s.auditToolCall(params.Name, auditSession, started, resp, params.Arguments)
+		}()
+		if _, perr := s.reloadPolicy(); perr != nil {
+			resp.Result = toolError(policyDeniedError("operator policy could not be loaded: %s", scrubErrorText(perr.Error())))
+			break
+		}
+		if perr := s.checkToolPolicy(params.Name); perr != nil {
+			resp.Result = toolError(perr)
 			break
 		}
 		if tool, ok := s.toolByName(params.Name); ok {
@@ -582,6 +631,9 @@ func (s *Server) Close() error {
 		if err := b.Close(); err != nil && firstErr == nil {
 			firstErr = err
 		}
+	}
+	if s.audit != nil {
+		s.audit.close()
 	}
 	return firstErr
 }

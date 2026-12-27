@@ -360,24 +360,58 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 				return toolError(err), true, nil
 			}
 		}
-		if err := b.Route(ctx, pattern, resp); err != nil {
+		if raw, ok := args["continue_headers"]; ok && raw != nil {
+			resp.ContinueHeaders, err = decodeArg[map[string]string](args, "continue_headers")
+			if err != nil {
+				return toolError(err), true, nil
+			}
+		}
+		resp.ContinuePostData = stringOr(args, "continue_post_data", "")
+		if raw, ok := args["body_base64"]; ok && raw != nil {
+			switch v := raw.(type) {
+			case bool:
+				resp.IsBase64 = v
+			case string:
+				resp.Body = v
+				resp.IsBase64 = true
+			default:
+				return toolError(&kite.KiteError{Code: kite.ErrCodeInvalidArg, Message: "route: body_base64 must be a base64 string or boolean"}), true, nil
+			}
+		}
+		id, err := b.RouteWithID(ctx, pattern, resp)
+		if err != nil {
 			return toolError(err), true, nil
 		}
-		return toolText("Routed " + pattern), true, nil
+		payload := map[string]any{"id": id, "pattern": pattern, "message": "Routed " + pattern}
+		res := jsonText(payload)
+		res.StructuredContent = payload
+		return res, true, nil
 
 	case "list_routes":
 		b, err := s.ensureBrowser(ctx)
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return jsonText(b.RouteList()), true, nil
+		list := b.RouteList()
+		lb, mErr := json.Marshal(list)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("routes/routes-%d.json", time.Now().UnixNano()), string(lb)), true, nil
 
 	case "unroute":
 		b, err := s.ensureBrowser(ctx)
 		if err != nil {
 			return toolError(err), true, nil
 		}
+		id, _ := args["id"].(string)
 		pattern, _ := args["pattern"].(string)
+		if id != "" {
+			if err := b.UnrouteID(ctx, id); err != nil {
+				return toolError(err), true, nil
+			}
+			return toolText("Unrouted " + id), true, nil
+		}
 		if err := b.Unroute(ctx, pattern); err != nil {
 			return toolError(err), true, nil
 		}
@@ -440,7 +474,7 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		if !s.opts.IncludeSecrets {
+		if !s.includeSecrets() {
 			id = redactProfileIdentity(id)
 		}
 		return jsonText(id), true, nil
@@ -458,7 +492,7 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		if !s.opts.IncludeSecrets {
+		if !s.includeSecrets() {
 			id = redactProfileIdentity(id)
 		}
 		out, _ := args["out"].(string)
@@ -506,13 +540,17 @@ func (s *Server) callExtraState(ctx context.Context, name string, args map[strin
 			if err != nil {
 				continue
 			}
-			if !s.opts.IncludeSecrets {
+			if !s.includeSecrets() {
 				id = redactProfileIdentity(id)
 			}
 			out = append(out, profileListEntry{ProfileID: id.ProfileID, Dir: dir, Timezone: id.Timezone, Locale: id.Locale, Proxy: id.Proxy})
 		}
 		sort.Slice(out, func(i, j int) bool { return out[i].Dir < out[j].Dir })
-		return jsonText(out), true, nil
+		ob, mErr := json.Marshal(out)
+		if mErr != nil {
+			return toolError(mErr), true, nil
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("profiles/profiles-%d.json", time.Now().UnixNano()), string(ob)), true, nil
 
 	case "close_browser":
 		b := s.activeBrowser()
@@ -577,7 +615,7 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 			}
 			tabURL := tgt.URL
 			tabTitle := tgt.Title
-			if !s.opts.IncludeSecrets {
+			if !s.includeSecrets() {
 				tabURL = kite.RedactSecrets(tabURL)
 				tabTitle = kite.RedactSecrets(tabTitle)
 			}
@@ -590,12 +628,16 @@ func (s *Server) tabsTool(ctx context.Context, args map[string]any) ToolResult {
 				Owned:   tgt.Owned,
 			})
 		}
-		return jsonText(rows)
+		rb, mErr := json.Marshal(rows)
+		if mErr != nil {
+			return toolError(mErr)
+		}
+		return s.deliverTextOutput(args, fmt.Sprintf("tabs/tabs-%d.json", time.Now().UnixNano()), string(rb))
 
 	case "new":
 		url, _ := args["url"].(string)
 		if url != "" {
-			if err := validateNavigationURL(url, s.opts.AllowPrivateNet); err != nil {
+			if err := s.validateURLPolicy(url); err != nil {
 				return toolError(err)
 			}
 		}
