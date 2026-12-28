@@ -5,17 +5,33 @@ tmp/
 /uploads/
 testdata/
 kite-profile.json*
+kite-output/
+kite-downloads/
+kite-profiles/
+/profiles/
+/sessions/
+/extract-schemas/
 DevToolsActivePort
 */tmp
-# Build and test artifacts
+opencode.json
+.opencode/
+
+# Build, package and test artifacts
 /bin/
 /dist/
+node_modules/
+npm/**/node_modules/
+*.tgz
 *.exe
 *.test
 *.out
 *.prof
 *.pprof
 *.log
+*.jsonl
+*.har
+*.db
+*.sqlite*
 coverage.out
 coverage.html
 
