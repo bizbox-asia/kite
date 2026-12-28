@@ -5,6 +5,13 @@ Releases are automated via [`.github/workflows/release.yml`](.github/workflows/r
 
 ## [Unreleased]
 
+### Planned
+- **Next 20 v2 Roadmap (`docs/ROADMAP_NEXT_20_V2.md`, `#116`–`#135`)**:
+  - **Human Action & Slow Mouse (`#116`–`#121`)**: Fitts's-law Bezier pointer glide with overshoot & dwell, human press-hold click cadence, curved drag/slider motion, smooth inertial wheel scroll, human typing cadence with opt-in typo self-correction, and idle reading dwell with pointer micro-drift (`--human-profile`, `human`, `move_ms`).
+  - **Stealth & Behavioral Coherence (`#122`–`#123`)**: Deterministic per-session Canvas/WebGL/Audio/ClientRects fingerprint & locale/timezone coherence, plus `behavior_probe` telemetry checks.
+  - **Agent Flow & Smart Form (`#124`–`#130`)**: `run_flow` per-step retry/fallback & `if`/`else` branching, `fill_form` smart label/ARIA filler, `dismiss_consent`, `wait_idle`, session budget guardrails, and `parallel_tabs` worker pool.
+  - **Extract, Follow & Watch (`#131`–`#135`)**: `scroll_collect`, `follow` detail-page enrichment, `watch_extract` baseline diffing, `download_assets` bulk downloader, and safe `expr` computed field transforms.
+
 ## [0.1.5] - 2026-12-28
 
 ### Added

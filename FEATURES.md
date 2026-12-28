@@ -61,3 +61,34 @@ Kite is a browser automation and web data engine built for AI agents and automat
 - [x] **Stream-Isolated Logging & Stable Diffs:** Clear console and network logs independently and anchor snapshot diffs to stable element identities ([#76](https://github.com/bizbox-asia/kite/issues/76))
 - [x] **High-Speed Diffs & Full Route Overrides:** Optimize large-document diffing and support binary mock bodies and request header/payload overrides ([#78](https://github.com/bizbox-asia/kite/issues/78))
 - [x] **MCP Resources & Output Schemas:** Expose saved artifacts via standard `MCP Resources` (`resources/list`, `resources/read`) and publish machine-readable `outputSchema` definitions ([#79](https://github.com/bizbox-asia/kite/issues/79))
+- [x] **Agent Recovery, Diagnosis, Handoff & Policy (`v0.1.5`):** Structured `next_actions` in tool errors, `diagnose` page classifier, challenge-aware `wait` & `handoff` human-in-the-loop pause/resume, `run_flow` piping & `dry_run`, `--policy` fail-closed governance, `--audit-log`, and `kite_capabilities` ([#96](https://github.com/bizbox-asia/kite/issues/96)–[#112](https://github.com/bizbox-asia/kite/issues/112))
+
+### Next 20 (v2) — Planned ([docs/ROADMAP_NEXT_20_V2.md](docs/ROADMAP_NEXT_20_V2.md))
+
+#### Human Action & Slow Mouse
+- [ ] **Slow Bezier Mouse Glide, Overshoot & Dwell:** Fitts's-law cubic Bezier trajectories, sub-pixel jitter, overshoot/settle, and `natural`/`slow`/`careful` speed presets ([#116](https://github.com/bizbox-asia/kite/issues/116))
+- [ ] **Human Press-Hold & Click Cadence:** Natural pre-click hover pause and `mousePressed` → `mouseReleased` hold duration ([#117](https://github.com/bizbox-asia/kite/issues/117))
+- [ ] **Curved Human Drag & Slider Motion:** Curved eased drag with `grab_dwell` and `release_dwell` ([#118](https://github.com/bizbox-asia/kite/issues/118))
+- [ ] **Smooth Inertial Wheel Scrolling:** Multi-pulse decelerating `mouseWheel` bursts ([#119](https://github.com/bizbox-asia/kite/issues/119))
+- [ ] **Human Typing Cadence & Typo Correction:** Word-boundary/digraph pacing and opt-in `typo_rate` with `Backspace` correction ([#120](https://github.com/bizbox-asia/kite/issues/120))
+- [ ] **Idle Reading Dwell & Pointer Micro-Drift:** `human_pause` / `read_dwell` with subtle viewport pointer drift ([#121](https://github.com/bizbox-asia/kite/issues/121))
+
+#### Stealth & Behavioral Coherence
+- [ ] **Deterministic Fingerprint & Locale Coherence:** Session-seeded Canvas/WebGL/Audio/ClientRects noise aligned with `locale`, `timezone`, and `Intl` ([#122](https://github.com/bizbox-asia/kite/issues/122))
+- [ ] **Behavioral Telemetry & Trust Probe:** `behavior_probe` inspecting `isTrusted`, `movementX/Y` variance, and input timing entropy ([#123](https://github.com/bizbox-asia/kite/issues/123))
+
+#### Agent Flow & Smart Form
+- [ ] **Per-Step Retry & Fallback (`run_flow`):** Step-level `retry` policies and `on_error` fallback branches ([#124](https://github.com/bizbox-asia/kite/issues/124))
+- [ ] **Conditional Branching (`run_flow`):** Declarative `if`/`then`/`else` branching over `diagnose`, `extract`, or URL state ([#125](https://github.com/bizbox-asia/kite/issues/125))
+- [ ] **Smart Form Filler (`fill_form`):** Auto-match controls by label, placeholder, ARIA label, or name with validation error readback ([#126](https://github.com/bizbox-asia/kite/issues/126))
+- [ ] **Consent & Cookie Banner Auto-Dismiss:** `dismiss_consent` and optional auto-dismiss preferring reject/necessary-only buttons ([#127](https://github.com/bizbox-asia/kite/issues/127))
+- [ ] **DOM & Network Settle Wait (`wait_idle`):** Combined network quiet and DOM mutation quiet window ([#128](https://github.com/bizbox-asia/kite/issues/128))
+- [ ] **Session Budget & Token Guardrails:** Per-session `max_calls`, `max_bytes_out`, and `max_wall_ms` enforcement ([#129](https://github.com/bizbox-asia/kite/issues/129))
+- [ ] **Multi-Tab Parallel Worker Pool:** Bounded `parallel_tabs` execution with per-task error isolation ([#130](https://github.com/bizbox-asia/kite/issues/130))
+
+#### Extract, Follow & Watch
+- [ ] **Infinite Scroll Collector (`scroll_collect`):** Incremental feed scrolling, extraction, and deduplication until end-of-feed ([#131](https://github.com/bizbox-asia/kite/issues/131))
+- [ ] **Detail-Page Enrichment (`follow`):** Concurrent detail-page fetching and field merging per extracted item ([#132](https://github.com/bizbox-asia/kite/issues/132))
+- [ ] **Baseline Diff & `watch_extract`:** Compare extracted items against a `PathPolicy`-confined baseline (`added`/`removed`/`changed`) ([#133](https://github.com/bizbox-asia/kite/issues/133))
+- [ ] **Bulk Media & Asset Downloader (`download_assets`):** SSRF-checked, `PathPolicy`-confined asset downloads with SHA-256 deduplication ([#134](https://github.com/bizbox-asia/kite/issues/134))
+- [ ] **Safe `expr` Computed Field Transforms:** Declarative `concat`, `split`, `math`, `fallback`, and `regex_replace` transforms without arbitrary JS `eval` ([#135](https://github.com/bizbox-asia/kite/issues/135))

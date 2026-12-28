@@ -61,3 +61,34 @@ Kite là nền tảng tự động hóa trình duyệt và trích xuất dữ li
 - [x] **Tách biệt xóa nhật ký & đối chiếu thay đổi ổn định:** Xóa riêng nhật ký console hoặc mạng mà không mất dữ liệu luồng khác và cải thiện so sánh thay đổi trang ([#76](https://github.com/bizbox-asia/kite/issues/76))
 - [x] **Tăng tốc so sánh trang lớn & giả lập mạng đầy đủ:** Tối ưu thuật toán đối chiếu trang dài và hỗ trợ trả về dữ liệu nhị phân hoặc ghi đè tiêu đề/nội dung yêu cầu mạng ([#78](https://github.com/bizbox-asia/kite/issues/78))
 - [x] **Hỗ trợ `MCP Resources` & `OutputSchema`:** Cho phép AI client đọc trực tiếp ảnh chụp, PDF và tệp xuất ra qua giao thức chuẩn và công bố cấu trúc đầu ra rõ ràng ([#79](https://github.com/bizbox-asia/kite/issues/79))
+- [x] **Phục hồi lỗi, Chẩn đoán trang, Handoff & Policy (`v0.1.5`):** Gợi ý `next_actions` trong lỗi, công cụ `diagnose`, `wait` nhận diện CAPTCHA tiếng Việt, `handoff` chuyển giao cho người dùng xử lý, `run_flow` piping & `dry_run`, `--policy` và `--audit-log` ([#96](https://github.com/bizbox-asia/kite/issues/96)–[#112](https://github.com/bizbox-asia/kite/issues/112))
+
+### Lộ trình Next 20 (v2) — Đang lên kế hoạch ([docs/ROADMAP_NEXT_20_V2.md](docs/ROADMAP_NEXT_20_V2.md))
+
+#### Thao tác giống người & Di chuyển chuột chậm (Human Action)
+- [ ] **Di chuyển chuột Bezier chậm, Overshoot & Dwell:** Quỹ đạo Bezier bậc 3 theo định luật Fitts, rung tay tự nhiên, overshoot nhẹ và preset `natural`/`slow`/`careful` ([#116](https://github.com/bizbox-asia/kite/issues/116))
+- [ ] **Nhịp nhấn–giữ chuột tự nhiên:** Dừng hover trước khi bấm và giữ chuột `mousePressed` → `mouseReleased` theo thời lượng thực tế ([#117](https://github.com/bizbox-asia/kite/issues/117))
+- [ ] **Kéo thả đường cong (Curved Drag & Slider):** Kéo theo cung cong giảm tốc kèm `grab_dwell` và `release_dwell` ([#118](https://github.com/bizbox-asia/kite/issues/118))
+- [ ] **Cuộn chuột quán tính mượt (Inertial Scroll):** Chia thành nhiều xung `mouseWheel` giảm tốc tự nhiên ([#119](https://github.com/bizbox-asia/kite/issues/119))
+- [ ] **Nhịp gõ phím giống người & sửa lỗi gõ nhầm:** Nhịp gõ theo cụm/khoảng trắng và tùy chọn `typo_rate` tự bấm `Backspace` sửa lại ([#120](https://github.com/bizbox-asia/kite/issues/120))
+- [ ] **Tạm dừng đọc trang & Micro-drift:** Lệnh `human_pause` / `read_dwell` kèm rê chuột nhẹ tự nhiên giữa các bước ([#121](https://github.com/bizbox-asia/kite/issues/121))
+
+#### Ẩn danh & Hành vi nhất quán (Stealth)
+- [ ] **Đồng bộ Fingerprint theo Session:** Seed cố định cho Canvas/WebGL/Audio/ClientRects đồng bộ với `locale`, `timezone` và `Intl` ([#122](https://github.com/bizbox-asia/kite/issues/122))
+- [ ] **Đo lường Telemetry & Trust Probe:** `behavior_probe` kiểm tra `isTrusted`, phương sai `movementX/Y` và độ tự nhiên của thao tác ([#123](https://github.com/bizbox-asia/kite/issues/123))
+
+#### Luồng Agent & Biểu mẫu thông minh
+- [ ] **Retry theo bước & nhánh `on_error` (`run_flow`):** Chính sách `retry` và fallback cho từng bước ([#124](https://github.com/bizbox-asia/kite/issues/124))
+- [ ] **Rẽ nhánh có điều kiện (`run_flow`):** Hỗ trợ `if`/`then`/`else` theo kết quả `diagnose`, `extract` hoặc URL ([#125](https://github.com/bizbox-asia/kite/issues/125))
+- [ ] **Điền biểu mẫu thông minh (`fill_form`):** Tự khớp theo `label`, `placeholder`, `aria-label`, `name` và đọc lại lỗi validation ([#126](https://github.com/bizbox-asia/kite/issues/126))
+- [ ] **Tự đóng Banner Cookie / Consent:** `dismiss_consent` ưu tiên nút từ chối/tối thiểu và tự động gỡ popup che nút bấm ([#127](https://github.com/bizbox-asia/kite/issues/127))
+- [ ] **Chờ DOM & Network ổn định (`wait_idle`):** Chờ đồng thời hết request mạng và hết biến động DOM trong `idle_ms` ([#128](https://github.com/bizbox-asia/kite/issues/128))
+- [ ] **Giới hạn ngân sách Session (`budget`):** Chặn vòng lặp vô hạn với `max_calls`, `max_bytes_out`, `max_wall_ms` ([#129](https://github.com/bizbox-asia/kite/issues/129))
+- [ ] **Worker Pool đa tab song song (`parallel_tabs`):** Chạy nhiều tác vụ song song trên các tab giới hạn concurrency ([#130](https://github.com/bizbox-asia/kite/issues/130))
+
+#### Trích xuất, Follow & Giám sát dữ liệu
+- [ ] **Thu thập cuộn vô hạn (`scroll_collect`):** Tự cuộn feed/danh sách ảo, gộp và khử trùng lặp đến khi hết dữ liệu ([#131](https://github.com/bizbox-asia/kite/issues/131))
+- [ ] **Làm giàu trang chi tiết (`follow`):** Tự mở URL chi tiết song song từ danh sách item và gộp thêm trường ([#132](https://github.com/bizbox-asia/kite/issues/132))
+- [ ] **So sánh Baseline (`watch_extract`):** Đối chiếu dữ liệu hiện tại với bản lưu trước đó (`added`/`removed`/`changed`) ([#133](https://github.com/bizbox-asia/kite/issues/133))
+- [ ] **Tải hàng loạt Media/Asset (`download_assets`):** Tải ảnh/PDF qua SSRF guard + `PathPolicy` và khử trùng lặp SHA-256 ([#134](https://github.com/bizbox-asia/kite/issues/134))
+- [ ] **Biểu thức tính toán an toàn (`expr`):** Mini-DSL `concat`, `split`, `math`, `fallback`, `regex_replace` không dùng `eval` JS tùy ý ([#135](https://github.com/bizbox-asia/kite/issues/135))
