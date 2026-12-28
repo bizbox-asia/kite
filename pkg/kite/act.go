@@ -19,6 +19,7 @@ type ActOptions struct {
 	DiffOnly        bool
 	MaxChars        int
 	Force           bool
+	Exact           bool
 }
 
 // ActResult is the structured outcome of Page.Act.
@@ -53,9 +54,9 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 		return res, ErrPageClosed
 	}
 	switch action {
-	case "click", "fill", "press", "select", "check", "uncheck", "toggle":
+	case "click", "fill", "press", "select", "check", "uncheck", "toggle", "choose":
 	default:
-		return res, fmt.Errorf("act %q: unknown action (want click, fill, press, select, check, uncheck or toggle)", action)
+		return res, fmt.Errorf("act %q: unknown action (want click, fill, press, select, check, uncheck, toggle or choose)", action)
 	}
 	timeout := opts.Timeout
 	if timeout <= 0 {
@@ -105,6 +106,18 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 		}
 		raw, _ := json.Marshal(selected)
 		res.Result = "Selected " + string(raw)
+	case "choose":
+		if opts.Ref == "" {
+			return res, fmt.Errorf("act choose: ref is required")
+		}
+		if strings.TrimSpace(opts.Value) == "" {
+			return res, fmt.Errorf("act choose: value is required")
+		}
+		chosen, err := p.chooseOption(ctx, opts, timeout)
+		if err != nil {
+			return res, fmt.Errorf("act choose: %w", err)
+		}
+		res.Result = "Chose " + chosen
 	case "check", "uncheck", "toggle":
 		if opts.Ref == "" {
 			return res, fmt.Errorf("act %s: ref is required", action)

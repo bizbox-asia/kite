@@ -469,6 +469,18 @@ func (s *Server) handle(ctx context.Context, req request) (resp *response) {
 			"serverInfo":   map[string]any{"name": s.opts.ServerName, "version": s.opts.ServerVersion},
 			"instructions": s.capabilitiesJSON(),
 		}
+	case "server/discover":
+		resp.Result = map[string]any{
+			"protocolVersion":           "2025-06-18",
+			"supportedProtocolVersions": []string{"2024-11-05", "2025-03-26", "2025-06-18"},
+			"capabilities": map[string]any{
+				"tools":     map[string]any{},
+				"resources": map[string]any{},
+				"prompts":   map[string]any{},
+			},
+			"serverInfo":   map[string]any{"name": s.opts.ServerName, "version": s.opts.ServerVersion},
+			"instructions": s.capabilitiesJSON(),
+		}
 	case "ping":
 		resp.Result = map[string]any{}
 	case "resources/list":

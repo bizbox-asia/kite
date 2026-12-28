@@ -60,6 +60,34 @@ func applyTransforms(s string, transforms []string) string {
 			s = strings.TrimPrefix(s, strings.TrimPrefix(tr, "strip_prefix:"))
 		case strings.HasPrefix(tr, "strip_suffix:"):
 			s = strings.TrimSuffix(s, strings.TrimSuffix(tr, "strip_suffix:"))
+		case strings.HasPrefix(tr, "replace:"):
+			rest := strings.TrimPrefix(tr, "replace:")
+			if old, newVal, ok := strings.Cut(rest, ":"); ok {
+				s = strings.ReplaceAll(s, old, newVal)
+			}
+		case strings.HasPrefix(tr, "regex_replace:"):
+			rest := strings.TrimPrefix(tr, "regex_replace:")
+			if pat, repl, ok := strings.Cut(rest, ":"); ok {
+				if re, err := compileExtractRegex(pat); err == nil {
+					s = re.ReplaceAllString(s, repl)
+				}
+			}
+		case tr == "basename":
+			if idx := strings.LastIndexAny(s, `/\`); idx >= 0 {
+				s = s[idx+1:]
+			}
+		case tr == "dirname":
+			if idx := strings.LastIndexAny(s, `/\`); idx > 0 {
+				s = s[:idx]
+			}
+		case tr == "first":
+			if f := strings.Fields(s); len(f) > 0 {
+				s = f[0]
+			}
+		case tr == "last":
+			if f := strings.Fields(s); len(f) > 0 {
+				s = f[len(f)-1]
+			}
 		case strings.HasPrefix(tr, "split:"):
 			sep := strings.TrimPrefix(tr, "split:")
 			if sep != "" {

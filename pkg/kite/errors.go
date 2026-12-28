@@ -29,6 +29,7 @@ const (
 	ErrCodeHeadfulRequired      ErrorCode = "headful_required"
 	ErrCodeSchemaMismatch       ErrorCode = "schema_mismatch"
 	ErrCodeRateLimited          ErrorCode = "rate_limited"
+	ErrCodeOptionNotFound       ErrorCode = "option_not_found"
 	ErrCodeCDPError             ErrorCode = "cdp_error"
 	ErrCodeInternal             ErrorCode = "internal"
 )
@@ -55,6 +56,7 @@ func AllErrorCodes() []ErrorCode {
 		ErrCodeHeadfulRequired,
 		ErrCodeSchemaMismatch,
 		ErrCodeRateLimited,
+		ErrCodeOptionNotFound,
 		ErrCodeCDPError,
 		ErrCodeInternal,
 	}
@@ -71,7 +73,9 @@ type KiteError struct {
 	// tell which anti-bot gate was detected without re-probing the page.
 	Provider string `json:"provider,omitempty"`
 	Kind     string `json:"kind,omitempty"`
-	Err      error  `json:"-"`
+	// Candidates lists visible option labels for option_not_found errors.
+	Candidates []string `json:"candidates,omitempty"`
+	Err        error    `json:"-"`
 }
 
 func (e *KiteError) Error() string {
@@ -137,6 +141,8 @@ func ClassifyError(err error) *KiteError {
 		return &KiteError{Code: ErrCodeNavigationFailed, Message: msg, Retryable: true, Err: err}
 	case strings.Contains(lower, "429") || strings.Contains(lower, "rate limit") || strings.Contains(lower, "too many requests"):
 		return &KiteError{Code: ErrCodeRateLimited, Message: msg, Retryable: true, Err: err}
+	case strings.Contains(lower, "option_not_found") || strings.Contains(lower, "option not found"):
+		return &KiteError{Code: ErrCodeOptionNotFound, Message: msg, Retryable: false, Err: err}
 	case strings.Contains(lower, "not found"):
 		return &KiteError{Code: ErrCodeNotFound, Message: msg, Retryable: false, Err: err}
 	case strings.Contains(lower, "outside") || strings.Contains(lower, "traversal") || strings.Contains(lower, "invalid path") || strings.Contains(lower, "escape segment") || strings.Contains(lower, "symlink"):

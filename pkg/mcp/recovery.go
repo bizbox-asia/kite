@@ -61,6 +61,8 @@ func recoveryFor(ke *kite.KiteError) []recoveryAction {
 			waitSeconds = float64(ke.RetryAfterMs) / 1000
 		}
 		return []recoveryAction{{Kind: "wait", Tool: "wait", Args: map[string]any{"time": waitSeconds}, Reason: "Back off before retrying."}}
+	case kite.ErrCodeOptionNotFound:
+		return []recoveryAction{{Kind: "inspect", Reason: "Inspect the combobox and retry with one of the visible option labels or exact:true."}}
 	case kite.ErrCodeCDPError:
 		return []recoveryAction{{Kind: "refresh", Tool: "session", Args: map[string]any{"action": "list"}, Reason: "The CDP session may be unhealthy; inspect sessions and reconnect."}}
 	case kite.ErrCodeInternal:

@@ -10,11 +10,12 @@ import (
 const maxFlowSteps = 20
 
 type flowStepResult struct {
-	Index   int    `json:"index"`
-	Tool    string `json:"tool"`
-	IsError bool   `json:"is_error,omitempty"`
-	Text    string `json:"text,omitempty"`
-	Data    any    `json:"data,omitempty"`
+	Index    int    `json:"index"`
+	Tool     string `json:"tool"`
+	IsError  bool   `json:"is_error,omitempty"`
+	Text     string `json:"text,omitempty"`
+	Data     any    `json:"data,omitempty"`
+	Attempts int    `json:"attempts,omitempty"`
 }
 
 func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResult {
@@ -68,6 +69,18 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 			return toolError(tplErr)
 		}
 	}
+	cpOpts, cpErr := s.parseFlowCheckpoint(args)
+	if cpErr != nil {
+		return toolError(cpErr)
+	}
+	resumedFrom := 0
+	var loaded *flowCheckpoint
+	if loaded, _ = loadFlowCheckpoint(cpOpts); loaded != nil {
+		resumedFrom = loaded.NextStep
+		if resumedFrom > len(rawSteps) {
+			resumedFrom = len(rawSteps)
+		}
+	}
 
 	results := make([]flowStepResult, 0, len(rawSteps))
 	states := make([]flowStepState, len(rawSteps))
@@ -75,8 +88,38 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 	var finalData any
 	completed := 0
 	failed := 0
+	if loaded != nil {
+		for _, sr := range loaded.Steps {
+			if sr.Index < 0 || sr.Index >= len(rawSteps) {
+				continue
+			}
+			results = append(results, sr)
+			states[sr.Index] = flowStepState{Text: sr.Text, Data: normalizeFlowData(sr.Data)}
+		}
+		completed = loaded.Completed
+		finalText = loaded.FinalText
+		finalData = loaded.FinalData
+	}
+	saveCheckpoint := func(next int) {
+		if cpOpts == nil {
+			return
+		}
+		cp := flowCheckpoint{
+			NextStep:  next,
+			Completed: completed,
+			Steps:     results,
+			FinalText: finalText,
+			FinalData: finalData,
+		}
+		if err := saveFlowCheckpoint(cpOpts, cp); err != nil {
+			s.logStderr("run_flow checkpoint: %v", err)
+		}
+	}
 
 	for i, step := range rawSteps {
+		if i < resumedFrom {
+			continue
+		}
 		toolName, _ := step["tool"].(string)
 		if toolName == "" {
 			return toolError(fmt.Errorf("run_flow: step %d missing tool", i))
@@ -114,7 +157,8 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 			return toolError(fmt.Errorf("run_flow: step %d unknown tool %q", i, toolName))
 		}
 
-		res, rpcErr := s.callTool(ctx, toolName, stepArgs)
+		stepRetryCfg := parseStepRetry(step["retry"])
+		res, rpcErr, attempts := s.callToolWithStepRetry(ctx, toolName, stepArgs, stepRetryCfg)
 		var txt string
 		if rpcErr != nil {
 			failed++
@@ -147,6 +191,9 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 			Text:    txt,
 			Data:    res.StructuredContent,
 		}
+		if stepRetryCfg != nil || attempts > 1 {
+			sr.Attempts = attempts
+		}
 		results = append(results, sr)
 		states[i] = flowStepState{Text: txt, Data: normalizeFlowData(res.StructuredContent)}
 		if res.IsError {
@@ -163,12 +210,16 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 		completed++
 		finalText = txt
 		finalData = res.StructuredContent
+		saveCheckpoint(i + 1)
 	}
 
 	payload := map[string]any{
 		"completed": completed,
 		"failed":    failed,
 		"steps":     results,
+	}
+	if resumedFrom > 0 {
+		payload["resumed_from"] = resumedFrom
 	}
 	if finalData != nil {
 		payload["result"] = finalData
@@ -186,6 +237,7 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 		}
 		payload["outputs"] = resolved
 	}
+	saveCheckpoint(len(rawSteps))
 	if saveTo := stringArg(args, "save_to"); saveTo != "" {
 		b, mErr := json.Marshal(payload)
 		if mErr != nil {

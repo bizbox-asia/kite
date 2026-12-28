@@ -1,11 +1,16 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +18,17 @@ import (
 
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
+
+func screenshotImageSize(data []byte) (int, int) {
+	// Fast path for PNG without fully decoding pixels.
+	if len(data) >= 24 && string(data[1:4]) == "PNG" {
+		return int(binary.BigEndian.Uint32(data[16:20])), int(binary.BigEndian.Uint32(data[20:24]))
+	}
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
+		return cfg.Width, cfg.Height
+	}
+	return 0, 0
+}
 
 const maxInlineScreenshotBytes = 2 * 1024 * 1024
 
@@ -36,9 +52,9 @@ func deliverScreenshot(path string, data []byte, format string) ToolResult {
 func (s *Server) callExtraMedia(ctx context.Context, name string, args map[string]any) (ToolResult, bool, *rpcError) {
 	switch name {
 	case "screenshot":
-		name, err := argString(args, "name")
-		if err != nil {
-			return toolError(err), true, nil
+		name, _ := args["name"].(string)
+		if strings.TrimSpace(name) == "" {
+			name = fmt.Sprintf("screenshot-%d", time.Now().UnixNano())
 		}
 		p, err := s.currentPage(ctx)
 		if err != nil {
@@ -46,7 +62,18 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 		}
 		fullPage, _ := args["full_page"].(bool)
 		ref, _ := args["ref"].(string)
+		selector, _ := args["selector"].(string)
 		format, _ := args["format"].(string)
+		if format == "" {
+			if saveTo, _ := args["save_to"].(string); saveTo != "" {
+				switch strings.ToLower(filepath.Ext(saveTo)) {
+				case ".jpg", ".jpeg":
+					format = "jpeg"
+				case ".webp":
+					format = "webp"
+				}
+			}
+		}
 		if format == "" {
 			format = "png"
 		}
@@ -54,19 +81,39 @@ func (s *Server) callExtraMedia(ctx context.Context, name string, args map[strin
 		if q, ok := numberArg(args, "quality"); ok {
 			quality = int(q)
 		}
-		data, err := p.CaptureScreenshot(ctx, kite.ScreenshotOptions{FullPage: fullPage, Ref: ref, Format: format, Quality: quality})
+		data, err := p.CaptureScreenshot(ctx, kite.ScreenshotOptions{FullPage: fullPage, Ref: ref, Selector: selector, Format: format, Quality: quality})
 		if err != nil {
 			return toolError(err), true, nil
 		}
 		rel := "screenshots/" + filepath.Base(name) + "." + format
+		if saveTo, _ := args["save_to"].(string); strings.TrimSpace(saveTo) != "" {
+			rel = saveTo
+		}
 		path, err := s.pathPolicy().WriteFile(rel, data)
 		if err != nil {
 			return toolError(err), true, nil
 		}
+		var res ToolResult
 		if inline, _ := args["inline"].(bool); inline {
-			return deliverScreenshot(path, data, format), true, nil
+			res = deliverScreenshot(path, data, format)
+		} else {
+			res = toolText("Saved to " + path)
 		}
-		return toolText("Saved to " + path), true, nil
+		w, h := screenshotImageSize(data)
+		sc := map[string]any{
+			"ok":        true,
+			"data":      "",
+			"saved_to":  path,
+			"bytes":     len(data),
+			"format":    format,
+			"mime_type": "image/" + format,
+		}
+		if w > 0 && h > 0 {
+			sc["width"] = w
+			sc["height"] = h
+		}
+		res.StructuredContent = sc
+		return res, true, nil
 
 	case "pdf":
 		dir, _ := args["file_path"].(string)

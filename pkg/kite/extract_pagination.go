@@ -2,7 +2,13 @@ package kite
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 )
 
 // PaginationInfo describes detected web pagination links, cursors, and actionable refs.
@@ -168,15 +174,105 @@ const paginationScript = `(opts) => {
 
 // PaginationOptions configures multi-page crawling inside ExtractPaginated.
 type PaginationOptions struct {
-	NextSelector    string `json:"nextSelector,omitempty"`
-	RelNext         bool   `json:"relNext,omitempty"`
-	MaxPages        int    `json:"maxPages,omitempty"` // default 1, max 20
-	WaitMs          int    `json:"waitMs,omitempty"`
-	ScrollSteps     int    `json:"scrollSteps,omitempty"`
-	StopWhenEmpty   *bool  `json:"stopWhenEmpty,omitempty"`
-	StopOnSameURL   *bool  `json:"stopOnSameURL,omitempty"`
-	StopOnNoNewItem *bool  `json:"stopOnNoNewItems,omitempty"`
+	NextSelector    string                  `json:"nextSelector,omitempty"`
+	RelNext         bool                    `json:"relNext,omitempty"`
+	MaxPages        int                     `json:"maxPages,omitempty"` // default 1, max 20
+	WaitMs          int                     `json:"waitMs,omitempty"`
+	ScrollSteps     int                     `json:"scrollSteps,omitempty"`
+	StopWhenEmpty   *bool                   `json:"stopWhenEmpty,omitempty"`
+	StopOnSameURL   *bool                   `json:"stopOnSameURL,omitempty"`
+	StopOnNoNewItem *bool                   `json:"stopOnNoNewItems,omitempty"`
+	OnPageError     string                  `json:"onPageError,omitempty"` // "" / "fail" or "continue"
+	Checkpoint      *CrawlCheckpointOptions `json:"checkpoint,omitempty"`
+	StreamTo        string                  `json:"streamTo,omitempty"`
+	StreamLabel     string                  `json:"streamLabel,omitempty"`
 }
+
+// CrawlCheckpointOptions enables a resumable crawl checkpoint file.
+type CrawlCheckpointOptions struct {
+	Path   string `json:"path"`
+	Resume bool   `json:"resume,omitempty"`
+}
+
+// CrawlCheckpoint is the persisted state of a resumable paginated crawl.
+type CrawlCheckpoint struct {
+	Cursor      string   `json:"cursor"`
+	Page        int      `json:"page"`
+	SeenHashes  []string `json:"seen_hashes"`
+	WrittenPath string   `json:"written_path"`
+	Lines       int      `json:"lines"`
+}
+
+// PageError records a per-page failure during a continue-on-error crawl.
+type CrawlPageError struct {
+	URL   string `json:"url"`
+	Code  string `json:"code,omitempty"`
+	Error string `json:"error"`
+}
+
+// ExtractPaginated runs Extract across up to MaxPages (capped at 20), deduplicating items and halting on loops or challenges.
+type paginationTarget struct {
+	url           string
+	clickSelector string
+	cursor        string
+	reason        string
+}
+
+func (p *Page) nextPaginationTarget(ctx context.Context, pgOpts PaginationOptions) paginationTarget {
+	if pgOpts.RelNext {
+		if pgInfo, pgErr := p.Pagination(ctx); pgErr == nil && pgInfo.HasMore {
+			if pgInfo.NextURL != "" {
+				return paginationTarget{url: pgInfo.NextURL, cursor: pgInfo.NextURL}
+			}
+			if pgInfo.NextRef != "" {
+				return paginationTarget{clickSelector: "ref:" + pgInfo.NextRef, cursor: "ref:" + pgInfo.NextRef}
+			}
+			if pgInfo.LoadMoreRef != "" {
+				return paginationTarget{clickSelector: "ref:" + pgInfo.LoadMoreRef, cursor: "ref:" + pgInfo.LoadMoreRef}
+			}
+		}
+	}
+	if pgOpts.NextSelector != "" {
+		return paginationTarget{clickSelector: "sel:" + pgOpts.NextSelector, cursor: "click:" + pgOpts.NextSelector}
+	}
+	return paginationTarget{reason: "no_next"}
+}
+
+func (p *Page) followPaginationTarget(ctx context.Context, t paginationTarget) error {
+	if t.url != "" {
+		return p.Navigate(ctx, t.url)
+	}
+	if strings.HasPrefix(t.clickSelector, "ref:") {
+		ref := strings.TrimPrefix(t.clickSelector, "ref:")
+		if err := p.Click(ctx, ref); err != nil {
+			return err
+		}
+		_ = p.waitNavigationReady(ctx)
+		return nil
+	}
+	if strings.HasPrefix(t.clickSelector, "sel:") {
+		selector := strings.TrimPrefix(t.clickSelector, "sel:")
+		ref, err := p.ResolveTargetRef(ctx, "", selector, "")
+		if err != nil {
+			return err
+		}
+		if err := p.Click(ctx, ref); err != nil {
+			return err
+		}
+		_ = p.waitNavigationReady(ctx)
+		return nil
+	}
+	return ErrNoNext
+}
+
+var ErrNoNext = fmt.Errorf("pagination: no next target")
+
+func hashCrawlKey(k string) string {
+	sum := sha256.Sum256([]byte(k))
+	return hex.EncodeToString(sum[:])
+}
+
+const maxCheckpointSeenHashes = 50000
 
 // ExtractPaginated runs Extract across up to MaxPages (capped at 20), deduplicating items and halting on loops or challenges.
 func (p *Page) ExtractPaginated(ctx context.Context, opts ExtractOptions, pgOpts PaginationOptions) (ExtractResult, error) {
@@ -190,15 +286,120 @@ func (p *Page) ExtractPaginated(ctx context.Context, opts ExtractOptions, pgOpts
 	stopEmpty := pgOpts.StopWhenEmpty == nil || *pgOpts.StopWhenEmpty
 	stopSameURL := pgOpts.StopOnSameURL == nil || *pgOpts.StopOnSameURL
 	stopNoNew := pgOpts.StopOnNoNewItem == nil || *pgOpts.StopOnNoNewItem
+	continueOnErr := strings.EqualFold(strings.TrimSpace(pgOpts.OnPageError), "continue")
 
 	var allItems []map[string]any
 	var allTables []ExtractedTable
 	seenURLs := make(map[string]bool)
 	seenItemKeys := make(map[string]bool)
+	seenHashes := make(map[string]bool)
+	var seenHashList []string
 	dedupedCount := 0
 	pagesVisited := 0
+	completedTotal := 0
 	stoppedReason := "max_pages"
 	var challenge *ChallengeReport
+	var pageErrors []CrawlPageError
+	nextURLResult := ""
+	resumedFrom := ""
+	checkpointCursor := ""
+
+	var cpFile *CrawlCheckpoint
+	if pgOpts.Checkpoint != nil && strings.TrimSpace(pgOpts.Checkpoint.Path) != "" && pgOpts.Checkpoint.Resume {
+		if data, err := os.ReadFile(pgOpts.Checkpoint.Path); err == nil {
+			var loaded CrawlCheckpoint
+			if json.Unmarshal(data, &loaded) == nil {
+				cpFile = &loaded
+				resumedFrom = loaded.Cursor
+				completedTotal = loaded.Page
+				for _, h := range loaded.SeenHashes {
+					if h == "" || seenHashes[h] {
+						continue
+					}
+					seenHashes[h] = true
+					seenHashList = append(seenHashList, h)
+				}
+			}
+		}
+	}
+	lines := 0
+	if cpFile != nil {
+		lines = cpFile.Lines
+	}
+
+	var streamFile *os.File
+	if streamPath := strings.TrimSpace(pgOpts.StreamTo); streamPath != "" {
+		if err := os.MkdirAll(filepath.Dir(streamPath), 0o700); err != nil {
+			return ExtractResult{}, fmt.Errorf("extract stream_to: %w", err)
+		}
+		flags := os.O_CREATE | os.O_WRONLY
+		if cpFile != nil {
+			flags |= os.O_APPEND
+		} else {
+			flags |= os.O_TRUNC
+		}
+		f, err := os.OpenFile(streamPath, flags, 0o600)
+		if err != nil {
+			return ExtractResult{}, fmt.Errorf("extract stream_to: %w", err)
+		}
+		streamFile = f
+		defer func() {
+			_ = f.Sync()
+			_ = f.Close()
+		}()
+	}
+
+	writeCheckpoint := func(cursor string) {
+		if pgOpts.Checkpoint == nil || strings.TrimSpace(pgOpts.Checkpoint.Path) == "" {
+			return
+		}
+		if cursor != "" {
+			checkpointCursor = cursor
+		}
+		if len(seenHashList) > maxCheckpointSeenHashes {
+			seenHashList = append([]string(nil), seenHashList[len(seenHashList)-maxCheckpointSeenHashes:]...)
+		}
+		writtenPath := pgOpts.StreamLabel
+		if writtenPath == "" {
+			writtenPath = pgOpts.StreamTo
+		}
+		cp := CrawlCheckpoint{
+			Cursor:      checkpointCursor,
+			Page:        completedTotal,
+			SeenHashes:  append([]string(nil), seenHashList...),
+			WrittenPath: writtenPath,
+			Lines:       lines,
+		}
+		data, err := json.MarshalIndent(cp, "", "  ")
+		if err != nil {
+			return
+		}
+		cpPath := pgOpts.Checkpoint.Path
+		if err := os.MkdirAll(filepath.Dir(cpPath), 0o700); err != nil {
+			return
+		}
+		_ = os.WriteFile(cpPath, data, 0o600)
+	}
+
+	viaClick := false
+	if resumedFrom != "" {
+		if strings.HasPrefix(resumedFrom, "click:") {
+			selector := strings.TrimPrefix(resumedFrom, "click:")
+			if err := p.followPaginationTarget(ctx, paginationTarget{clickSelector: "sel:" + selector}); err != nil {
+				return ExtractResult{}, fmt.Errorf("extract resume click %q: %w", selector, err)
+			}
+			viaClick = true
+		} else if strings.HasPrefix(resumedFrom, "ref:") {
+			if err := p.followPaginationTarget(ctx, paginationTarget{clickSelector: resumedFrom}); err != nil {
+				return ExtractResult{}, fmt.Errorf("extract resume ref: %w", err)
+			}
+			viaClick = true
+		} else {
+			if err := p.Navigate(ctx, resumedFrom); err != nil {
+				return ExtractResult{}, fmt.Errorf("extract resume navigate %q: %w", resumedFrom, err)
+			}
+		}
+	}
 
 	for pageNum := 0; pageNum < maxPages; pageNum++ {
 		if ctx.Err() != nil {
@@ -214,92 +415,169 @@ func (p *Page) ExtractPaginated(ctx context.Context, opts ExtractOptions, pgOpts
 		if uv, uErr := p.evalInternal(ctx, `() => location.href`); uErr == nil {
 			_ = uv.Unmarshal(&curURL)
 		}
-		if stopSameURL && curURL != "" && seenURLs[curURL] {
+		if stopSameURL && !viaClick && curURL != "" && seenURLs[curURL] {
 			stoppedReason = "duplicate_url"
 			break
 		}
 		if curURL != "" {
 			seenURLs[curURL] = true
 		}
+		viaClick = false
 
-		stepOpts := opts
-		if pgOpts.WaitMs > 0 {
-			stepOpts.WaitMs = pgOpts.WaitMs
-		}
-		if pgOpts.ScrollSteps > 0 {
-			stepOpts.ScrollSteps = pgOpts.ScrollSteps
-		}
-		res, err := p.Extract(ctx, stepOpts)
-		if err != nil {
-			return ExtractResult{}, err
-		}
-		pagesVisited++
-		allTables = append(allTables, res.Tables...)
-
-		if stopEmpty && len(res.Items) == 0 && len(res.Tables) == 0 {
-			stoppedReason = "empty_page"
-			break
-		}
-
-		newInPage := 0
-		dedupeKeys := opts.DedupeBy
-		if len(dedupeKeys) == 0 {
-			dedupeKeys = []string{"*"}
-		}
-		for _, it := range res.Items {
-			k := buildDedupeKey(it, dedupeKeys, opts.Fields)
-			if len(opts.DedupeBy) > 0 && seenItemKeys[k] {
-				dedupedCount++
-				continue
+		pageFailed := false
+		if continueOnErr {
+			if rep, dErr := p.DetectChallenge(ctx); dErr == nil && rep.StatusCode >= 400 && rep.StatusCode != 403 {
+				code := "navigation_failed"
+				if rep.StatusCode == 404 {
+					code = string(ErrCodeNotFound)
+				} else if rep.StatusCode == 429 {
+					code = string(ErrCodeRateLimited)
+				}
+				pageErrors = append(pageErrors, CrawlPageError{
+					URL:   curURL,
+					Code:  code,
+					Error: fmt.Sprintf("HTTP %d", rep.StatusCode),
+				})
+				pagesVisited++
+				completedTotal++
+				pageFailed = true
 			}
-			if !seenItemKeys[k] {
-				newInPage++
-			}
-			seenItemKeys[k] = true
-			allItems = append(allItems, it)
 		}
-		if stopNoNew && pageNum > 0 && len(res.Items) > 0 && newInPage == 0 {
-			stoppedReason = "no_new_items"
-			break
+
+		var res ExtractResult
+		if !pageFailed {
+			stepOpts := opts
+			if pgOpts.WaitMs > 0 {
+				stepOpts.WaitMs = pgOpts.WaitMs
+			}
+			if pgOpts.ScrollSteps > 0 {
+				stepOpts.ScrollSteps = pgOpts.ScrollSteps
+			}
+			var err error
+			res, err = p.Extract(ctx, stepOpts)
+			if err != nil {
+				if !continueOnErr {
+					return ExtractResult{}, err
+				}
+				code := ""
+				if ke := ClassifyError(err); ke != nil {
+					code = string(ke.Code)
+				}
+				pageErrors = append(pageErrors, CrawlPageError{URL: curURL, Code: code, Error: err.Error()})
+				pagesVisited++
+				completedTotal++
+				pageFailed = true
+			} else {
+				pagesVisited++
+				completedTotal++
+				allTables = append(allTables, res.Tables...)
+				if stopEmpty && len(res.Items) == 0 && len(res.Tables) == 0 {
+					stoppedReason = "empty_page"
+					break
+				}
+
+				newInPage := 0
+				dedupeKeys := opts.DedupeBy
+				if len(dedupeKeys) == 0 {
+					dedupeKeys = []string{"*"}
+				}
+				for _, it := range res.Items {
+					k := buildDedupeKey(it, dedupeKeys, opts.Fields)
+					hk := hashCrawlKey(k)
+					seen := seenItemKeys[k] || seenHashes[hk]
+					if len(opts.DedupeBy) > 0 && seen {
+						dedupedCount++
+						continue
+					}
+					if !seen {
+						newInPage++
+						seenHashes[hk] = true
+						seenHashList = append(seenHashList, hk)
+					}
+					seenItemKeys[k] = true
+					allItems = append(allItems, it)
+					if streamFile != nil {
+						line, mErr := json.Marshal(it)
+						if mErr != nil {
+							return ExtractResult{}, fmt.Errorf("extract stream_to: %w", mErr)
+						}
+						if _, wErr := streamFile.Write(append(line, '\n')); wErr != nil {
+							return ExtractResult{}, fmt.Errorf("extract stream_to: %w", wErr)
+						}
+						lines++
+					}
+				}
+				if streamFile != nil {
+					if sErr := streamFile.Sync(); sErr != nil {
+						return ExtractResult{}, fmt.Errorf("extract stream_to: %w", sErr)
+					}
+				}
+				if stopNoNew && (pageNum > 0 || completedTotal-pagesVisited > 0) && len(res.Items) > 0 && newInPage == 0 {
+					stoppedReason = "no_new_items"
+					break
+				}
+			}
+		}
+
+		target := p.nextPaginationTarget(ctx, pgOpts)
+		if target.url != "" {
+			nextURLResult = target.url
 		}
 		if pageNum == maxPages-1 {
 			stoppedReason = "max_pages"
+			writeCheckpoint(target.cursor)
 			break
 		}
-
-		// Navigate to next page
-		nextURL := ""
-		if pgOpts.RelNext {
-			if pgInfo, pgErr := p.Pagination(ctx); pgErr == nil && pgInfo.HasMore && pgInfo.NextURL != "" {
-				nextURL = pgInfo.NextURL
-			}
+		if target.reason != "" {
+			stoppedReason = target.reason
+			writeCheckpoint("")
+			break
 		}
-		if nextURL != "" {
-			if stopSameURL && seenURLs[nextURL] {
+		if target.url != "" {
+			if stopSameURL && seenURLs[target.url] {
 				stoppedReason = "duplicate_url"
+				writeCheckpoint("")
 				break
 			}
-			if err := p.Navigate(ctx, nextURL); err != nil {
-				return ExtractResult{}, fmt.Errorf("extract pagination navigate %q: %w", nextURL, err)
+			if pErr := p.Navigate(ctx, target.url); pErr != nil {
+				if !continueOnErr {
+					return ExtractResult{}, fmt.Errorf("extract pagination navigate %q: %w", target.url, pErr)
+				}
+				code := ""
+				if ke := ClassifyError(pErr); ke != nil {
+					code = string(ke.Code)
+				}
+				pageErrors = append(pageErrors, CrawlPageError{URL: target.url, Code: code, Error: pErr.Error()})
+				stoppedReason = "page_error"
+				writeCheckpoint("")
+				break
 			}
+			viaClick = false
 			continue
 		}
-		if pgOpts.NextSelector != "" {
-			ref, rErr := p.ResolveTargetRef(ctx, "", pgOpts.NextSelector, "")
-			if rErr != nil {
+		if target.clickSelector != "" {
+			if pErr := p.followPaginationTarget(ctx, target); pErr != nil {
+				if !continueOnErr {
+					stoppedReason = "no_next"
+					break
+				}
+				code := ""
+				if ke := ClassifyError(pErr); ke != nil {
+					code = string(ke.Code)
+				}
+				pageErrors = append(pageErrors, CrawlPageError{URL: curURL, Code: code, Error: pErr.Error()})
 				stoppedReason = "no_next"
+				writeCheckpoint("")
 				break
 			}
-			if err := p.Click(ctx, ref); err != nil {
-				stoppedReason = "no_next"
-				break
-			}
-			_ = p.waitNavigationReady(ctx)
+			viaClick = true
 			continue
 		}
 		stoppedReason = "no_next"
+		writeCheckpoint("")
 		break
 	}
+	writeCheckpoint("")
 
 	return ExtractResult{
 		Tables:        allTables,
@@ -308,5 +586,8 @@ func (p *Page) ExtractPaginated(ctx context.Context, opts ExtractOptions, pgOpts
 		DedupedCount:  dedupedCount,
 		StoppedReason: stoppedReason,
 		Challenge:     challenge,
+		NextURL:       nextURLResult,
+		ResumedFrom:   resumedFrom,
+		PageErrors:    pageErrors,
 	}, nil
 }

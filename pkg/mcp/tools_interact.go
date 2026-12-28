@@ -460,6 +460,13 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			}
 			opts.Force = force
 		}
+		if raw, ok := args["exact"]; ok && raw != nil {
+			exact, isBool := raw.(bool)
+			if !isBool {
+				return toolError(errors.New("act: exact must be a boolean")), true, nil
+			}
+			opts.Exact = exact
+		}
 		if raw, ok := args["expect"]; ok && raw != nil {
 			exp, err := decodeArg[actExpectArg](args, "expect")
 			if err != nil {
@@ -559,6 +566,18 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 					RetryAfterMs: ke.RetryAfterMs,
 				}), true, nil
 			}
+			if ke := kite.ClassifyError(err); ke != nil && ke.Code != "" && ke.Code != kite.ErrCodeInternal {
+				return toolError(&kite.KiteError{
+					Code:         ke.Code,
+					Message:      msg,
+					Retryable:    ke.Retryable,
+					Hint:         ke.Hint,
+					RetryAfterMs: ke.RetryAfterMs,
+					Provider:     ke.Provider,
+					Kind:         ke.Kind,
+					Candidates:   ke.Candidates,
+				}), true, nil
+			}
 			return toolError(errors.New(msg)), true, nil
 		}
 		if !s.includeSecrets() {
@@ -583,8 +602,9 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			return s.batchDryRun(args), true, nil
 		}
 		type batchStep struct {
-			Tool string         `json:"tool"`
-			Args map[string]any `json:"args"`
+			Tool  string         `json:"tool"`
+			Args  map[string]any `json:"args"`
+			Retry *stepRetry     `json:"retry"`
 		}
 		steps, err := decodeArg[[]batchStep](args, "steps")
 		if err != nil {
@@ -643,7 +663,8 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			if stArgs == nil {
 				stArgs = map[string]any{}
 			}
-			r, rpcErr := s.callTool(ctx, st.Tool, stArgs)
+			stepRetryCfg := parseStepRetry(st.Retry)
+			r, rpcErr, attempts := s.callToolWithStepRetry(ctx, st.Tool, stArgs, stepRetryCfg)
 			dur := time.Since(t0).Milliseconds()
 			okStep := rpcErr == nil && !r.IsError
 			entry := map[string]any{
@@ -651,6 +672,9 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 				"tool":        st.Tool,
 				"ok":          okStep,
 				"duration_ms": dur,
+			}
+			if stepRetryCfg != nil || attempts > 1 {
+				entry["attempts"] = attempts
 			}
 			if rpcErr != nil {
 				entry["error"] = scrubErrorText(rpcErr.Message)

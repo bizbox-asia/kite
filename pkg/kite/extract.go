@@ -61,7 +61,8 @@ type ExtractField struct {
 	Ref bool `json:"ref,omitempty"`
 	// Source selects where the value comes from: "" / "dom" (default, DOM query),
 	// "json" (embedded or captured network JSON via JSONPath), "const" (literal
-	// Value) or "template" ("{field}" interpolation over sibling fields).
+	// Value), "template" ("{field}" interpolation over sibling fields) or "expr"
+	// (safe arithmetic/string expression over sibling fields).
 	Source string `json:"source,omitempty"`
 	// JSONPath is the dot/bracket path into the JSON source when Source == "json"
 	// (supports a.b[0].c and items[*].name). Empty = the whole source.
@@ -73,6 +74,9 @@ type ExtractField struct {
 	Value any `json:"value,omitempty"`
 	// Template is a "{field}" interpolation over sibling fields when Source == "template".
 	Template string `json:"template,omitempty"`
+	// Expr is a side-effect-free expression over sibling fields when Source == "expr"
+	// (arithmetic, string concatenation, comparisons, &&/||/!, ternary, pure functions).
+	Expr string `json:"expr,omitempty"`
 	// Map turns repeating sub-elements (ItemSelector, default: the field Selector)
 	// into an object with dynamic keys instead of a fixed set of field names.
 	Map bool `json:"map,omitempty"`
@@ -234,6 +238,9 @@ type ExtractResult struct {
 	Challenge        *ChallengeReport       `json:"challenge,omitempty"`
 	CacheHit         bool                   `json:"cacheHit,omitempty"`
 	Diagnostics      *ExtractDiagnostics    `json:"diagnostics,omitempty"`
+	NextURL          string                 `json:"next_url,omitempty"`
+	ResumedFrom      string                 `json:"resumed_from,omitempty"`
+	PageErrors       []CrawlPageError       `json:"page_errors,omitempty"`
 }
 
 type rawFieldMatch struct {
@@ -687,12 +694,20 @@ func validateExtractFields(fields map[string]ExtractField, depth int) error {
 	}
 	for k, f := range fields {
 		switch f.Source {
-		case "", "dom", "json", "const", "template":
+		case "", "dom", "json", "const", "template", "expr":
 		default:
 			return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q unknown source %q", k, f.Source)}
 		}
 		if f.Source == "template" && strings.TrimSpace(f.Template) == "" {
 			return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q source \"template\" requires template", k)}
+		}
+		if f.Source == "expr" {
+			if strings.TrimSpace(f.Expr) == "" {
+				return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q source \"expr\" requires expr", k)}
+			}
+			if err := validateExtractExpression(f.Expr); err != nil {
+				return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("extract: field %q invalid expr: %v", k, err)}
+			}
 		}
 		if f.Map {
 			if strings.TrimSpace(f.ItemSelector) == "" && strings.TrimSpace(f.Selector) == "" {
@@ -746,8 +761,8 @@ func processRawItem(raw map[string]rawFieldMatch, fields map[string]ExtractField
 	// Pass 1: DOM / JSON / const / map fields.
 	for _, key := range keys {
 		spec := fields[key]
-		if spec.Source == "template" {
-			continue // pass 2: templates may reference any sibling field
+		if spec.Source == "template" || spec.Source == "expr" {
+			continue // pass 2: templates/expressions may reference any sibling field
 		}
 		m := raw[key]
 		fd := diags[key]
@@ -907,7 +922,78 @@ func processRawItem(raw map[string]rawFieldMatch, fields map[string]ExtractField
 		}
 	}
 
-	// Pass 2: template fields over the fields resolved in pass 1.
+	// Pass 2a: expr fields, retried in rounds so one derived field can depend
+	// on another derived field.
+	var exprKeys []string
+	for _, key := range keys {
+		spec := fields[key]
+		if spec.Source == "expr" && !whenFalse[key] {
+			exprKeys = append(exprKeys, key)
+		}
+	}
+	exprDone := make(map[string]bool, len(exprKeys))
+	for round := 0; round < len(exprKeys); round++ {
+		progress := false
+		for _, key := range exprKeys {
+			if exprDone[key] {
+				continue
+			}
+			spec := fields[key]
+			fd := diags[key]
+			val, ok := evalExtractExpression(spec.Expr, item)
+			if !ok {
+				continue
+			}
+			if spec.Type != "" || len(spec.Transforms) > 0 || spec.Regex != "" {
+				val, ok = evalScalarSpec(exprString(val), spec, baseURI, rawClean, &fd)
+			}
+			exprDone[key] = true
+			progress = true
+			if ok {
+				fd.MatchedCount++
+				item[key] = val
+			} else {
+				fd.MissedCount++
+				if spec.Required {
+					fd.RequiredMisses++
+				}
+				switch {
+				case spec.Default != nil:
+					item[key] = spec.Default
+				case spec.NullOnMiss || spec.Type != "":
+					item[key] = nil
+				default:
+					item[key] = ""
+				}
+			}
+			diags[key] = fd
+		}
+		if !progress {
+			break
+		}
+	}
+	for _, key := range exprKeys {
+		if exprDone[key] {
+			continue
+		}
+		spec := fields[key]
+		fd := diags[key]
+		fd.MissedCount++
+		if spec.Required {
+			fd.RequiredMisses++
+		}
+		switch {
+		case spec.Default != nil:
+			item[key] = spec.Default
+		case spec.NullOnMiss || spec.Type != "":
+			item[key] = nil
+		default:
+			item[key] = ""
+		}
+		diags[key] = fd
+	}
+
+	// Pass 2b: template fields over pass 1 and expr values.
 	for _, key := range keys {
 		spec := fields[key]
 		if spec.Source != "template" || whenFalse[key] {

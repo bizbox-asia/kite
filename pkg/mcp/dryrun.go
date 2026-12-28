@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
@@ -137,8 +139,36 @@ func (s *Server) previewStepPolicy(index int, tool string, args map[string]any, 
 	if rawURL, _ := args["url"].(string); rawURL != "" {
 		if err := s.checkHostPolicy(rawURL); err != nil {
 			p.addDenial(index, tool, err)
+			return
+		}
+		if err := staticPrivateURLPolicy(rawURL, s.effectiveAllowPrivateNet()); err != nil {
+			p.addDenial(index, tool, err)
 		}
 	}
+}
+
+// staticPrivateURLPolicy mirrors validateNavigationURL's checks that require no
+// DNS lookup so dry-run previews can flag obvious loopback/private targets.
+func staticPrivateURLPolicy(raw string, allowPrivate bool) error {
+	if allowPrivate {
+		return nil
+	}
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return nil
+	}
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") ||
+		strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return ssrfPolicyError("navigation to private/local host %q is blocked (pass --allow-private-net to allow)", host)
+	}
+	if isNonCanonicalIPv4(host) {
+		return ssrfPolicyError("navigation to non-canonical IPv4 host %q is blocked (pass --allow-private-net to allow)", host)
+	}
+	if ip := net.ParseIP(host); ip != nil && isBlockedSSRFIP(ip) {
+		return ssrfPolicyError("navigation to private/loopback IP %q is blocked (pass --allow-private-net to allow)", host)
+	}
+	return nil
 }
 
 func (s *Server) batchDryRun(args map[string]any) ToolResult {

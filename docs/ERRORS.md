@@ -82,6 +82,14 @@ denied host, disallowed tool, or unsafe browser argument.
 **Next step:** do not retry. Choose an allowed target or ask the operator to
 change the policy.
 
+## option_not_found
+
+`act` with `action:"choose"` could not find an ARIA option matching `value`.
+The message and structuredContent `candidates` list the visible option labels.
+
+**Next step:** retry with one of the visible labels, or set `exact:true` when a
+unique exact match is required.
+
 ## path_rejected
 
 A file path escaped the allowed output or upload root, or a sensitive filename

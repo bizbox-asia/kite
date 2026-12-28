@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bizbox-asia/kite/pkg/kite"
@@ -224,37 +225,56 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		var res kite.ExtractResult
-		if rawPg, ok := args["pagination"]; ok && rawPg != nil {
-			pgMap, pgErr := decodeArg[map[string]any](args, "pagination")
+		if rawURLs, ok := args["urls"]; ok && rawURLs != nil {
+			urls, uErr := decodeArg[[]string](args, "urls")
+			if uErr != nil {
+				return toolError(fmt.Errorf("extract: urls: %w", uErr)), true, nil
+			}
+			if len(urls) == 0 {
+				return toolError(&kite.KiteError{Code: kite.ErrCodeInvalidArg, Message: "extract: urls must not be empty"}), true, nil
+			}
+			for _, u := range urls {
+				if vErr := s.validateURLPolicy(u); vErr != nil {
+					return toolError(vErr), true, nil
+				}
+			}
+			pgOptsPtr, pgErr := s.parsePaginationOptions(args)
 			if pgErr != nil {
-				return toolError(fmt.Errorf("extract: pagination: %w", pgErr)), true, nil
+				return toolError(pgErr), true, nil
 			}
-			var pgOpts kite.PaginationOptions
-			pgOpts.NextSelector, _ = pgMap["next_selector"].(string)
-			pgOpts.RelNext, _ = pgMap["rel_next"].(bool)
-			if mp, ok := numberArg(pgMap, "max_pages"); ok {
-				pgOpts.MaxPages = int(mp)
+			concurrency := 1
+			if n, ok := numberArg(args, "url_concurrency"); ok {
+				concurrency = int(n)
 			}
-			if cap := s.effectiveMaxPages(); cap > 0 && (pgOpts.MaxPages <= 0 || pgOpts.MaxPages > cap) {
-				pgOpts.MaxPages = cap
+			timeoutMs := 15000
+			if n, ok := numberArg(args, "per_url_timeout_ms"); ok {
+				if n <= 0 {
+					return toolError(&kite.KiteError{Code: kite.ErrCodeInvalidArg, Message: "extract: per_url_timeout_ms must be > 0"}), true, nil
+				}
+				timeoutMs = int(n)
 			}
-			if wm, ok := numberArg(pgMap, "wait_ms"); ok {
-				pgOpts.WaitMs = int(wm)
+			failFast, _ := args["fail_fast"].(bool)
+			multiRes, mErr := p.ExtractURLs(ctx, urls, opts, pgOptsPtr, kite.ExtractURLOptions{
+				Concurrency:   concurrency,
+				PerURLTimeout: time.Duration(timeoutMs) * time.Millisecond,
+				FailFast:      failFast,
+			})
+			if mErr != nil {
+				return toolError(mErr), true, nil
 			}
-			if ss, ok := numberArg(pgMap, "scroll_steps"); ok {
-				pgOpts.ScrollSteps = int(ss)
+			mb, jErr := json.Marshal(multiRes)
+			if jErr != nil {
+				return toolError(jErr), true, nil
 			}
-			if b, ok := pgMap["stop_when_empty"].(bool); ok {
-				pgOpts.StopWhenEmpty = &b
-			}
-			if b, ok := pgMap["stop_on_same_url"].(bool); ok {
-				pgOpts.StopOnSameURL = &b
-			}
-			if b, ok := pgMap["stop_on_no_new_items"].(bool); ok {
-				pgOpts.StopOnNoNewItem = &b
-			}
-			res, err = p.ExtractPaginated(ctx, opts, pgOpts)
+			out := toolText(string(mb))
+			out.StructuredContent = multiRes
+			return out, true, nil
+		}
+		var res kite.ExtractResult
+		if pgOptsPtr, pgErr := s.parsePaginationOptions(args); pgErr != nil {
+			return toolError(pgErr), true, nil
+		} else if pgOptsPtr != nil {
+			res, err = p.ExtractPaginated(ctx, opts, *pgOptsPtr)
 		} else {
 			res, err = p.Extract(ctx, opts)
 		}
@@ -393,6 +413,67 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 
 	}
 	return ToolResult{}, false, nil
+}
+
+func (s *Server) parsePaginationOptions(args map[string]any) (*kite.PaginationOptions, error) {
+	rawPg, ok := args["pagination"]
+	if !ok || rawPg == nil {
+		return nil, nil
+	}
+	pgMap, pgErr := decodeArg[map[string]any](args, "pagination")
+	if pgErr != nil {
+		return nil, fmt.Errorf("extract: pagination: %w", pgErr)
+	}
+	var pgOpts kite.PaginationOptions
+	pgOpts.NextSelector, _ = pgMap["next_selector"].(string)
+	pgOpts.RelNext, _ = pgMap["rel_next"].(bool)
+	if mp, ok := numberArg(pgMap, "max_pages"); ok {
+		pgOpts.MaxPages = int(mp)
+	}
+	if capped := s.effectiveMaxPages(); capped > 0 && (pgOpts.MaxPages <= 0 || pgOpts.MaxPages > capped) {
+		pgOpts.MaxPages = capped
+	}
+	if wm, ok := numberArg(pgMap, "wait_ms"); ok {
+		pgOpts.WaitMs = int(wm)
+	}
+	if ss, ok := numberArg(pgMap, "scroll_steps"); ok {
+		pgOpts.ScrollSteps = int(ss)
+	}
+	if b, ok := pgMap["stop_when_empty"].(bool); ok {
+		pgOpts.StopWhenEmpty = &b
+	}
+	if b, ok := pgMap["stop_on_same_url"].(bool); ok {
+		pgOpts.StopOnSameURL = &b
+	}
+	if b, ok := pgMap["stop_on_no_new_items"].(bool); ok {
+		pgOpts.StopOnNoNewItem = &b
+	}
+	pgOpts.OnPageError, _ = pgMap["on_page_error"].(string)
+	if rawCp, ok := pgMap["checkpoint"]; ok && rawCp != nil {
+		cpMap, cpErr := decodeArg[map[string]any](pgMap, "checkpoint")
+		if cpErr != nil {
+			return nil, fmt.Errorf("extract: pagination.checkpoint: %w", cpErr)
+		}
+		cpPath, _ := cpMap["path"].(string)
+		if strings.TrimSpace(cpPath) == "" {
+			return nil, errors.New("extract: pagination.checkpoint.path is required")
+		}
+		abs, pErr := s.pathPolicy().OutputPath(cpPath)
+		if pErr != nil {
+			return nil, pErr
+		}
+		resume, _ := cpMap["resume"].(bool)
+		pgOpts.Checkpoint = &kite.CrawlCheckpointOptions{Path: abs, Resume: resume}
+	}
+	if streamTo, _ := args["stream_to"].(string); strings.TrimSpace(streamTo) != "" {
+		abs, pErr := s.pathPolicy().OutputPath(streamTo)
+		if pErr != nil {
+			return nil, pErr
+		}
+		pgOpts.StreamTo = abs
+		pgOpts.StreamLabel = streamTo
+	}
+	return &pgOpts, nil
 }
 
 func parseExtractOptions(args map[string]any) (kite.ExtractOptions, error) {

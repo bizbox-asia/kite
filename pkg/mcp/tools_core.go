@@ -40,6 +40,13 @@ func toolError(err error) ToolResult {
 	if ke.Provider != "" {
 		sc["provider"] = ke.Provider
 	}
+	if len(ke.Candidates) > 0 {
+		if len(ke.Candidates) > 20 {
+			sc["candidates"] = ke.Candidates[:20]
+		} else {
+			sc["candidates"] = ke.Candidates
+		}
+	}
 	if ke.Kind != "" {
 		sc["kind"] = ke.Kind
 	}

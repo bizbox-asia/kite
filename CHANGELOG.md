@@ -5,6 +5,19 @@ Releases are automated via [`.github/workflows/release.yml`](.github/workflows/r
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-28
+
+### Added
+- **Agent recovery & diagnosis (`pkg/kite`, `pkg/mcp`)**: Structured `next_actions`/`docs_url` in every tool error, `diagnose` page-state classifier, challenge-aware `wait` with Vietnamese CAPTCHA cues, stale-ref auto-recovery (`auto_recover`, `snapshot_generation`), `wait` `min_count`/`has_jsonld`, and `handoff` human-in-the-loop tool with headful guard.
+- **Extraction upgrades (`pkg/kite`, `pkg/mcp`)**: `items_from` JSON/JSON-LD array sources, Vietnamese number/key normalizers, `when` conditional fields, field `expr` safe expression source, transforms `replace`/`regex_replace`/`basename`/`dirname`/`first`/`last`, checkpointed resumable streaming crawl (`pagination.checkpoint`, `on_page_error`, `stream_to`), and multi-URL extraction (`urls`, `url_concurrency`, `per_url_timeout_ms`, `fail_fast`, `_url`, per-URL errors).
+- **Workflow & automation**: `batch`/`run_flow` `dry_run` preview, `run_flow` step output piping (`{{steps.N.path}}`, `{{steps.last.text}}`, `outputs`), per-step retry policies, flow checkpoints (`next_step` resume without re-running completed side effects), `act {action:"choose"}` ARIA combobox support with keyboard fallback and `option_not_found` candidates.
+- **MCP output & protocol contract**: Every tool has object `outputSchema` and `structuredContent`; shared `{ok,data,...}` envelope and `save_to`/`max_inline`/`offset`/`max_chars` delivery on core/list tools; snapshot paging; `server/discover` + three protocol revisions; `kite_capabilities` and dynamic `initialize.instructions`; screenshot `selector`, custom `save_to`, dimensions and delivery metadata.
+- **Governance & security**: `--policy` fail-closed operator policy (tools/hosts/paths/secrets/limits, mtime reload), JSONL audit log (`--audit-log`, rotation, redaction), route overrides + `unroute{id}`/route IDs, subresource + `WebSocket`/`EventSource` SSRF hardening with init-script guard, and artifact memory cache bounds.
+
+### Changed
+- Extracted pagination continues on click/cookie pagination with unchanged URLs, records per-page errors, and persists dedupe hashes/lines in checkpoints.
+- README/docs regenerated for 79 MCP tools and all new flags/error codes.
+
 ## [0.1.4] - 2026-12-27
 
 ### Added

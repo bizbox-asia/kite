@@ -913,6 +913,10 @@ Input schema:
       "description": "Omit empty/null fields from extracted items",
       "type": "boolean"
     },
+    "fail_fast": {
+      "description": "Stop and return the first URL error when true (default false)",
+      "type": "boolean"
+    },
     "fields": {
       "additionalProperties": {
         "properties": {
@@ -936,6 +940,10 @@ Input schema:
               "type": "string"
             },
             "type": "array"
+          },
+          "expr": {
+            "description": "Safe expression over sibling fields when source=expr (e.g. price * qty, name + \" (\" + sku + \")\", x \u003e 10 ? \"high\" : \"low\")",
+            "type": "string"
           },
           "fields": {
             "additionalProperties": {
@@ -1031,12 +1039,13 @@ Input schema:
             "type": "array"
           },
           "source": {
-            "description": "Value origin: dom (default), json (embedded/network JSON), const, or template",
+            "description": "Value origin: dom (default), json (embedded/network JSON), const, template, or expr (safe expression over sibling fields)",
             "enum": [
               "dom",
               "json",
               "const",
-              "template"
+              "template",
+              "expr"
             ],
             "type": "string"
           },
@@ -1056,7 +1065,7 @@ Input schema:
             "type": "string"
           },
           "transforms": {
-            "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e",
+            "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, replace:\u003cold\u003e:\u003cnew\u003e, regex_replace:\u003cpattern\u003e:\u003creplacement\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e, basename, dirname, first, last",
             "items": {
               "type": "string"
             },
@@ -1290,12 +1299,38 @@ Input schema:
     "pagination": {
       "description": "Multi-page extraction options",
       "properties": {
+        "checkpoint": {
+          "additionalProperties": false,
+          "description": "Resumable crawl checkpoint file {cursor,page,seen_hashes,written_path,lines}",
+          "properties": {
+            "path": {
+              "description": "Checkpoint file path inside --output-dir",
+              "type": "string"
+            },
+            "resume": {
+              "description": "Resume from the checkpoint cursor when the file exists",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        },
         "max_pages": {
           "description": "Max pages to crawl (1..20)",
           "type": "number"
         },
         "next_selector": {
           "description": "CSS selector for next page button/link",
+          "type": "string"
+        },
+        "on_page_error": {
+          "description": "Per-page failure handling: fail (default) or continue",
+          "enum": [
+            "fail",
+            "continue"
+          ],
           "type": "string"
         },
         "rel_next": {
@@ -1324,6 +1359,10 @@ Input schema:
         }
       },
       "type": "object"
+    },
+    "per_url_timeout_ms": {
+      "description": "Per-URL timeout in ms for multi-URL extract (default 15000)",
+      "type": "number"
     },
     "result": {
       "description": "Top-level result: items (default) or shape (dynamic mapped structure in result.shape)",
@@ -1389,6 +1428,10 @@ Input schema:
       ],
       "type": "string"
     },
+    "stream_to": {
+      "description": "Append each accepted pagination item as a JSON line to this file inside --output-dir",
+      "type": "string"
+    },
     "strict_schema": {
       "description": "Return schema_mismatch error when output_schema validation fails",
       "type": "boolean"
@@ -1409,6 +1452,17 @@ Input schema:
         "raw"
       ],
       "type": "string"
+    },
+    "url_concurrency": {
+      "description": "Concurrent URLs for multi-URL extract (default 1, capped at 8)",
+      "type": "number"
+    },
+    "urls": {
+      "description": "Extract over multiple known URLs with per-URL error isolation and _url provenance",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
     },
     "validation_mode": {
       "description": "Field validation mode: partial (default) or strict",
@@ -2162,7 +2216,7 @@ Input schema:
       "type": "boolean"
     },
     "name": {
-      "description": "File name without extension",
+      "description": "File name without extension (default screenshot-\u003cunixnano\u003e)",
       "type": "string"
     },
     "quality": {
@@ -2172,11 +2226,16 @@ Input schema:
     "ref": {
       "description": "Capture only this element ref",
       "type": "string"
+    },
+    "save_to": {
+      "description": "Write the screenshot to this path inside --output-dir instead of screenshots/\u003cname\u003e.\u003cformat\u003e",
+      "type": "string"
+    },
+    "selector": {
+      "description": "Capture only the element matching this CSS selector",
+      "type": "string"
     }
   },
-  "required": [
-    "name"
-  ],
   "type": "object"
 }
 ```
@@ -3858,12 +3917,17 @@ Input schema:
         "select",
         "check",
         "uncheck",
-        "toggle"
+        "toggle",
+        "choose"
       ],
       "type": "string"
     },
     "auto_recover": {
       "description": "Re-resolve a stale ref once after re-snapshot (default true)",
+      "type": "boolean"
+    },
+    "exact": {
+      "description": "For action=choose: require an exact normalized option match (default false)",
       "type": "boolean"
     },
     "expect": {
@@ -3958,7 +4022,7 @@ Input schema:
       "type": "number"
     },
     "value": {
-      "description": "Text to fill, key to press, or option to select",
+      "description": "Text to fill, key to press, option to select, or ARIA option label to choose",
       "type": "string"
     }
   },
@@ -4586,6 +4650,24 @@ Input schema:
 ```json
 {
   "properties": {
+    "checkpoint": {
+      "additionalProperties": false,
+      "description": "Save flow progress after each step and resume from the next step (skips completed side effects)",
+      "properties": {
+        "path": {
+          "description": "Checkpoint file path inside --output-dir",
+          "type": "string"
+        },
+        "resume": {
+          "description": "Resume from the checkpoint when the file exists",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
     "dry_run": {
       "description": "Validate the plan statically without launching a browser or running steps",
       "type": "boolean"
@@ -4624,6 +4706,32 @@ Input schema:
           "args": {
             "additionalProperties": true,
             "description": "Arguments for the tool",
+            "type": "object"
+          },
+          "retry": {
+            "additionalProperties": false,
+            "description": "Per-step retry policy for transient failures",
+            "properties": {
+              "backoff_ms": {
+                "description": "Delay between attempts in ms (default 0)",
+                "maximum": 10000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "max_attempts": {
+                "description": "Total attempts including the first (default 1, max 5)",
+                "maximum": 5,
+                "minimum": 1,
+                "type": "number"
+              },
+              "retry_on": {
+                "description": "Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
             "type": "object"
           },
           "tool": {
@@ -4716,6 +4824,32 @@ Input schema:
           "args": {
             "additionalProperties": true,
             "description": "Arguments for the step tool",
+            "type": "object"
+          },
+          "retry": {
+            "additionalProperties": false,
+            "description": "Per-step retry policy for transient failures",
+            "properties": {
+              "backoff_ms": {
+                "description": "Delay between attempts in ms (default 0)",
+                "maximum": 10000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "max_attempts": {
+                "description": "Total attempts including the first (default 1, max 5)",
+                "maximum": 5,
+                "minimum": 1,
+                "type": "number"
+              },
+              "retry_on": {
+                "description": "Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              }
+            },
             "type": "object"
           },
           "tool": {

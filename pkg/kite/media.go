@@ -14,6 +14,8 @@ type ScreenshotOptions struct {
 	FullPage bool
 	// Ref captures only that element (from the latest snapshot).
 	Ref string
+	// Selector captures only the element matching this CSS selector.
+	Selector string
 	// Format is "png" (default), "jpeg" or "webp".
 	Format string
 	// Quality (0-100) applies to jpeg/webp only.
@@ -48,11 +50,19 @@ func (p *Page) CaptureScreenshot(ctx context.Context, opts ScreenshotOptions) ([
 		params["quality"] = q
 	}
 	switch {
-	case opts.Ref != "":
-		if err := p.checkRefGen(opts.Ref); err != nil {
+	case opts.Ref != "" || opts.Selector != "":
+		ref := opts.Ref
+		if ref == "" {
+			var err error
+			ref, err = p.ResolveTargetRef(ctx, "", opts.Selector, "")
+			if err != nil {
+				return nil, fmt.Errorf("screenshot selector %q: %w", opts.Selector, err)
+			}
+		}
+		if err := p.checkRefGen(ref); err != nil {
 			return nil, err
 		}
-		box, err := p.elementBox(ctx, opts.Ref)
+		box, err := p.elementBox(ctx, ref)
 		if err != nil {
 			return nil, err
 		}
