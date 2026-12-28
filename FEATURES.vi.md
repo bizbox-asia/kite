@@ -63,7 +63,7 @@ Kite là nền tảng tự động hóa trình duyệt và trích xuất dữ li
 - [x] **Hỗ trợ `MCP Resources` & `OutputSchema`:** Cho phép AI client đọc trực tiếp ảnh chụp, PDF và tệp xuất ra qua giao thức chuẩn và công bố cấu trúc đầu ra rõ ràng ([#79](https://github.com/bizbox-asia/kite/issues/79))
 - [x] **Phục hồi lỗi, Chẩn đoán trang, Handoff & Policy (`v0.1.5`):** Gợi ý `next_actions` trong lỗi, công cụ `diagnose`, `wait` nhận diện CAPTCHA tiếng Việt, `handoff` chuyển giao cho người dùng xử lý, `run_flow` piping & `dry_run`, `--policy` và `--audit-log` ([#96](https://github.com/bizbox-asia/kite/issues/96)–[#112](https://github.com/bizbox-asia/kite/issues/112))
 
-### Lộ trình Next 20 (v2) — Đang lên kế hoạch ([docs/ROADMAP_NEXT_20_V2.md](docs/ROADMAP_NEXT_20_V2.md))
+### Lộ trình phát triển ([docs/ROADMAP.vi.md](docs/ROADMAP.vi.md))
 
 #### Thao tác giống người & Di chuyển chuột chậm (Human Action)
 - [ ] **Di chuyển chuột Bezier chậm, Overshoot & Dwell:** Quỹ đạo Bezier bậc 3 theo định luật Fitts, rung tay tự nhiên, overshoot nhẹ và preset `natural`/`slow`/`careful` ([#116](https://github.com/bizbox-asia/kite/issues/116))

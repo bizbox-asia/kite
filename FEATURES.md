@@ -63,7 +63,7 @@ Kite is a browser automation and web data engine built for AI agents and automat
 - [x] **MCP Resources & Output Schemas:** Expose saved artifacts via standard `MCP Resources` (`resources/list`, `resources/read`) and publish machine-readable `outputSchema` definitions ([#79](https://github.com/bizbox-asia/kite/issues/79))
 - [x] **Agent Recovery, Diagnosis, Handoff & Policy (`v0.1.5`):** Structured `next_actions` in tool errors, `diagnose` page classifier, challenge-aware `wait` & `handoff` human-in-the-loop pause/resume, `run_flow` piping & `dry_run`, `--policy` fail-closed governance, `--audit-log`, and `kite_capabilities` ([#96](https://github.com/bizbox-asia/kite/issues/96)–[#112](https://github.com/bizbox-asia/kite/issues/112))
 
-### Next 20 (v2) — Planned ([docs/ROADMAP_NEXT_20_V2.md](docs/ROADMAP_NEXT_20_V2.md))
+### Roadmap ([docs/ROADMAP.md](docs/ROADMAP.md))
 
 #### Human Action & Slow Mouse
 - [ ] **Slow Bezier Mouse Glide, Overshoot & Dwell:** Fitts's-law cubic Bezier trajectories, sub-pixel jitter, overshoot/settle, and `natural`/`slow`/`careful` speed presets ([#116](https://github.com/bizbox-asia/kite/issues/116))
