@@ -65,7 +65,7 @@ func toolDefs() []Tool {
 		{
 			Name:        "click",
 			Description: "Click an element by ref, CSS selector, or visible text.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"ref":          stringProp("Ref from snapshot, e.g. e12"),
 				"selector":     stringProp("CSS selector fallback when ref is omitted"),
 				"text":         stringProp("Visible text fallback when ref and selector are omitted"),
@@ -77,29 +77,29 @@ func toolDefs() []Tool {
 				"modifiers":    modifierArrayProp("Modifier keys held: Alt, Control, Meta, Shift"),
 				"force":        boolProp("Skip the occlusion hit-test"),
 				"auto_recover": boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
-			}),
+			}, humanClickArgsProps())),
 		},
 		{
 			Name:        "fill",
 			Description: "Focus an input by ref, CSS selector, or visible text, select its content and insert text.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"ref":          stringProp("Ref from snapshot"),
 				"selector":     stringProp("CSS selector fallback when ref is omitted"),
 				"text":         stringProp("Visible text/label fallback when ref and selector are omitted"),
 				"value":        stringProp("Text to insert"),
 				"timeout_ms":   numberProp("Max time to wait for the element to be actionable (default 5000)"),
 				"auto_recover": boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
-			}, "value"),
+			}, humanTypingArgsProps()), "value"),
 		},
 		{
 			Name:        "type",
 			Description: "Insert text (including Unicode/IME characters) at the caret without replacing existing content. Focuses ref if provided, otherwise types into the currently focused element.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"ref":          stringProp("Optional ref from snapshot to focus before typing"),
 				"text":         stringProp("Text to insert (Unicode/IME supported)"),
 				"timeout_ms":   numberProp("Max time to wait for ref if provided (default 5000)"),
 				"auto_recover": boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
-			}, "text"),
+			}, humanTypingArgsProps()), "text"),
 		},
 		{
 			Name:        "get_attribute",
@@ -285,6 +285,16 @@ func toolDefs() []Tool {
 				"time":              numberProp("Sleep duration in seconds; cannot be combined with other wait conditions"),
 				"timeout_ms":        numberProp("Timeout for waits (default 30000)"),
 				"fail_on_challenge": boolProp("Abort the wait immediately when a CAPTCHA/anti-bot challenge is detected"),
+			}),
+		},
+		{
+			Name:         "human_pause",
+			Description:  "Pause for a jittered idle reading dwell (alias: read_dwell), optionally emitting small bounded pointer micro-drift mouseMoved events during the pause.",
+			OutputSchema: genericOutputSchema("Human pause duration and drift event count"),
+			InputSchema: objectSchema(map[string]any{
+				"min_ms": numberProp("Minimum jittered pause in ms (default 250 when both bounds are omitted)"),
+				"max_ms": numberProp("Maximum jittered pause in ms (default 800 when both bounds are omitted)"),
+				"drift":  boolProp("Emit small bounded pointer micro-drift mouseMoved events during the pause"),
 			}),
 		},
 		{
@@ -540,14 +550,14 @@ func toolDefs() []Tool {
 		{
 			Name:        "mouse",
 			Description: "Dispatch a raw mouse event at viewport coordinates.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"action":      enumProp("Mouse action", "move", "click", "down", "up"),
 				"x":           numberProp("Viewport x"),
 				"y":           numberProp("Viewport y"),
 				"button":      enumProp("Mouse button", "left", "right", "middle"),
 				"click_count": numberProp("Click count"),
 				"modifiers":   stringsArrayProp("Modifier keys held: Alt, Control, Meta, Shift"),
-			}, "x", "y"),
+			}, humanClickArgsProps()), "x", "y"),
 		},
 		{
 			Name:        "drop",
@@ -573,30 +583,30 @@ func toolDefs() []Tool {
 		{
 			Name:        "hover",
 			Description: "Move the mouse over an element by ref.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"ref":          stringProp("Ref from snapshot"),
 				"timeout_ms":   numberProp("Max time to wait for the ref to be actionable (default 5000)"),
 				"auto_recover": boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
-			}, "ref"),
+			}, humanArgsProps()), "ref"),
 		},
 		{
 			Name:        "scroll",
 			Description: "Scroll a ref into view, scroll a container ref by x/y, dispatch a mouse wheel event, or scroll the page by x/y pixels.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"ref":   stringProp("Ref to scroll into view (or container ref when x/y are also given)"),
 				"x":     numberProp("Horizontal pixels"),
 				"y":     numberProp("Vertical pixels"),
 				"wheel": boolProp("Dispatch a native mouseWheel event instead of scrollBy"),
-			}),
+			}, humanScrollArgsProps())),
 		},
 		{
 			Name:        "drag",
 			Description: "Drag from one element to another by ref.",
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"start_ref":  stringProp("Ref to drag from"),
 				"end_ref":    stringProp("Ref to drop on"),
 				"timeout_ms": numberProp("Max time to wait for refs to be actionable (default 5000)"),
-			}, "start_ref", "end_ref"),
+			}, humanDragArgsProps()), "start_ref", "end_ref"),
 		},
 		{
 			Name:        "handle_dialog",
@@ -732,7 +742,7 @@ func toolDefs() []Tool {
 			Name:         "act",
 			Description:  "Perform one action, wait for settle, optionally verify an expectation, capture a snapshot/diff and new console/network errors in one call.",
 			OutputSchema: genericOutputSchema("Action outcome, snapshot/diff, and console/network errors"),
-			InputSchema: objectSchema(map[string]any{
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"action":        enumProp("Action to perform", "click", "fill", "press", "select", "check", "uncheck", "toggle", "choose"),
 				"ref":           stringProp("Ref from snapshot"),
 				"selector":      stringProp("CSS selector fallback when ref is omitted"),
@@ -762,7 +772,7 @@ func toolDefs() []Tool {
 				"auto_recover": boolProp("Re-resolve a stale ref once after re-snapshot (default true)"),
 				"snapshot":     boolProp("Capture a fresh snapshot after the action (default true)"),
 				"max_chars":    numberProp("Truncate the returned snapshot to this many runes"),
-			}, "action"),
+			}, humanActArgsProps()), "action"),
 		},
 		{
 			Name:        "profile_create",
@@ -827,6 +837,14 @@ func toolDefs() []Tool {
 			Name:        "fingerprint_report",
 			Description: "Run stealth self-checks (navigator.webdriver, Runtime leak, UA/platform coherence) and return fingerprint + audit telemetry.",
 			InputSchema: objectSchema(outputDeliveryProps()),
+		},
+		{
+			Name:         "behavior_probe",
+			Description:  "Inspect recent mouse/key event isTrusted flags, pointer movementX/Y velocity/curvature variance, and timing entropy; return structured diagnostics and warnings if automation signals look synthetic. Read-only.",
+			OutputSchema: genericOutputSchema("Behavioral trust report: trust flags, movement/velocity/curvature variance, timing entropy, synthetic verdict and warnings"),
+			InputSchema: objectSchema(map[string]any{
+				"reset": boolProp("Clear the recorded input-event log after reading it"),
+			}),
 		},
 		{
 			Name:        "session",
@@ -896,14 +914,38 @@ func toolDefs() []Tool {
 						"properties": map[string]any{
 							"tool": stringProp("Target MCP tool name"),
 							"args": map[string]any{"type": "object", "additionalProperties": true, "description": "Arguments for the tool"},
+							"read_dwell": map[string]any{
+								"type":                 "object",
+								"description":          "Reading pause after this step (human_pause/read_dwell with optional pointer micro-drift)",
+								"additionalProperties": false,
+								"properties": map[string]any{
+									"min_ms": numberProp("Minimum jittered pause in ms (default 250)"),
+									"max_ms": numberProp("Maximum jittered pause in ms (default 800)"),
+									"drift":  boolProp("Emit small bounded pointer micro-drift events during the pause"),
+								},
+							},
 							"retry": map[string]any{
 								"type":                 "object",
 								"description":          "Per-step retry policy for transient failures",
 								"additionalProperties": false,
 								"properties": map[string]any{
-									"max_attempts": map[string]any{"type": "number", "minimum": 1, "maximum": 5, "description": "Total attempts including the first (default 1, max 5)"},
-									"backoff_ms":   map[string]any{"type": "number", "minimum": 0, "maximum": 10000, "description": "Delay between attempts in ms (default 0)"},
-									"retry_on":     stringsArrayProp("Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)"),
+									"max":          map[string]any{"type": "number", "minimum": 1, "maximum": 5, "description": "Total attempts including the first (max 5)"},
+									"max_attempts": map[string]any{"type": "number", "minimum": 1, "maximum": 5, "description": "Alias of max (total attempts including the first)"},
+									"backoff_ms":   map[string]any{"type": "number", "minimum": 0, "maximum": 10000, "description": "Delay between attempts in ms (default 0, max 10000)"},
+									"on_codes":     stringsArrayProp("Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)"),
+									"retry_on":     stringsArrayProp("Alias of on_codes"),
+								},
+							},
+							"on_error": map[string]any{
+								"type":        "array",
+								"description": "Fallback step(s) executed when retries are exhausted or the error code is not retryable",
+								"items": map[string]any{
+									"type": "object",
+									"properties": map[string]any{
+										"tool": stringProp("Target MCP tool name"),
+										"args": map[string]any{"type": "object", "additionalProperties": true, "description": "Arguments for the fallback tool"},
+									},
+									"required": []string{"tool"},
 								},
 							},
 						},
@@ -946,9 +988,11 @@ func toolDefs() []Tool {
 								"description":          "Per-step retry policy for transient failures",
 								"additionalProperties": false,
 								"properties": map[string]any{
-									"max_attempts": map[string]any{"type": "number", "minimum": 1, "maximum": 5, "description": "Total attempts including the first (default 1, max 5)"},
-									"backoff_ms":   map[string]any{"type": "number", "minimum": 0, "maximum": 10000, "description": "Delay between attempts in ms (default 0)"},
-									"retry_on":     stringsArrayProp("Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)"),
+									"max":          map[string]any{"type": "number", "minimum": 1, "maximum": 5, "description": "Total attempts including the first (max 5)"},
+									"max_attempts": map[string]any{"type": "number", "minimum": 1, "maximum": 5, "description": "Alias of max (total attempts including the first)"},
+									"backoff_ms":   map[string]any{"type": "number", "minimum": 0, "maximum": 10000, "description": "Delay between attempts in ms (default 0, max 10000)"},
+									"on_codes":     stringsArrayProp("Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)"),
+									"retry_on":     stringsArrayProp("Alias of on_codes"),
 								},
 							},
 						},
@@ -1019,6 +1063,90 @@ func modifierArrayProp(desc string) map[string]any {
 		"description": desc,
 		"items":       map[string]any{"type": "string", "enum": []string{"Alt", "Control", "Meta", "Shift"}},
 	}
+}
+
+// humanArgsProps are the per-call human-input override parameters shared by
+// click, fill, hover, drag, scroll, type, act and mouse.
+func humanArgsProps() map[string]any {
+	return map[string]any{
+		"human":         boolProp("Force human-like motion for this call (true) or instant (false); default inherits --human-input"),
+		"human_profile": enumProp("Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)", "natural", "slow", "careful"),
+		"move_ms": map[string]any{
+			"type":        "number",
+			"minimum":     0,
+			"description": "Override the total glide duration in milliseconds for this call",
+		},
+	}
+}
+
+// humanClickArgsProps are the per-call human overrides for tools that dispatch
+// clicks (click, act, mouse), including pre-click dwell and press-hold timing.
+func humanClickArgsProps() map[string]any {
+	props := humanArgsProps()
+	props["pre_click_dwell_ms"] = map[string]any{
+		"type":        "number",
+		"minimum":     0,
+		"description": "Pre-click hover pause before mousePressed in ms (profile defaults: natural 70, slow 110, careful 150)",
+	}
+	props["hold_ms"] = map[string]any{
+		"type":        "number",
+		"minimum":     0,
+		"description": "Mouse press-to-release hold duration in ms (profile defaults: natural 70, slow 90, careful 120)",
+	}
+	return props
+}
+
+// humanDragArgsProps are the per-call human overrides for drag, including
+// grab and release dwell timing.
+func humanDragArgsProps() map[string]any {
+	props := humanArgsProps()
+	props["grab_dwell_ms"] = map[string]any{
+		"type":        "number",
+		"minimum":     0,
+		"description": "Pause after mousePressed before the drag path starts in ms (profile defaults: natural 70, slow 110, careful 150)",
+	}
+	props["release_dwell_ms"] = map[string]any{
+		"type":        "number",
+		"minimum":     0,
+		"description": "Pause after the drag path before mouseReleased in ms (profile defaults: natural 70, slow 100, careful 140)",
+	}
+	return props
+}
+
+// humanScrollArgsProps are the per-call human overrides for scroll, including
+// the inertial wheel burst duration.
+func humanScrollArgsProps() map[string]any {
+	props := humanArgsProps()
+	props["duration_ms"] = map[string]any{
+		"type":        "number",
+		"minimum":     0,
+		"description": "Total human inertial wheel burst duration in ms (profile defaults: natural 420, slow 720, careful 1100)",
+	}
+	return props
+}
+
+func typoRateProp() map[string]any {
+	return map[string]any{
+		"type":        "number",
+		"minimum":     0,
+		"maximum":     1,
+		"description": "Probability (0-1) per character of a simulated typo self-corrected with Backspace; default 0 (off)",
+	}
+}
+
+// humanTypingArgsProps are the per-call human overrides for type/fill,
+// including opt-in typo self-correction.
+func humanTypingArgsProps() map[string]any {
+	props := humanArgsProps()
+	props["typo_rate"] = typoRateProp()
+	return props
+}
+
+// humanActArgsProps merges click timing overrides with fill typo controls.
+func humanActArgsProps() map[string]any {
+	props := humanClickArgsProps()
+	props["typo_rate"] = typoRateProp()
+	return props
 }
 
 func outputDeliveryProps() map[string]any {

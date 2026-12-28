@@ -68,9 +68,11 @@ type Browser struct {
 	profilePermissions  []string
 	runtimeEvents       bool
 	humanInput          bool
+	humanProfile        string
 	timezone            string
 	locale              string
 	acceptLanguage      string
+	fingerprintSeed     string
 	extraHeaders        map[string]string
 	uploadRoots         []string
 	navigateSettle      bool
@@ -103,12 +105,21 @@ type Browser struct {
 	routeDelaySem chan struct{}
 }
 
+// FingerprintSeed returns the effective deterministic per-session/profile
+// fingerprint seed used by injected Canvas/WebGL/Audio/ClientRects noise.
+func (b *Browser) FingerprintSeed() string {
+	return b.fingerprintSeed
+}
+
 // DialogPolicy controls how JavaScript dialogs are answered.
 
 func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	cfg := config{navigateSettle: true}
 	for _, o := range opts {
 		o(&cfg)
+	}
+	if _, err := HumanProfileSpecFor(cfg.humanProfile); err != nil {
+		return nil, err
 	}
 	profile, err := resolveProfileForLaunch(&cfg)
 	if err != nil {
@@ -198,9 +209,11 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	}
 	b.runtimeEvents = cfg.runtimeEvents
 	b.humanInput = cfg.humanInput
+	b.humanProfile = cfg.humanProfile
 	b.timezone = cfg.timezone
 	b.locale = cfg.locale
 	b.acceptLanguage = cfg.acceptLanguage
+	b.fingerprintSeed = resolveFingerprintSeed(cfg.fingerprintSeed, profile)
 	var profHeaders map[string]string
 	if profile != nil {
 		profHeaders = profile.Headers

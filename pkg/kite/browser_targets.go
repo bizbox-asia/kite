@@ -272,6 +272,14 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 			}{Source: runtimeFreeCaptureScript}},
 		)
 	}
+	if fpScript := b.fingerprintScript(); fpScript != "" {
+		cmds = append(cmds, attachCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
+			Source string `json:"source"`
+		}{Source: fpScript}})
+	}
+	cmds = append(cmds, attachCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
+		Source string `json:"source"`
+	}{Source: behaviorRecorderScript}})
 	if wsGuard := b.webSocketGuardScript(); wsGuard != "" {
 		cmds = append(cmds, attachCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
 			Source string `json:"source"`
@@ -282,10 +290,10 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 			TimezoneID string `json:"timezoneId"`
 		}{TimezoneID: b.timezone}})
 	}
-	if b.locale != "" {
+	if loc := effectiveLocale(b.locale, b.acceptLanguage); loc != "" {
 		cmds = append(cmds, attachCmd{method: "Emulation.setLocaleOverride", params: struct {
 			Locale string `json:"locale"`
-		}{Locale: b.locale}})
+		}{Locale: loc}})
 	}
 	if b.hardwareConcurrency > 0 {
 		cmds = append(cmds, attachCmd{method: "Emulation.setHardwareConcurrencyOverride", params: map[string]any{
@@ -371,10 +379,17 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 			return nil, err
 		}
 	}
-	acceptLang := b.acceptLanguage
-	if acceptLang == "" && b.locale != "" {
-		acceptLang = acceptLanguageForLocale(b.locale)
+	if fpScript := b.fingerprintScript(); fpScript != "" {
+		if _, err := p.Eval(ctx, fpScript); err != nil {
+			cleanupAttach()
+			return nil, err
+		}
 	}
+	if _, err := p.Eval(ctx, behaviorRecorderScript); err != nil {
+		cleanupAttach()
+		return nil, err
+	}
+	acceptLang := cdpAcceptLanguage(b.locale, b.acceptLanguage)
 	ua := b.userAgent
 	if ua == "" {
 		ua = b.cachedDefaultUA(ctx)
@@ -522,6 +537,14 @@ func (b *Browser) initializeChildSession(childSessionID, targetType string, wait
 	}
 	if targetType == "iframe" || targetType == "page" || targetType == "webview" {
 		cmds = append(cmds, childCmd{method: "Page.enable"})
+		if fpScript := b.fingerprintScript(); fpScript != "" {
+			cmds = append(cmds, childCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
+				Source string `json:"source"`
+			}{Source: fpScript}})
+		}
+		cmds = append(cmds, childCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
+			Source string `json:"source"`
+		}{Source: behaviorRecorderScript}})
 		if wsGuard := b.webSocketGuardScript(); wsGuard != "" {
 			cmds = append(cmds, childCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
 				Source string `json:"source"`
@@ -531,14 +554,11 @@ func (b *Browser) initializeChildSession(childSessionID, targetType string, wait
 	if b.timezone != "" {
 		cmds = append(cmds, childCmd{method: "Emulation.setTimezoneOverride", params: map[string]any{"timezoneId": b.timezone}})
 	}
-	if b.locale != "" {
-		cmds = append(cmds, childCmd{method: "Emulation.setLocaleOverride", params: map[string]any{"locale": b.locale}})
+	if loc := effectiveLocale(b.locale, b.acceptLanguage); loc != "" {
+		cmds = append(cmds, childCmd{method: "Emulation.setLocaleOverride", params: map[string]any{"locale": loc}})
 	}
 	ua := b.effectiveUserAgent(ctx)
-	acceptLang := b.acceptLanguage
-	if acceptLang == "" && b.locale != "" {
-		acceptLang = acceptLanguageForLocale(b.locale)
-	}
+	acceptLang := cdpAcceptLanguage(b.locale, b.acceptLanguage)
 	if ua != "" || acceptLang != "" {
 		cmds = append(cmds, childCmd{
 			method: "Network.setUserAgentOverride",

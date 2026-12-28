@@ -81,9 +81,22 @@ func TestParseMainFlagsHelpListsNewFlags(t *testing.T) {
 	if !errors.Is(err, flag.ErrHelp) {
 		t.Fatalf("parseMainFlags(--help) err = %v, want flag.ErrHelp", err)
 	}
-	for _, want := range []string{"-max-sessions", "-accept-language", "-proxy-bypass", "-allow-unsafe-args", "-profile-root", "-download-dir", "/json/version", "-policy"} {
+	for _, want := range []string{"-max-sessions", "-accept-language", "-proxy-bypass", "-allow-unsafe-args", "-profile-root", "-download-dir", "/json/version", "-policy", "-human-profile"} {
 		if !strings.Contains(stderr, want) {
 			t.Errorf("help missing %q:\n%s", want, stderr)
 		}
+	}
+}
+
+func TestParseMainFlagsHumanProfile(t *testing.T) {
+	cli, stderr, err := parseMainFlagsForTest(t, []string{"--human-input", "--human-profile", "slow"})
+	if err != nil {
+		t.Fatalf("parse --human-input --human-profile: %v (stderr=%s)", err, stderr)
+	}
+	if len(cli.options.BrowserOptions) != 2 {
+		t.Fatalf("BrowserOptions count = %d, want 2 (human-input + human-profile)", len(cli.options.BrowserOptions))
+	}
+	if _, _, err := parseMainFlagsForTest(t, []string{"--human-profile", "warp"}); err == nil {
+		t.Fatal("invalid --human-profile accepted, want parse error")
 	}
 }

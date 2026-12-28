@@ -256,14 +256,15 @@ func resolveProfileForLaunch(cfg *config) (*ProfileIdentity, error) {
 	}
 	now := time.Now().UTC()
 	created := ProfileIdentity{
-		Version:        1,
-		ProfileID:      fmt.Sprintf("profile-%d", now.UnixNano()),
-		CreatedAt:      now.Format(time.RFC3339Nano),
-		Proxy:          cfg.proxy,
-		Timezone:       cfg.timezone,
-		Locale:         cfg.locale,
-		AcceptLanguage: cfg.acceptLanguage,
-		UserAgent:      cfg.userAgent,
+		Version:         1,
+		ProfileID:       fmt.Sprintf("profile-%d", now.UnixNano()),
+		CreatedAt:       now.Format(time.RFC3339Nano),
+		Proxy:           cfg.proxy,
+		Timezone:        cfg.timezone,
+		Locale:          cfg.locale,
+		AcceptLanguage:  cfg.acceptLanguage,
+		UserAgent:       cfg.userAgent,
+		FingerprintSeed: randomFingerprintSeed(),
 	}
 	if cfg.viewportW > 0 && cfg.viewportH > 0 {
 		created.Viewport = fmt.Sprintf("%dx%d", cfg.viewportW, cfg.viewportH)

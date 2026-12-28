@@ -57,8 +57,26 @@ func (p *Page) actionCenter(ctx context.Context, ref string, timeout time.Durati
 }
 
 func (p *Page) actionCenterForce(ctx context.Context, ref string, timeout time.Duration, force bool) (float64, float64, error) {
-	if err := p.checkRefGen(ref); err != nil {
+	box, err := p.actionTargetForce(ctx, ref, timeout, force)
+	if err != nil {
 		return 0, 0, err
+	}
+	return box.X, box.Y, nil
+}
+
+// actionBox is the resolved pointer target: the actionable center plus the
+// element's bounding-box size, used for Fitts's law glide timing.
+type actionBox struct {
+	X, Y, W, H float64
+}
+
+func (p *Page) actionTarget(ctx context.Context, ref string, timeout time.Duration) (actionBox, error) {
+	return p.actionTargetForce(ctx, ref, timeout, false)
+}
+
+func (p *Page) actionTargetForce(ctx context.Context, ref string, timeout time.Duration, force bool) (actionBox, error) {
+	if err := p.checkRefGen(ref); err != nil {
+		return actionBox{}, err
 	}
 	if timeout <= 0 {
 		timeout = DefaultActionTimeout
@@ -67,43 +85,43 @@ func (p *Page) actionCenterForce(ctx context.Context, ref string, timeout time.D
 	havePrev := false
 	var prevX, prevY float64
 	for {
-		x, y, reason, err := p.elementCenter(ctx, ref, force)
+		box, reason, err := p.elementActionBox(ctx, ref, force)
 		if err != nil {
 			if isTransientCDPError(err) && !time.Now().After(deadline) {
 				select {
 				case <-ctx.Done():
-					return 0, 0, ctx.Err()
+					return actionBox{}, ctx.Err()
 				case <-time.After(50 * time.Millisecond):
 				}
 				continue
 			}
-			return 0, 0, err
+			return actionBox{}, err
 		}
 		if reason == "" {
-			if havePrev && math.Abs(x-prevX) <= 2 && math.Abs(y-prevY) <= 2 {
-				return x, y, nil
+			if havePrev && math.Abs(box.X-prevX) <= 2 && math.Abs(box.Y-prevY) <= 2 {
+				return box, nil
 			}
-			prevX, prevY, havePrev = x, y, true
+			prevX, prevY, havePrev = box.X, box.Y, true
 			if time.Now().After(deadline) {
-				return x, y, nil
+				return box, nil
 			}
 			select {
 			case <-ctx.Done():
-				return 0, 0, ctx.Err()
+				return actionBox{}, ctx.Err()
 			case <-time.After(25 * time.Millisecond):
 			}
 			continue
 		}
 		havePrev = false
 		if reason == "missing" {
-			return 0, 0, actionabilityError(ref, reason, timeout)
+			return actionBox{}, actionabilityError(ref, reason, timeout)
 		}
 		if time.Now().After(deadline) {
-			return 0, 0, actionabilityError(ref, reason, timeout)
+			return actionBox{}, actionabilityError(ref, reason, timeout)
 		}
 		select {
 		case <-ctx.Done():
-			return 0, 0, ctx.Err()
+			return actionBox{}, ctx.Err()
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
@@ -201,6 +219,12 @@ func firstTimeout(timeouts []time.Duration) time.Duration {
 // elementCenter resolves ref's center in top-level viewport coordinates,
 // accumulating iframe offsets, and reports why it is not actionable instead.
 func (p *Page) elementCenter(ctx context.Context, ref string, force bool) (float64, float64, string, error) {
+	box, reason, err := p.elementActionBox(ctx, ref, force)
+	return box.X, box.Y, reason, err
+}
+
+// elementActionBox is elementCenter plus the element's bounding-box size.
+func (p *Page) elementActionBox(ctx context.Context, ref string, force bool) (actionBox, string, error) {
 	v, err := p.evalForRef(ctx, ref, `(ref, force) => {
 		const el = window.__kite_refs && window.__kite_refs[ref];
 		if (!el || !el.isConnected) return { reason: 'missing' };
@@ -280,38 +304,41 @@ func (p *Page) elementCenter(ctx context.Context, ref string, force bool) (float
 				expected = fe;
 			}
 		}
-		return { x, y };
+		return { x, y, w: r.width, h: r.height };
 	}`, ref, force)
 	if err != nil {
-		return 0, 0, "", err
+		return actionBox{}, "", err
 	}
 	var box struct {
 		X      float64 `json:"x"`
 		Y      float64 `json:"y"`
+		W      float64 `json:"w"`
+		H      float64 `json:"h"`
 		Reason string  `json:"reason"`
 	}
 	if err := v.Unmarshal(&box); err != nil {
-		return 0, 0, "", err
+		return actionBox{}, "", err
 	}
+	res := actionBox{X: box.X, Y: box.Y, W: box.W, H: box.H}
 	if frame := p.refFrame(ref); frame != "" {
 		if box.Reason != "" {
-			return 0, 0, box.Reason, nil
+			return actionBox{}, box.Reason, nil
 		}
 		off, oerr := p.frameOffset(ctx, frame, false)
 		if oerr != nil {
-			return 0, 0, "", oerr
+			return actionBox{}, "", oerr
 		}
-		box.X += off.X
-		box.Y += off.Y
+		res.X += off.X
+		res.Y += off.Y
 		if !force {
-			reason, cerr := p.checkFramePoint(ctx, frame, box.X, box.Y)
+			reason, cerr := p.checkFramePoint(ctx, frame, res.X, res.Y)
 			if cerr != nil {
-				return 0, 0, "", cerr
+				return actionBox{}, "", cerr
 			}
 			if reason != "" {
-				return 0, 0, reason, nil
+				return actionBox{}, reason, nil
 			}
 		}
 	}
-	return box.X, box.Y, box.Reason, nil
+	return res, box.Reason, nil
 }

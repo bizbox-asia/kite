@@ -198,9 +198,9 @@ func filterToolsByToolset(all []Tool, toolset string) []Tool {
 		keep := map[string]bool{
 			"navigate": true, "snapshot": true, "act": true, "read": true,
 			"extract": true, "find": true, "grep": true, "wait": true,
-			"tabs": true, "screenshot": true, "click": true, "fill": true,
+			"human_pause": true, "tabs": true, "screenshot": true, "click": true, "fill": true,
 			"evaluate": true, "run_flow": true, "close_browser": true,
-			"diagnose": true, "kite_capabilities": true, "handoff": true,
+			"diagnose": true, "behavior_probe": true, "kite_capabilities": true, "handoff": true,
 		}
 		return filterToolMap(all, keep)
 	case "scrape":
@@ -215,8 +215,8 @@ func filterToolsByToolset(all []Tool, toolset string) []Tool {
 		keep := map[string]bool{
 			"navigate": true, "snapshot": true, "act": true, "click": true,
 			"fill": true, "type": true, "press_key": true, "select_option": true,
-			"fill_form": true, "wait": true, "tabs": true, "run_flow": true,
-			"close_browser": true, "diagnose": true, "kite_capabilities": true, "handoff": true,
+			"fill_form": true, "wait": true, "human_pause": true, "tabs": true, "run_flow": true,
+			"close_browser": true, "diagnose": true, "behavior_probe": true, "kite_capabilities": true, "handoff": true,
 		}
 		return filterToolMap(all, keep)
 	case "audit":
@@ -516,6 +516,7 @@ func (s *Server) handle(ctx context.Context, req request) (resp *response) {
 		}
 		started := time.Now()
 		auditSession := s.activeSessionName()
+		params.Name = canonicalToolName(params.Name)
 		defer func() {
 			s.auditToolCall(params.Name, auditSession, started, resp, params.Arguments)
 		}()
@@ -659,7 +660,7 @@ func (s *Server) toolTimeout(name string, args map[string]any) time.Duration {
 		base = 30 * time.Second
 	}
 	switch name {
-	case "navigate", "go_back", "go_forward", "reload", "wait", "lighthouse_audit", "screencast_stop", "trace_stop", "act", "batch",
+	case "navigate", "go_back", "go_forward", "reload", "wait", "human_pause", "lighthouse_audit", "screencast_stop", "trace_stop", "act", "batch",
 		"pdf", "heap_snapshot", "export_har", "screenshot":
 		if base < 3*time.Minute {
 			base = 3 * time.Minute

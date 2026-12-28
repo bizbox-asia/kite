@@ -5,11 +5,15 @@ Releases are automated via [`.github/workflows/release.yml`](.github/workflows/r
 
 ## [Unreleased]
 
+### Added
+- **Human input simulation (`pkg/kite`, `pkg/mcp`, #116–#121)**: Profile-driven `natural`/`slow`/`careful` human input (`--human-profile`) with Fitts's-law Bezier pointer glide, overshoot and pre-click dwell, press-hold click cadence, curved drag/grab/release timing, inertial wheel bursts, variable typing cadence with opt-in typo self-correction, and `human_pause` / `run_flow` `read_dwell` reading pauses with pointer micro-drift. Per-call MCP overrides (`human`, `move_ms`, `pre_click_dwell_ms`, `hold_ms`, `grab_dwell_ms`, `release_dwell_ms`, `typo_rate`).
+- **Stealth coherence & behavior probe (`pkg/kite`, `pkg/mcp`, #122–#123)**: Deterministic per-session/profile-seed Canvas/WebGL/Audio/ClientRects noise aligned with `locale`, `timezone`, `Intl`, and `Accept-Language`; `behavior_probe` MCP tool and `FingerprintReport.Behavior` telemetry inspecting `isTrusted`, pointer velocity/curvature variance, and timing entropy with synthetic-automation warnings.
+- **Flow retry policy & fallback (`pkg/mcp`, #124)**: `run_flow` per-step `retry: {max, backoff_ms, on_codes}` (legacy `max_attempts`/`retry_on` aliases retained) with bounded backoff, code-matched retries, and `on_error` fallback steps plus dry-run validation; matching alias support in `batch`.
+- **MCP surface**: `human_pause` and `behavior_probe` tools added (81 tools total); README and `docs/TOOLS.md` regenerated.
+
 ### Planned
 - **Roadmap (`docs/ROADMAP.md`, `#116`–`#135`)**:
-  - **Human Action & Slow Mouse (`#116`–`#121`)**: Fitts's-law Bezier pointer glide with overshoot & dwell, human press-hold click cadence, curved drag/slider motion, smooth inertial wheel scroll, human typing cadence with opt-in typo self-correction, and idle reading dwell with pointer micro-drift (`--human-profile`, `human`, `move_ms`).
-  - **Stealth & Behavioral Coherence (`#122`–`#123`)**: Deterministic per-session Canvas/WebGL/Audio/ClientRects fingerprint & locale/timezone coherence, plus `behavior_probe` telemetry checks.
-  - **Agent Flow & Smart Form (`#124`–`#130`)**: `run_flow` per-step retry/fallback & `if`/`else` branching, `fill_form` smart label/ARIA filler, `dismiss_consent`, `wait_idle`, session budget guardrails, and `parallel_tabs` worker pool.
+  - **Agent Flow & Smart Form (`#125`–`#130`)**: `if`/`else` branching, `fill_form` smart label/ARIA filler, `dismiss_consent`, `wait_idle`, session budget guardrails, and `parallel_tabs` worker pool.
   - **Extract, Follow & Watch (`#131`–`#135`)**: `scroll_collect`, `follow` detail-page enrichment, `watch_extract` baseline diffing, `download_assets` bulk downloader, and safe `expr` computed field transforms.
 
 ## [0.1.5] - 2026-12-28

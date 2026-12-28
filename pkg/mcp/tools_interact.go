@@ -107,13 +107,17 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if err != nil {
 			return toolError(err), true, nil
 		}
+		human, err := parseHumanArgs(args)
+		if err != nil {
+			return toolError(err), true, nil
+		}
 		if ref != "" {
 			autoRecover := autoRecoverArg(args)
 			_, rec, err := runWithRefRecovery(ctx, p, ref, autoRecover, func(r string) error {
 				if timeout > 0 {
-					return p.Type(ctx, r, text, timeout)
+					return p.TypeWith(ctx, r, text, human, timeout)
 				}
-				return p.Type(ctx, r, text)
+				return p.TypeWith(ctx, r, text, human)
 			})
 			if err != nil {
 				return toolError(err), true, nil
@@ -126,9 +130,9 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			return res, true, nil
 		}
 		if timeout > 0 {
-			err = p.Type(ctx, ref, text, timeout)
+			err = p.TypeWith(ctx, ref, text, human, timeout)
 		} else {
-			err = p.Type(ctx, ref, text)
+			err = p.TypeWith(ctx, ref, text, human)
 		}
 		if err != nil {
 			return toolError(err), true, nil
@@ -191,10 +195,32 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 				return toolError(err), true, nil
 			}
 		}
+		human, err := parseHumanArgs(args)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		m.Human = human
 		if err := p.Mouse(ctx, m); err != nil {
 			return toolError(err), true, nil
 		}
 		return toolText(fmt.Sprintf("Mouse %s at %.0f,%.0f", m.Action, x, y)), true, nil
+
+	case "human_pause":
+		p, err := s.currentPage(ctx)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		opts, err := parseHumanPauseArgs(args)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		res, err := p.HumanPause(ctx, opts)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		out := jsonText(res)
+		out.StructuredContent = res
+		return out, true, nil
 
 	case "hover":
 		ref, err := argString(args, "ref")
@@ -209,8 +235,12 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
 			timeout = append(timeout, time.Duration(ms)*time.Millisecond)
 		}
+		human, err := parseHumanArgs(args)
+		if err != nil {
+			return toolError(err), true, nil
+		}
 		usedRef, rec, err := runWithRefRecovery(ctx, p, ref, autoRecoverArg(args), func(r string) error {
-			return p.Hover(ctx, r, timeout...)
+			return p.HoverWith(ctx, r, human, timeout...)
 		})
 		if err != nil {
 			return toolError(err), true, nil
@@ -304,25 +334,29 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if err != nil {
 			return toolError(err), true, nil
 		}
+		human, err := parseHumanArgs(args)
+		if err != nil {
+			return toolError(err), true, nil
+		}
 		ref, _ := args["ref"].(string)
 		x, hasX := numberArg(args, "x")
 		y, hasY := numberArg(args, "y")
 		wheel, _ := args["wheel"].(bool)
 		switch {
 		case wheel:
-			if err := p.Wheel(ctx, 0, 0, x, y); err != nil {
+			if err := p.WheelWith(ctx, 0, 0, x, y, human); err != nil {
 				return toolError(err), true, nil
 			}
 		case ref != "" && (hasX || hasY):
-			if err := p.ScrollContainer(ctx, ref, x, y); err != nil {
+			if err := p.ScrollContainerWith(ctx, ref, x, y, human); err != nil {
 				return toolError(err), true, nil
 			}
 		case ref != "":
-			if err := p.ScrollIntoView(ctx, ref); err != nil {
+			if err := p.ScrollIntoViewWith(ctx, ref, human); err != nil {
 				return toolError(err), true, nil
 			}
 		default:
-			if err := p.ScrollBy(ctx, x, y); err != nil {
+			if err := p.ScrollByWith(ctx, x, y, human); err != nil {
 				return toolError(err), true, nil
 			}
 		}
@@ -345,7 +379,11 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
 			timeout = append(timeout, time.Duration(ms)*time.Millisecond)
 		}
-		if err := p.Drag(ctx, start, end, timeout...); err != nil {
+		human, err := parseHumanArgs(args)
+		if err != nil {
+			return toolError(err), true, nil
+		}
+		if err := p.DragWith(ctx, start, end, human, timeout...); err != nil {
 			return toolError(err), true, nil
 		}
 		return toolText("Dragged"), true, nil
@@ -444,6 +482,11 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		var opts kite.ActOptions
 		opts.Ref, _ = args["ref"].(string)
 		opts.Value, _ = args["value"].(string)
+		human, hErr := parseHumanArgs(args)
+		if hErr != nil {
+			return toolError(hErr), true, nil
+		}
+		opts.Human = human
 		selArg, _ := args["selector"].(string)
 		textArg, _ := args["text"].(string)
 		if opts.Ref == "" && (selArg != "" || textArg != "") {
@@ -637,6 +680,9 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		for i, st := range steps {
 			if !allowed[st.Tool] {
 				return toolError(&kite.KiteError{Code: kite.ErrCodeInvalidArg, Message: fmt.Sprintf("batch: step %d tool %q is not allowed", i, st.Tool)}), true, nil
+			}
+			if rErr := validateStepRetry(st.Retry); rErr != nil {
+				return toolError(fmt.Errorf("batch: step %d retry: %w", i, rErr)), true, nil
 			}
 			tl, ok := s.toolByName(st.Tool)
 			if !ok {

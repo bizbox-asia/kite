@@ -275,6 +275,7 @@ type AuditManifest struct {
 	Timestamp            string `json:"timestamp"`
 	RuntimeEventsEnabled bool   `json:"runtime_events_enabled"`
 	HumanInput           bool   `json:"human_input"`
+	FingerprintSeed      string `json:"fingerprint_seed,omitempty"`
 	TimezoneOverride     string `json:"timezone_override,omitempty"`
 	LocaleOverride       string `json:"locale_override,omitempty"`
 }
@@ -282,25 +283,30 @@ type AuditManifest struct {
 // FingerprintReport combines CheckStealth with navigator/screen/WebGL/Intl
 // fingerprint telemetry and the browser audit manifest.
 type FingerprintReport struct {
-	Stealth             StealthReport `json:"stealth"`
-	Timezone            string        `json:"timezone"`
-	Locale              string        `json:"locale"`
-	HardwareConcurrency int           `json:"hardware_concurrency"`
-	DeviceMemory        float64       `json:"device_memory,omitempty"`
-	ScreenWidth         int           `json:"screen_width"`
-	ScreenHeight        int           `json:"screen_height"`
-	DPR                 float64       `json:"dpr"`
-	WebGLVendor         string        `json:"webgl_vendor,omitempty"`
-	WebGLRenderer       string        `json:"webgl_renderer,omitempty"`
-	PluginsCount        int           `json:"plugins_count"`
-	HeadlessUA          bool          `json:"headless_ua"`
-	Audit               AuditManifest `json:"audit"`
+	Stealth             StealthReport  `json:"stealth"`
+	Behavior            BehaviorReport `json:"behavior"`
+	Timezone            string         `json:"timezone"`
+	Locale              string         `json:"locale"`
+	HardwareConcurrency int            `json:"hardware_concurrency"`
+	DeviceMemory        float64        `json:"device_memory,omitempty"`
+	ScreenWidth         int            `json:"screen_width"`
+	ScreenHeight        int            `json:"screen_height"`
+	DPR                 float64        `json:"dpr"`
+	WebGLVendor         string         `json:"webgl_vendor,omitempty"`
+	WebGLRenderer       string         `json:"webgl_renderer,omitempty"`
+	PluginsCount        int            `json:"plugins_count"`
+	HeadlessUA          bool           `json:"headless_ua"`
+	Audit               AuditManifest  `json:"audit"`
 }
 
 // FingerprintReport collects stealth, environment, and audit telemetry for the
 // current page.
 func (p *Page) FingerprintReport(ctx context.Context) (FingerprintReport, error) {
 	stealth, err := p.CheckStealth(ctx)
+	if err != nil {
+		return FingerprintReport{}, err
+	}
+	behavior, err := p.BehaviorProbe(ctx)
 	if err != nil {
 		return FingerprintReport{}, err
 	}
@@ -350,6 +356,7 @@ func (p *Page) FingerprintReport(ctx context.Context) (FingerprintReport, error)
 	}
 	return FingerprintReport{
 		Stealth:             stealth,
+		Behavior:            behavior,
 		Timezone:            env.Timezone,
 		Locale:              env.Locale,
 		HardwareConcurrency: env.HC,
@@ -365,8 +372,9 @@ func (p *Page) FingerprintReport(ctx context.Context) (FingerprintReport, error)
 			Timestamp:            time.Now().UTC().Format(time.RFC3339Nano),
 			RuntimeEventsEnabled: p.b.RuntimeEventsEnabled(),
 			HumanInput:           p.b.humanInput,
+			FingerprintSeed:      p.b.fingerprintSeed,
 			TimezoneOverride:     p.b.timezone,
-			LocaleOverride:       p.b.locale,
+			LocaleOverride:       effectiveLocale(p.b.locale, p.b.acceptLanguage),
 		},
 	}, nil
 }

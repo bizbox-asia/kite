@@ -153,7 +153,7 @@ func (p *Page) chooseOption(ctx context.Context, opts ActOptions, timeout time.D
 	if strings.TrimSpace(opts.Value) == "" {
 		return "", fmt.Errorf("value is required")
 	}
-	if err := p.ClickWith(ctx, opts.Ref, ClickOptions{Force: opts.Force}, timeout); err != nil {
+	if err := p.ClickWith(ctx, opts.Ref, ClickOptions{Force: opts.Force, Human: opts.Human}, timeout); err != nil {
 		return "", err
 	}
 	deadline := time.Now().Add(timeout)

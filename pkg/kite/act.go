@@ -20,6 +20,7 @@ type ActOptions struct {
 	MaxChars        int
 	Force           bool
 	Exact           bool
+	Human           *HumanOptions
 }
 
 // ActResult is the structured outcome of Page.Act.
@@ -71,7 +72,7 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 		if opts.Ref == "" {
 			return res, fmt.Errorf("act click: ref is required")
 		}
-		if err := p.ClickWith(ctx, opts.Ref, ClickOptions{Force: opts.Force}, timeout); err != nil {
+		if err := p.ClickWith(ctx, opts.Ref, ClickOptions{Force: opts.Force, Human: opts.Human}, timeout); err != nil {
 			return res, fmt.Errorf("act click: %w", err)
 		}
 		res.Result = "Clicked " + opts.Ref
@@ -79,7 +80,7 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 		if opts.Ref == "" {
 			return res, fmt.Errorf("act fill: ref is required")
 		}
-		if err := p.Fill(ctx, opts.Ref, opts.Value, timeout); err != nil {
+		if err := p.FillWith(ctx, opts.Ref, opts.Value, opts.Human, timeout); err != nil {
 			return res, fmt.Errorf("act fill: %w", err)
 		}
 		res.Result = "Filled " + opts.Ref
@@ -146,7 +147,7 @@ func (p *Page) Act(ctx context.Context, action string, opts ActOptions) (ActResu
 		}
 		needClick := action == "toggle" || (action == "check" && !state.Checked) || (action == "uncheck" && state.Checked)
 		if needClick {
-			if err := p.ClickWith(ctx, opts.Ref, ClickOptions{Force: opts.Force}, timeout); err != nil {
+			if err := p.ClickWith(ctx, opts.Ref, ClickOptions{Force: opts.Force, Human: opts.Human}, timeout); err != nil {
 				return res, fmt.Errorf("act %s: %w", action, err)
 			}
 			if action == "check" || action == "uncheck" {

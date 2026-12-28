@@ -141,6 +141,7 @@ func (s *Server) acquireSessionToolLock(ctx context.Context) (func(), error) {
 }
 
 func (s *Server) callTool(ctx context.Context, name string, args map[string]any) (res ToolResult, rpcErr *rpcError) {
+	name = canonicalToolName(name)
 	defer func() {
 		if rpcErr == nil && !res.IsError && res.StructuredContent == nil {
 			res.StructuredContent = envelopeForResult(res)
@@ -602,6 +603,11 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if oy, ok := numberArg(args, "offset_y"); ok {
 			opts.OffsetY = oy
 		}
+		human, hErr := parseHumanArgs(args)
+		if hErr != nil {
+			return toolError(hErr), nil
+		}
+		opts.Human = human
 		usedRef, rec, err := runWithRefRecovery(ctx, p, ref, autoRecoverArg(args), func(r string) error {
 			return p.ClickWith(ctx, r, opts, timeout...)
 		})
@@ -641,8 +647,12 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		if ms, ok := numberArg(args, "timeout_ms"); ok && ms > 0 {
 			timeout = append(timeout, time.Duration(ms)*time.Millisecond)
 		}
+		human, hErr := parseHumanArgs(args)
+		if hErr != nil {
+			return toolError(hErr), nil
+		}
 		usedRef, rec, err := runWithRefRecovery(ctx, p, ref, autoRecoverArg(args), func(r string) error {
-			return p.Fill(ctx, r, value, timeout...)
+			return p.FillWith(ctx, r, value, human, timeout...)
 		})
 		if err != nil {
 			return toolError(err), nil

@@ -1,6 +1,6 @@
 # Kite MCP Tools
 
-Total: 79 tools.
+Total: 81 tools.
 
 ### `navigate`
 
@@ -392,6 +392,24 @@ Input schema:
       "description": "Skip the occlusion hit-test",
       "type": "boolean"
     },
+    "hold_ms": {
+      "description": "Mouse press-to-release hold duration in ms (profile defaults: natural 70, slow 90, careful 120)",
+      "minimum": 0,
+      "type": "number"
+    },
+    "human": {
+      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "type": "boolean"
+    },
+    "human_profile": {
+      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "enum": [
+        "natural",
+        "slow",
+        "careful"
+      ],
+      "type": "string"
+    },
     "modifiers": {
       "description": "Modifier keys held: Alt, Control, Meta, Shift",
       "items": {
@@ -405,12 +423,22 @@ Input schema:
       },
       "type": "array"
     },
+    "move_ms": {
+      "description": "Override the total glide duration in milliseconds for this call",
+      "minimum": 0,
+      "type": "number"
+    },
     "offset_x": {
       "description": "Horizontal offset in pixels from element center",
       "type": "number"
     },
     "offset_y": {
       "description": "Vertical offset in pixels from element center",
+      "type": "number"
+    },
+    "pre_click_dwell_ms": {
+      "description": "Pre-click hover pause before mousePressed in ms (profile defaults: natural 70, slow 110, careful 150)",
+      "minimum": 0,
       "type": "number"
     },
     "ref": {
@@ -458,6 +486,24 @@ Input schema:
       "description": "Re-resolve a stale ref once after re-snapshot (default true)",
       "type": "boolean"
     },
+    "human": {
+      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "type": "boolean"
+    },
+    "human_profile": {
+      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "enum": [
+        "natural",
+        "slow",
+        "careful"
+      ],
+      "type": "string"
+    },
+    "move_ms": {
+      "description": "Override the total glide duration in milliseconds for this call",
+      "minimum": 0,
+      "type": "number"
+    },
     "ref": {
       "description": "Ref from snapshot",
       "type": "string"
@@ -472,6 +518,12 @@ Input schema:
     },
     "timeout_ms": {
       "description": "Max time to wait for the element to be actionable (default 5000)",
+      "type": "number"
+    },
+    "typo_rate": {
+      "description": "Probability (0-1) per character of a simulated typo self-corrected with Backspace; default 0 (off)",
+      "maximum": 1,
+      "minimum": 0,
       "type": "number"
     },
     "value": {
@@ -510,6 +562,24 @@ Input schema:
       "description": "Re-resolve a stale ref once after re-snapshot (default true)",
       "type": "boolean"
     },
+    "human": {
+      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "type": "boolean"
+    },
+    "human_profile": {
+      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "enum": [
+        "natural",
+        "slow",
+        "careful"
+      ],
+      "type": "string"
+    },
+    "move_ms": {
+      "description": "Override the total glide duration in milliseconds for this call",
+      "minimum": 0,
+      "type": "number"
+    },
     "ref": {
       "description": "Optional ref from snapshot to focus before typing",
       "type": "string"
@@ -520,6 +590,12 @@ Input schema:
     },
     "timeout_ms": {
       "description": "Max time to wait for ref if provided (default 5000)",
+      "type": "number"
+    },
+    "typo_rate": {
+      "description": "Probability (0-1) per character of a simulated typo self-corrected with Backspace; default 0 (off)",
+      "maximum": 1,
+      "minimum": 0,
       "type": "number"
     }
   },
@@ -1683,6 +1759,43 @@ Output schema:
 ```json
 {
   "description": "wait structured output",
+  "type": "object"
+}
+```
+
+### `human_pause`
+
+- Title: Human reading pause
+- Description: Pause for a jittered idle reading dwell (alias: read_dwell), optionally emitting small bounded pointer micro-drift mouseMoved events during the pause.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "drift": {
+      "description": "Emit small bounded pointer micro-drift mouseMoved events during the pause",
+      "type": "boolean"
+    },
+    "max_ms": {
+      "description": "Maximum jittered pause in ms (default 800 when both bounds are omitted)",
+      "type": "number"
+    },
+    "min_ms": {
+      "description": "Minimum jittered pause in ms (default 250 when both bounds are omitted)",
+      "type": "number"
+    }
+  },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Human pause duration and drift event count",
   "type": "object"
 }
 ```
@@ -3045,12 +3158,40 @@ Input schema:
       "description": "Click count",
       "type": "number"
     },
+    "hold_ms": {
+      "description": "Mouse press-to-release hold duration in ms (profile defaults: natural 70, slow 90, careful 120)",
+      "minimum": 0,
+      "type": "number"
+    },
+    "human": {
+      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "type": "boolean"
+    },
+    "human_profile": {
+      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "enum": [
+        "natural",
+        "slow",
+        "careful"
+      ],
+      "type": "string"
+    },
     "modifiers": {
       "description": "Modifier keys held: Alt, Control, Meta, Shift",
       "items": {
         "type": "string"
       },
       "type": "array"
+    },
+    "move_ms": {
+      "description": "Override the total glide duration in milliseconds for this call",
+      "minimum": 0,
+      "type": "number"
+    },
+    "pre_click_dwell_ms": {
+      "description": "Pre-click hover pause before mousePressed in ms (profile defaults: natural 70, slow 110, careful 150)",
+      "minimum": 0,
+      "type": "number"
     },
     "x": {
       "description": "Viewport x",
@@ -3192,6 +3333,24 @@ Input schema:
       "description": "Re-resolve a stale ref once after re-snapshot (default true)",
       "type": "boolean"
     },
+    "human": {
+      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "type": "boolean"
+    },
+    "human_profile": {
+      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "enum": [
+        "natural",
+        "slow",
+        "careful"
+      ],
+      "type": "string"
+    },
+    "move_ms": {
+      "description": "Override the total glide duration in milliseconds for this call",
+      "minimum": 0,
+      "type": "number"
+    },
     "ref": {
       "description": "Ref from snapshot",
       "type": "string"
@@ -3228,6 +3387,29 @@ Input schema:
 ```json
 {
   "properties": {
+    "duration_ms": {
+      "description": "Total human inertial wheel burst duration in ms (profile defaults: natural 420, slow 720, careful 1100)",
+      "minimum": 0,
+      "type": "number"
+    },
+    "human": {
+      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "type": "boolean"
+    },
+    "human_profile": {
+      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "enum": [
+        "natural",
+        "slow",
+        "careful"
+      ],
+      "type": "string"
+    },
+    "move_ms": {
+      "description": "Override the total glide duration in milliseconds for this call",
+      "minimum": 0,
+      "type": "number"
+    },
     "ref": {
       "description": "Ref to scroll into view (or container ref when x/y are also given)",
       "type": "string"
@@ -3272,6 +3454,34 @@ Input schema:
     "end_ref": {
       "description": "Ref to drop on",
       "type": "string"
+    },
+    "grab_dwell_ms": {
+      "description": "Pause after mousePressed before the drag path starts in ms (profile defaults: natural 70, slow 110, careful 150)",
+      "minimum": 0,
+      "type": "number"
+    },
+    "human": {
+      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "type": "boolean"
+    },
+    "human_profile": {
+      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "enum": [
+        "natural",
+        "slow",
+        "careful"
+      ],
+      "type": "string"
+    },
+    "move_ms": {
+      "description": "Override the total glide duration in milliseconds for this call",
+      "minimum": 0,
+      "type": "number"
+    },
+    "release_dwell_ms": {
+      "description": "Pause after the drag path before mouseReleased in ms (profile defaults: natural 70, slow 100, careful 140)",
+      "minimum": 0,
+      "type": "number"
     },
     "start_ref": {
       "description": "Ref to drag from",
@@ -3980,6 +4190,24 @@ Input schema:
       "description": "Skip occlusion hit-test for click actions",
       "type": "boolean"
     },
+    "hold_ms": {
+      "description": "Mouse press-to-release hold duration in ms (profile defaults: natural 70, slow 90, careful 120)",
+      "minimum": 0,
+      "type": "number"
+    },
+    "human": {
+      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "type": "boolean"
+    },
+    "human_profile": {
+      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "enum": [
+        "natural",
+        "slow",
+        "careful"
+      ],
+      "type": "string"
+    },
     "max_chars": {
       "description": "Truncate the returned snapshot to this many runes",
       "type": "number"
@@ -3988,6 +4216,16 @@ Input schema:
       "description": "Auto-save snapshot when it exceeds this many bytes (default 65536)",
       "maximum": 4194304,
       "minimum": 1024,
+      "type": "number"
+    },
+    "move_ms": {
+      "description": "Override the total glide duration in milliseconds for this call",
+      "minimum": 0,
+      "type": "number"
+    },
+    "pre_click_dwell_ms": {
+      "description": "Pre-click hover pause before mousePressed in ms (profile defaults: natural 70, slow 110, careful 150)",
+      "minimum": 0,
       "type": "number"
     },
     "ref": {
@@ -4019,6 +4257,12 @@ Input schema:
     },
     "timeout_ms": {
       "description": "Timeout for action/expect in ms (default 5000)",
+      "type": "number"
+    },
+    "typo_rate": {
+      "description": "Probability (0-1) per character of a simulated typo self-corrected with Backspace; default 0 (off)",
+      "maximum": 1,
+      "minimum": 0,
       "type": "number"
     },
     "value": {
@@ -4415,6 +4659,35 @@ Output schema:
 }
 ```
 
+### `behavior_probe`
+
+- Title: Probe behavioral trust
+- Description: Inspect recent mouse/key event isTrusted flags, pointer movementX/Y velocity/curvature variance, and timing entropy; return structured diagnostics and warnings if automation signals look synthetic. Read-only.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "reset": {
+      "description": "Clear the recorded input-event log after reading it",
+      "type": "boolean"
+    }
+  },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Behavioral trust report: trust flags, movement/velocity/curvature variance, timing entropy, synthetic verdict and warnings",
+  "type": "object"
+}
+```
+
 ### `session`
 
 - Title: Manage browser sessions
@@ -4708,24 +4981,77 @@ Input schema:
             "description": "Arguments for the tool",
             "type": "object"
           },
+          "on_error": {
+            "description": "Fallback step(s) executed when retries are exhausted or the error code is not retryable",
+            "items": {
+              "properties": {
+                "args": {
+                  "additionalProperties": true,
+                  "description": "Arguments for the fallback tool",
+                  "type": "object"
+                },
+                "tool": {
+                  "description": "Target MCP tool name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tool"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "read_dwell": {
+            "additionalProperties": false,
+            "description": "Reading pause after this step (human_pause/read_dwell with optional pointer micro-drift)",
+            "properties": {
+              "drift": {
+                "description": "Emit small bounded pointer micro-drift events during the pause",
+                "type": "boolean"
+              },
+              "max_ms": {
+                "description": "Maximum jittered pause in ms (default 800)",
+                "type": "number"
+              },
+              "min_ms": {
+                "description": "Minimum jittered pause in ms (default 250)",
+                "type": "number"
+              }
+            },
+            "type": "object"
+          },
           "retry": {
             "additionalProperties": false,
             "description": "Per-step retry policy for transient failures",
             "properties": {
               "backoff_ms": {
-                "description": "Delay between attempts in ms (default 0)",
+                "description": "Delay between attempts in ms (default 0, max 10000)",
                 "maximum": 10000,
                 "minimum": 0,
                 "type": "number"
               },
-              "max_attempts": {
-                "description": "Total attempts including the first (default 1, max 5)",
+              "max": {
+                "description": "Total attempts including the first (max 5)",
                 "maximum": 5,
                 "minimum": 1,
                 "type": "number"
               },
-              "retry_on": {
+              "max_attempts": {
+                "description": "Alias of max (total attempts including the first)",
+                "maximum": 5,
+                "minimum": 1,
+                "type": "number"
+              },
+              "on_codes": {
                 "description": "Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "retry_on": {
+                "description": "Alias of on_codes",
                 "items": {
                   "type": "string"
                 },
@@ -4831,19 +5157,32 @@ Input schema:
             "description": "Per-step retry policy for transient failures",
             "properties": {
               "backoff_ms": {
-                "description": "Delay between attempts in ms (default 0)",
+                "description": "Delay between attempts in ms (default 0, max 10000)",
                 "maximum": 10000,
                 "minimum": 0,
                 "type": "number"
               },
-              "max_attempts": {
-                "description": "Total attempts including the first (default 1, max 5)",
+              "max": {
+                "description": "Total attempts including the first (max 5)",
                 "maximum": 5,
                 "minimum": 1,
                 "type": "number"
               },
-              "retry_on": {
+              "max_attempts": {
+                "description": "Alias of max (total attempts including the first)",
+                "maximum": 5,
+                "minimum": 1,
+                "type": "number"
+              },
+              "on_codes": {
                 "description": "Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "retry_on": {
+                "description": "Alias of on_codes",
                 "items": {
                   "type": "string"
                 },

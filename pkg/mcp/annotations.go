@@ -19,6 +19,7 @@ var toolTitles = map[string]string{
 	"extract":               "Extract structured data",
 	"grep":                  "Grep page text",
 	"wait":                  "Wait for condition",
+	"human_pause":           "Human reading pause",
 	"tabs":                  "Manage tabs",
 	"get_cookies":           "Get cookies",
 	"set_cookies":           "Set cookies",
@@ -74,6 +75,7 @@ var toolTitles = map[string]string{
 	"performance_metrics":   "Get performance metrics",
 	"downloads":             "Manage downloads",
 	"fingerprint_report":    "Get fingerprint report",
+	"behavior_probe":        "Probe behavioral trust",
 	"session":               "Manage browser sessions",
 	"check_challenge":       "Check bot challenge",
 	"diagnose":              "Diagnose page state",
@@ -91,7 +93,7 @@ var readOnlyTools = map[string]bool{
 	"list_network_requests": true, "get_network_request": true,
 	"list_console_messages": true, "trace_analyze": true,
 	"profile_show": true, "profile_list": true,
-	"performance_metrics": true, "fingerprint_report": true, "check_challenge": true, "web_vitals": true, "observe": true, "diagnose": true, "kite_capabilities": true, "handoff": true,
+	"performance_metrics": true, "fingerprint_report": true, "behavior_probe": true, "check_challenge": true, "web_vitals": true, "observe": true, "diagnose": true, "kite_capabilities": true, "handoff": true,
 }
 
 var destructiveTools = map[string]bool{
@@ -107,7 +109,7 @@ var idempotentTools = map[string]bool{
 }
 
 var localWorldTools = map[string]bool{
-	"trace_analyze": true, "trace_export": true, "export_har": true, "performance_metrics": true, "web_vitals": true, "downloads": true, "fingerprint_report": true, "check_challenge": true, "session": true, "route": true, "unroute": true, "kite_capabilities": true, "handoff": true,
+	"human_pause": true, "behavior_probe": true, "trace_analyze": true, "trace_export": true, "export_har": true, "performance_metrics": true, "web_vitals": true, "downloads": true, "fingerprint_report": true, "check_challenge": true, "session": true, "route": true, "unroute": true, "kite_capabilities": true, "handoff": true,
 	"list_routes": true, "resize": true, "emulate": true, "permissions": true, "clipboard": true,
 	"profile_create": true, "profile_show": true, "profile_export": true, "profile_list": true,
 }

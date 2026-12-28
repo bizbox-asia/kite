@@ -32,7 +32,15 @@ func registerMainFlags() func() mainCLI {
 	pipe := flag.Bool("pipe", false, "use the CDP pipe transport instead of a WebSocket port (note: pipe sets navigator.webdriver)")
 	noSandbox := flag.Bool("no-sandbox", false, "disable the browser sandbox")
 	runtimeEvents := flag.Bool("runtime-events", false, "enable the CDP Runtime domain (console/exception capture, detectable by anti-bot scripts)")
-	humanInput := flag.Bool("human-input", false, "glide the mouse like a person (slower, less bot-like)")
+	humanInput := flag.Bool("human-input", false, "glide the mouse like a person (slower, less bot-like); combine with --human-profile")
+	humanProfile := ""
+	flag.Func("human-profile", "human-input speed preset: natural (default, ~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and dwell)", func(v string) error {
+		if _, err := kite.HumanProfileSpecFor(v); err != nil {
+			return err
+		}
+		humanProfile = v
+		return nil
+	})
 	userDataDir := flag.String("user-data-dir", "", "reuse this browser profile directory")
 	keepProfile := flag.Bool("keep-profile", false, "keep the profile directory after the browser closes")
 	timezone := flag.String("timezone", "", "page time zone, e.g. Asia/Ho_Chi_Minh (match your proxy exit)")
@@ -67,7 +75,7 @@ func registerMainFlags() func() mainCLI {
 	bypassMaxAttempts := flag.Int("bypass-max-attempts", 0, "maximum --auto-bypass attempts per challenge (0 = 1 default, capped at 3)")
 	captureBodies := flag.Bool("capture-bodies", false, "capture response bodies eagerly for text-like responses (off by default)")
 	maxBodyBytes := flag.Int("max-body-bytes", 0, "per-response eager body capture cap in bytes (0 = 64 KiB default when --capture-bodies is set)")
-	toolset := flag.String("toolset", "full", "MCP toolset profile: full (default, 77 tools), core, scrape, interact, or audit")
+	toolset := flag.String("toolset", "full", "MCP toolset profile: full (default, 81 tools), core, scrape, interact, or audit")
 	auditLog := flag.String("audit-log", "", "append structured JSONL audit records of every tool call and security denial to this file")
 	auditMaxMB := flag.Int("audit-max-mb", 10, "rotate the audit log after this many MiB (default 10, keeps 3 rotated files)")
 	policyPath := flag.String("policy", "", "fail-closed operator policy JSON file that can only narrow flags, tools, hosts, paths, secrets and limits")
@@ -92,6 +100,9 @@ func registerMainFlags() func() mainCLI {
 		}
 		if *humanInput {
 			opts = append(opts, kite.WithHumanInput(true))
+		}
+		if humanProfile != "" {
+			opts = append(opts, kite.WithHumanProfile(humanProfile))
 		}
 		if *userDataDir != "" {
 			opts = append(opts, kite.WithUserDataDir(*userDataDir))

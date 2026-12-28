@@ -236,6 +236,7 @@ func (s *Server) runFlowDryRun(args map[string]any) ToolResult {
 	total := len(rawSteps)
 	for i, step := range rawSteps {
 		toolName, _ := step["tool"].(string)
+		toolName = canonicalToolName(toolName)
 		stepArgs, _ := step["args"].(map[string]any)
 		if stepArgs == nil {
 			stepArgs = map[string]any{}
@@ -265,6 +266,28 @@ func (s *Server) runFlowDryRun(args map[string]any) ToolResult {
 					validated = false
 				}
 				s.previewStepPolicy(i, toolName, stepArgs, p)
+			}
+		}
+		if _, dErr := parseStepReadDwell(step); dErr != nil {
+			p.addError(i, "read_dwell", fmt.Sprintf("run_flow: step %d read_dwell: %v", i, dErr))
+			validated = false
+		}
+		if rErr := validateStepRetry(step["retry"]); rErr != nil {
+			p.addError(i, "retry", fmt.Sprintf("run_flow: step %d retry: %v", i, rErr))
+			validated = false
+		}
+		if rawFB, ok := step["on_error"]; ok && rawFB != nil {
+			fbs, fbErr := parseOnErrorSteps(rawFB)
+			if fbErr != nil {
+				p.addError(i, "on_error", fmt.Sprintf("run_flow: step %d on_error: %v", i, fbErr))
+				validated = false
+			} else {
+				for j, fb := range fbs {
+					if err := validateOnErrorStep(s, fb, i, total); err != nil {
+						p.addError(i, "on_error", fmt.Sprintf("run_flow: step %d on_error[%d]: %v", i, j, err))
+						validated = false
+					}
+				}
 			}
 		}
 		ps.ArgsValidated = validated

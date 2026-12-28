@@ -10,12 +10,15 @@ import (
 const maxFlowSteps = 20
 
 type flowStepResult struct {
-	Index    int    `json:"index"`
-	Tool     string `json:"tool"`
-	IsError  bool   `json:"is_error,omitempty"`
-	Text     string `json:"text,omitempty"`
-	Data     any    `json:"data,omitempty"`
-	Attempts int    `json:"attempts,omitempty"`
+	Index       int     `json:"index"`
+	Tool        string  `json:"tool"`
+	IsError     bool    `json:"is_error,omitempty"`
+	Text        string  `json:"text,omitempty"`
+	Data        any     `json:"data,omitempty"`
+	Attempts    int     `json:"attempts,omitempty"`
+	PauseMs     float64 `json:"pause_ms,omitempty"`
+	DriftEvents int     `json:"drift_events,omitempty"`
+	Fallback    bool    `json:"fallback,omitempty"`
 }
 
 func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResult {
@@ -47,11 +50,13 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 
 	// Validate step names and all template references before executing any
 	// step so a static reference error has no side effects.
+	fallbacks := make([][]map[string]any, len(rawSteps))
 	for i, step := range rawSteps {
 		toolName, _ := step["tool"].(string)
 		if toolName == "" {
 			return toolError(fmt.Errorf("run_flow: step %d missing tool", i))
 		}
+		toolName = canonicalToolName(toolName)
 		if toolName == "run_flow" {
 			return toolError(fmt.Errorf("run_flow: nested run_flow at step %d is not allowed", i))
 		}
@@ -63,6 +68,17 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 				return toolError(tplErr)
 			}
 		}
+		if _, dErr := parseStepReadDwell(step); dErr != nil {
+			return toolError(fmt.Errorf("run_flow: step %d read_dwell: %w", i, dErr))
+		}
+		if rErr := validateStepRetry(step["retry"]); rErr != nil {
+			return toolError(fmt.Errorf("run_flow: step %d retry: %w", i, rErr))
+		}
+		fbSteps, fbErr := parseAndValidateOnErrorSteps(s, step, i, len(rawSteps))
+		if fbErr != nil {
+			return toolError(fmt.Errorf("run_flow: step %d %w", i, fbErr))
+		}
+		fallbacks[i] = fbSteps
 	}
 	if outputs != nil {
 		if tplErr := validateTemplateValue(outputs, len(rawSteps), len(rawSteps), true); tplErr != nil {
@@ -115,6 +131,22 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 			s.logStderr("run_flow checkpoint: %v", err)
 		}
 	}
+	tryFallback := func(i int) (bool, string) {
+		if len(fallbacks[i]) == 0 {
+			return false, ""
+		}
+		fbResults, fbState, ok, errText := s.runFlowOnError(ctx, fallbacks[i], states, i, len(rawSteps))
+		results = append(results, fbResults...)
+		if ok {
+			states[i] = fbState
+			completed++
+			finalText = fbState.Text
+			finalData = fbState.Data
+			saveCheckpoint(i + 1)
+			return true, ""
+		}
+		return false, errText
+	}
 
 	for i, step := range rawSteps {
 		if i < resumedFrom {
@@ -124,6 +156,7 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 		if toolName == "" {
 			return toolError(fmt.Errorf("run_flow: step %d missing tool", i))
 		}
+		toolName = canonicalToolName(toolName)
 		if toolName == "run_flow" {
 			return toolError(fmt.Errorf("run_flow: nested run_flow at step %d is not allowed", i))
 		}
@@ -140,12 +173,15 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 		}
 		if tool, ok := s.toolByName(toolName); ok {
 			if vErr := validateToolArgs(tool, stepArgs); vErr != nil {
-				failed++
-				finalText = ""
-				finalData = nil
 				sr := flowStepResult{Index: i, Tool: toolName, IsError: true, Text: scrubErrorText(vErr.Error())}
 				results = append(results, sr)
 				states[i] = flowStepState{Text: sr.Text}
+				if recovered, _ := tryFallback(i); recovered {
+					continue
+				}
+				failed++
+				finalText = ""
+				finalData = nil
 				if stopOnError {
 					res := jsonText(map[string]any{"completed": completed, "failed": failed, "failed_step": i, "steps": results})
 					res.IsError = true
@@ -161,13 +197,19 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 		res, rpcErr, attempts := s.callToolWithStepRetry(ctx, toolName, stepArgs, stepRetryCfg)
 		var txt string
 		if rpcErr != nil {
-			failed++
 			finalText = ""
 			finalData = nil
 			txt = rpcErr.Message
 			sr := flowStepResult{Index: i, Tool: toolName, IsError: true, Text: txt}
+			if stepRetryCfg != nil || attempts > 1 {
+				sr.Attempts = attempts
+			}
 			results = append(results, sr)
 			states[i] = flowStepState{Text: txt}
+			if recovered, _ := tryFallback(i); recovered {
+				continue
+			}
+			failed++
 			if stopOnError {
 				out := jsonText(map[string]any{"completed": completed, "failed": failed, "failed_step": i, "steps": results})
 				out.IsError = true
@@ -194,12 +236,31 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 		if stepRetryCfg != nil || attempts > 1 {
 			sr.Attempts = attempts
 		}
+		if !res.IsError {
+			if dwell, dErr := parseStepReadDwell(step); dErr != nil {
+				return toolError(fmt.Errorf("run_flow: step %d read_dwell: %w", i, dErr))
+			} else if dwell != nil {
+				p, pErr := s.currentPage(ctx)
+				if pErr != nil {
+					return toolError(pErr)
+				}
+				pres, pErr := p.HumanPause(ctx, *dwell)
+				if pErr != nil {
+					return toolError(pErr)
+				}
+				sr.PauseMs = pres.DurationMs
+				sr.DriftEvents = pres.DriftEvents
+			}
+		}
 		results = append(results, sr)
 		states[i] = flowStepState{Text: txt, Data: normalizeFlowData(res.StructuredContent)}
 		if res.IsError {
-			failed++
 			finalText = ""
 			finalData = nil
+			if recovered, _ := tryFallback(i); recovered {
+				continue
+			}
+			failed++
 			if stopOnError {
 				out := jsonText(map[string]any{"completed": completed, "failed": failed, "failed_step": i, "steps": results})
 				out.IsError = true

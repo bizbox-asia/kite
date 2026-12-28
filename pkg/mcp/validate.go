@@ -39,7 +39,16 @@ func compileSchemaRegex(pattern string) (*regexp.Regexp, error) {
 	return re, nil
 }
 
+// canonicalToolName maps accepted action aliases to their registered tool.
+func canonicalToolName(name string) string {
+	if name == "read_dwell" {
+		return "human_pause"
+	}
+	return name
+}
+
 func (s *Server) toolByName(name string) (Tool, bool) {
+	name = canonicalToolName(name)
 	if s.toolIndex != nil {
 		if idx, ok := s.toolIndex[name]; ok && idx >= 0 && idx < len(s.tools) {
 			return s.tools[idx], true

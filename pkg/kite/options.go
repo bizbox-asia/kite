@@ -26,9 +26,11 @@ type config struct {
 	viewportH        int
 	runtimeEvents    bool
 	humanInput       bool
+	humanProfile     string
 	timezone         string
 	locale           string
 	acceptLanguage   string
+	fingerprintSeed  string
 	extraHeaders     map[string]string
 	uploadRoots      []string
 	navigateSettle   bool
@@ -96,6 +98,13 @@ func WithRuntimeEvents(v bool) Option { return func(c *config) { c.runtimeEvents
 // detection. It is off by default because it trades latency for realism.
 func WithHumanInput(v bool) Option { return func(c *config) { c.humanInput = v } }
 
+// WithHumanProfile selects the human-input speed preset: natural (default
+// when WithHumanInput is enabled), slow, or careful. It takes effect when
+// human input is enabled via WithHumanInput or a per-call override.
+func WithHumanProfile(profile string) Option {
+	return func(c *config) { c.humanProfile = profile }
+}
+
 // WithTimezone overrides the page time zone (e.g. "Asia/Ho_Chi_Minh") so it
 // matches the proxy exit instead of the host machine.
 func WithTimezone(tz string) Option { return func(c *config) { c.timezone = tz } }
@@ -131,6 +140,13 @@ func WithIdentityOverride(v bool) Option {
 // WithAcceptLanguage sets the Accept-Language value sent to pages.
 func WithAcceptLanguage(v string) Option {
 	return func(c *config) { c.acceptLanguage = v }
+}
+
+// WithFingerprintSeed explicitly overrides the per-session fingerprint seed
+// used for deterministic Canvas/WebGL/Audio/ClientRects noise. Without it, a
+// saved profile's fingerprintSeed is used, or a random per-session seed.
+func WithFingerprintSeed(seed string) Option {
+	return func(c *config) { c.fingerprintSeed = seed }
 }
 
 // WithVerifyExitIP makes Launch verify that the browser's exit IP (fetched

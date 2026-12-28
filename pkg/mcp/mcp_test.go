@@ -266,6 +266,8 @@ func TestToolNames(t *testing.T) {
 		"permissions": true, "clipboard": true, "observe": true, "batch": true, "run_flow": true,
 		"kite_capabilities": true,
 		"handoff":           true,
+		"human_pause":       true,
+		"behavior_probe":    true,
 	}
 
 	defs := toolDefs()
@@ -791,8 +793,8 @@ func TestToolsListGoldenSchemaAndNewToolsCoverage(t *testing.T) {
 	h.initialize()
 
 	tools := listTools(t, h, 1)
-	if len(tools) != 79 {
-		t.Fatalf("tools/list len = %d, want 79", len(tools))
+	if len(tools) != 81 {
+		t.Fatalf("tools/list len = %d, want 81", len(tools))
 	}
 	for _, tool := range tools {
 		name, _ := tool["name"].(string)
