@@ -103,11 +103,14 @@ type memArtifact struct {
 	mimeType string
 }
 
+type serverToolHandler func(ctx context.Context, args map[string]any) (ToolResult, *rpcError)
+
 // Server is a minimal MCP stdio server backed by Kite.
 type Server struct {
 	opts         Options
 	tools        []Tool
 	toolIndex    map[string]int
+	toolHandlers map[string]serverToolHandler
 	toolsListRaw json.RawMessage
 
 	memMu        sync.Mutex
@@ -181,6 +184,7 @@ func New(opts Options) *Server {
 	for i := range s.tools {
 		s.toolIndex[s.tools[i].Name] = i
 	}
+	s.toolHandlers = s.buildToolHandlers()
 	if raw, err := json.Marshal(map[string]any{"tools": s.tools}); err == nil {
 		s.toolsListRaw = json.RawMessage(raw)
 	}
@@ -194,47 +198,41 @@ func (s *Server) WarmUp(ctx context.Context) error {
 	return err
 }
 
+var toolsetAllowlists = map[string]map[string]bool{
+	"core": {
+		"navigate": true, "snapshot": true, "act": true, "read": true,
+		"extract": true, "find": true, "grep": true, "wait": true,
+		"human_pause": true, "tabs": true, "screenshot": true, "click": true, "fill": true,
+		"evaluate": true, "run_flow": true, "close_browser": true,
+		"diagnose": true, "behavior_probe": true, "kite_capabilities": true, "handoff": true,
+	},
+	"scrape": {
+		"navigate": true, "read": true, "extract": true, "grep": true,
+		"snapshot": true, "wait": true, "tabs": true, "list_frames": true,
+		"get_cookies": true, "run_flow": true, "close_browser": true,
+		"diagnose": true, "kite_capabilities": true, "handoff": true,
+	},
+	"interact": {
+		"navigate": true, "snapshot": true, "act": true, "click": true,
+		"fill": true, "type": true, "press_key": true, "select_option": true,
+		"fill_form": true, "wait": true, "human_pause": true, "tabs": true, "run_flow": true,
+		"close_browser": true, "diagnose": true, "behavior_probe": true, "kite_capabilities": true, "handoff": true,
+	},
+	"audit": {
+		"navigate": true, "observe": true, "list_console_messages": true,
+		"list_network_requests": true, "get_network_request": true,
+		"web_vitals": true, "lighthouse_audit": true, "trace_start": true,
+		"trace_stop": true, "heap_snapshot": true, "close_browser": true,
+		"kite_capabilities": true,
+	},
+}
+
 func filterToolsByToolset(all []Tool, toolset string) []Tool {
-	switch strings.ToLower(strings.TrimSpace(toolset)) {
-	case "", "full":
-		return all
-	case "core":
-		keep := map[string]bool{
-			"navigate": true, "snapshot": true, "act": true, "read": true,
-			"extract": true, "find": true, "grep": true, "wait": true,
-			"human_pause": true, "tabs": true, "screenshot": true, "click": true, "fill": true,
-			"evaluate": true, "run_flow": true, "close_browser": true,
-			"diagnose": true, "behavior_probe": true, "kite_capabilities": true, "handoff": true,
-		}
-		return filterToolMap(all, keep)
-	case "scrape":
-		keep := map[string]bool{
-			"navigate": true, "read": true, "extract": true, "grep": true,
-			"snapshot": true, "wait": true, "tabs": true, "list_frames": true,
-			"get_cookies": true, "run_flow": true, "close_browser": true,
-			"diagnose": true, "kite_capabilities": true, "handoff": true,
-		}
-		return filterToolMap(all, keep)
-	case "interact":
-		keep := map[string]bool{
-			"navigate": true, "snapshot": true, "act": true, "click": true,
-			"fill": true, "type": true, "press_key": true, "select_option": true,
-			"fill_form": true, "wait": true, "human_pause": true, "tabs": true, "run_flow": true,
-			"close_browser": true, "diagnose": true, "behavior_probe": true, "kite_capabilities": true, "handoff": true,
-		}
-		return filterToolMap(all, keep)
-	case "audit":
-		keep := map[string]bool{
-			"navigate": true, "observe": true, "list_console_messages": true,
-			"list_network_requests": true, "get_network_request": true,
-			"web_vitals": true, "lighthouse_audit": true, "trace_start": true,
-			"trace_stop": true, "heap_snapshot": true, "close_browser": true,
-			"kite_capabilities": true,
-		}
-		return filterToolMap(all, keep)
-	default:
+	keep := toolsetAllowlists[strings.ToLower(strings.TrimSpace(toolset))]
+	if keep == nil {
 		return all
 	}
+	return filterToolMap(all, keep)
 }
 
 func filterToolMap(all []Tool, keep map[string]bool) []Tool {

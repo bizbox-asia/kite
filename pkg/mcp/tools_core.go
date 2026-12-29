@@ -183,15 +183,8 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		msg := "Navigated to " + url
 		res := ToolResult{Content: []Content{{Type: "text", Text: msg}}}
 		var finalURL, pageTitle string
-		if info, iErr := p.Eval(ctx, `() => ({ url: location.href, title: document.title || '' })`); iErr == nil {
-			var meta struct {
-				URL   string `json:"url"`
-				Title string `json:"title"`
-			}
-			if info.Unmarshal(&meta) == nil {
-				finalURL = meta.URL
-				pageTitle = meta.Title
-			}
+		if u, t, iErr := pageInfo(ctx, p); iErr == nil {
+			finalURL, pageTitle = u, t
 		}
 		nav := navigateResult{
 			URL:        url,
@@ -781,6 +774,16 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		}
 		return res, nil
 	}
+	if s.toolHandlers != nil {
+		if fn, ok := s.toolHandlers[name]; ok {
+			return fn(ctx, args)
+		}
+		return ToolResult{}, &rpcError{Code: codeInvalidParams, Message: "unknown tool: " + name}
+	}
+	return s.dispatchExtraTool(ctx, name, args)
+}
+
+func (s *Server) dispatchExtraTool(ctx context.Context, name string, args map[string]any) (ToolResult, *rpcError) {
 	if res, handled, rpcErr := s.callExtraObserve(ctx, name, args); handled {
 		return res, rpcErr
 	}
@@ -797,6 +800,46 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		return res, rpcErr
 	}
 	return ToolResult{}, &rpcError{Code: codeInvalidParams, Message: "unknown tool: " + name}
+}
+
+// buildToolHandlers indexes every non-core MCP tool name to its domain
+// dispatcher for O(1) lookup, avoiding the 5-hop linear callExtra* scan.
+func (s *Server) buildToolHandlers() map[string]serverToolHandler {
+	wrap := func(fn func(context.Context, string, map[string]any) (ToolResult, bool, *rpcError), toolName string) serverToolHandler {
+		return func(ctx context.Context, args map[string]any) (ToolResult, *rpcError) {
+			res, _, rpcErr := fn(ctx, toolName, args)
+			return res, rpcErr
+		}
+	}
+	m := make(map[string]serverToolHandler, 69)
+	register := func(fn func(context.Context, string, map[string]any) (ToolResult, bool, *rpcError), names ...string) {
+		for _, n := range names {
+			m[n] = wrap(fn, n)
+		}
+	}
+	register(s.callExtraObserve,
+		"list_frames", "wait", "list_console_messages", "observe",
+		"list_network_requests", "get_network_request", "fingerprint_report",
+		"behavior_probe", "check_challenge", "handoff", "diagnose", "web_vitals",
+	)
+	register(s.callExtraReadExtract, "read", "extract", "grep", "get_html")
+	register(s.callExtraInteract,
+		"go_back", "go_forward", "reload", "type", "press_key", "key_down", "key_up",
+		"mouse", "human_pause", "hover", "drop", "select_option", "scroll", "drag",
+		"handle_dialog", "upload_file", "fill_form", "act", "batch",
+	)
+	register(s.callExtraState,
+		"resize", "emulate", "permissions", "clipboard", "tabs", "session",
+		"get_cookies", "set_cookies", "clear_cookies", "local_storage", "session_storage",
+		"save_state", "load_state", "route", "list_routes", "unroute",
+		"profile_create", "profile_show", "profile_export", "profile_list", "close_browser",
+	)
+	register(s.callExtraMedia,
+		"screenshot", "pdf", "trace_start", "trace_stop", "trace_analyze", "trace_export",
+		"screencast_start", "screencast_stop", "heap_snapshot", "export_har",
+		"performance_metrics", "downloads", "lighthouse_audit",
+	)
+	return m
 }
 
 func sameNormalizedURL(a, b string) bool {

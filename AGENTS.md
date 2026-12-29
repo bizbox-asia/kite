@@ -62,16 +62,21 @@ scripts/*.go  -> pkg/kite, pkg/mcp
 - Keep production files focused on one cohesive responsibility (target roughly **150–650 lines**; split only when responsibilities separate cleanly, do not over-split tiny files under ~100 lines without a strong reason).
 - In `pkg/mcp/`:
   - Tool schemas live in `tools_schema_core.go`, `tools_schema_state_media.go`, and `tools_schema_interact_flow.go`; `tools.go` assembles them in exact order and holds shared schema builder helpers.
+  - Tool dispatch uses `Server.toolHandlers` (O(1) map built in `tools_core.go:buildToolHandlers`); update it whenever adding/removing an MCP tool.
   - Session launch/browser wiring lives in `session_launch.go`.
   - SSRF/URL redirect validation lives in `ssrf_policy.go`.
-  - Shared argument/output helpers (`pageInfo`, `jsonText`, `stringOr`, `numberArg`, `decodeArg`) live in `tool_args.go`.
+  - Shared argument/output helpers (`pageInfo`, `jsonText`, `stringOr`, `numberArg`, `decodeArg`, `decodeFillFormFields`) live in `tool_args.go`.
+  - Error and stale-ref recovery helpers live in `recovery.go`.
   - Human-input and pause argument parsers live in `human_args.go`.
 - In `pkg/kite/`:
   - Pointer/click/hover/select/target resolution lives in `input.go`.
   - Text entry (`Fill`, `Type`, `Clear`, `Focus`, `Blur`, human typing) lives in `input_text.go`.
   - Drag, scroll, wheel, raw mouse, and drop live in `input_pointer.go`.
   - Multi-field smart `FillForm` lives in `fill_form.go` + `fill_form_scripts.go`.
+  - Large embedded JS scripts live in `*_scripts.go` (`extract_scripts.go`, `fill_form_scripts.go`, `read_scripts.go`, `snapshot_scripts.go`).
+  - Shared mutation-counter cache probing (`mutProbe`, `probeMutState`) lives in `eval.go`.
   - Page state classification (`Diagnosis`, `classifyPageSignals`, `Page.Diagnose`) lives in `diagnose.go`.
+  - Secret redaction, child env scrubbing, WebSocket guard script, and atomic file writes live in `security.go`.
 
 ## Design Principles
 

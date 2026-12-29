@@ -174,3 +174,20 @@ func TestExpectTimeoutMsPollsUntilCondition(t *testing.T) {
 		t.Fatalf("expect with 3000ms timeout should pass: %s", h.text(res))
 	}
 }
+
+func TestToolHandlersCoverAllTools(t *testing.T) {
+	s := New(Options{OutputDir: t.TempDir()})
+	core := map[string]bool{
+		"run_flow": true, "kite_capabilities": true, "navigate": true, "snapshot": true,
+		"evaluate": true, "evaluate_batch": true, "click": true, "fill": true,
+		"get_attribute": true, "get_css_styles": true, "find": true, "expect": true,
+	}
+	for _, def := range s.tools {
+		if core[def.Name] {
+			continue
+		}
+		if _, ok := s.toolHandlers[def.Name]; !ok {
+			t.Errorf("tool %q missing from Server.toolHandlers", def.Name)
+		}
+	}
+}
