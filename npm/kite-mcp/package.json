@@ -1,7 +1,7 @@
 {
   "name": "@bizbox/kite-mcp",
-  "version": "0.1.5",
-  "description": "High-speed Go browser automation & 79-tool MCP server over direct Chrome DevTools Protocol (CDP).",
+  "version": "0.1.6",
+  "description": "High-speed Go browser automation & 81-tool MCP server over direct Chrome DevTools Protocol (CDP).",
   "license": "PolyForm-Noncommercial-1.0.0",
   "repository": {
     "type": "git",
@@ -35,12 +35,12 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@bizbox/kite-mcp-darwin-arm64": "0.1.5",
-    "@bizbox/kite-mcp-darwin-x64": "0.1.5",
-    "@bizbox/kite-mcp-linux-arm64": "0.1.5",
-    "@bizbox/kite-mcp-linux-x64": "0.1.5",
-    "@bizbox/kite-mcp-win32-arm64": "0.1.5",
-    "@bizbox/kite-mcp-win32-x64": "0.1.5"
+    "@bizbox/kite-mcp-darwin-arm64": "0.1.6",
+    "@bizbox/kite-mcp-darwin-x64": "0.1.6",
+    "@bizbox/kite-mcp-linux-arm64": "0.1.6",
+    "@bizbox/kite-mcp-linux-x64": "0.1.6",
+    "@bizbox/kite-mcp-win32-arm64": "0.1.6",
+    "@bizbox/kite-mcp-win32-x64": "0.1.6"
   },
   "publishConfig": {
     "access": "public"
