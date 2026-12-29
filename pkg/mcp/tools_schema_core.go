@@ -227,7 +227,7 @@ func coreToolDefs() []Tool {
 					"description": "Enrich each extracted item by fetching a detail URL in bounded parallel tabs",
 					"properties": map[string]any{
 						"url_field":          stringProp("Field holding each item's detail URL"),
-						"fields":             extractFieldsSchema(),
+						"fields":             extractFieldsRefSchema(),
 						"concurrency":        numberProp("Concurrent detail fetches (default 2, max 8)"),
 						"per_url_timeout_ms": numberProp("Per-URL fetch timeout in ms (default 15000)"),
 						"on_error":           enumProp("Failure handling per item: record (default) or skip", "record", "skip"),

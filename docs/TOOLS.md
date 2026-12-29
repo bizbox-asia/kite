@@ -212,23 +212,23 @@ Input schema:
 {
   "properties": {
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     }
   },
@@ -265,18 +265,18 @@ Input schema:
       "type": "string"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
@@ -285,7 +285,7 @@ Input schema:
       "type": "string"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "script": {
@@ -321,23 +321,23 @@ Input schema:
 {
   "properties": {
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "scripts": {
@@ -397,16 +397,16 @@ Input schema:
       "type": "boolean"
     },
     "hold_ms": {
-      "description": "Mouse press-to-release hold duration in ms (profile defaults: natural 70, slow 90, careful 120)",
+      "description": "Press-hold ms",
       "minimum": 0,
       "type": "number"
     },
     "human": {
-      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "description": "Human-like motion override",
       "type": "boolean"
     },
     "human_profile": {
-      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "description": "Speed: natural, slow, careful",
       "enum": [
         "natural",
         "slow",
@@ -428,7 +428,7 @@ Input schema:
       "type": "array"
     },
     "move_ms": {
-      "description": "Override the total glide duration in milliseconds for this call",
+      "description": "Glide ms",
       "minimum": 0,
       "type": "number"
     },
@@ -441,7 +441,7 @@ Input schema:
       "type": "number"
     },
     "pre_click_dwell_ms": {
-      "description": "Pre-click hover pause before mousePressed in ms (profile defaults: natural 70, slow 110, careful 150)",
+      "description": "Pre-click hover ms",
       "minimum": 0,
       "type": "number"
     },
@@ -491,11 +491,11 @@ Input schema:
       "type": "boolean"
     },
     "human": {
-      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "description": "Human-like motion override",
       "type": "boolean"
     },
     "human_profile": {
-      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "description": "Speed: natural, slow, careful",
       "enum": [
         "natural",
         "slow",
@@ -504,7 +504,7 @@ Input schema:
       "type": "string"
     },
     "move_ms": {
-      "description": "Override the total glide duration in milliseconds for this call",
+      "description": "Glide ms",
       "minimum": 0,
       "type": "number"
     },
@@ -525,7 +525,7 @@ Input schema:
       "type": "number"
     },
     "typo_rate": {
-      "description": "Probability (0-1) per character of a simulated typo self-corrected with Backspace; default 0 (off)",
+      "description": "Typo probability (0-1)",
       "maximum": 1,
       "minimum": 0,
       "type": "number"
@@ -567,11 +567,11 @@ Input schema:
       "type": "boolean"
     },
     "human": {
-      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "description": "Human-like motion override",
       "type": "boolean"
     },
     "human_profile": {
-      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "description": "Speed: natural, slow, careful",
       "enum": [
         "natural",
         "slow",
@@ -580,7 +580,7 @@ Input schema:
       "type": "string"
     },
     "move_ms": {
-      "description": "Override the total glide duration in milliseconds for this call",
+      "description": "Glide ms",
       "minimum": 0,
       "type": "number"
     },
@@ -597,7 +597,7 @@ Input schema:
       "type": "number"
     },
     "typo_rate": {
-      "description": "Probability (0-1) per character of a simulated typo self-corrected with Backspace; default 0 (off)",
+      "description": "Typo probability (0-1)",
       "maximum": 1,
       "minimum": 0,
       "type": "number"
@@ -668,18 +668,18 @@ Input schema:
 {
   "properties": {
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
@@ -695,7 +695,7 @@ Input schema:
       "type": "string"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     }
   },
@@ -796,18 +796,18 @@ Input schema:
 {
   "properties": {
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
@@ -816,7 +816,7 @@ Input schema:
       "type": "string"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     }
   },
@@ -1001,78 +1001,78 @@ Input schema:
       "additionalProperties": {
         "properties": {
           "all": {
-            "description": "Return all matching values as an array",
+            "description": "Return array",
             "type": "boolean"
           },
           "attr": {
-            "description": "Attribute name to read instead of text",
+            "description": "Attribute name",
             "type": "string"
           },
           "default": {
-            "description": "Fallback value when element is missing or empty"
+            "description": "Fallback value"
           },
           "else": {
-            "description": "Value emitted when the condition is false (default: omit the key)"
+            "description": "Else value"
           },
           "enum": {
-            "description": "Allowed enum values",
+            "description": "Allowed values",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "expr": {
-            "description": "Safe expression over sibling fields when source=expr (e.g. price * qty, name + \" (\" + sku + \")\", x \u003e 10 ? \"high\" : \"low\")",
+            "description": "Safe expr (concat, split, fallback, regex_replace, math)",
             "type": "string"
           },
           "fields": {
             "additionalProperties": {
               "type": "object"
             },
-            "description": "Nested field definitions",
+            "description": "Nested fields",
             "type": "object"
           },
           "itemSelector": {
-            "description": "CSS selector for nested repeating sub-items",
+            "description": "Nested item selector",
             "type": "string"
           },
           "jsonPath": {
-            "description": "Dot/bracket JSONPath into embedded/network JSON when source=json (supports a.b[0].c and items[*].name)",
+            "description": "JSONPath for source=json",
             "type": "string"
           },
           "jsonSource": {
-            "description": "Filter embedded JSON source by kind/id/source substring when source=json (e.g. application_json, window_state, network_json)",
+            "description": "JSON source filter",
             "type": "string"
           },
           "keyAttr": {
-            "description": "Attribute to read for map keys instead of text",
+            "description": "Map key attr",
             "type": "string"
           },
           "keyNormalize": {
-            "description": "Normalize dynamic map keys and dedupe_by values: case_ascii",
+            "description": "Key normalize",
             "enum": [
               "case_ascii"
             ],
             "type": "string"
           },
           "keySelector": {
-            "description": "CSS selector for the key element in map mode (default: element text)",
+            "description": "Map key selector",
             "type": "string"
           },
           "map": {
-            "description": "Turn repeating elements (itemSelector or selector) into an object with dynamic keys",
+            "description": "Dynamic key map mode",
             "type": "boolean"
           },
           "max": {
-            "description": "Maximum numeric value",
+            "description": "Max value",
             "type": "number"
           },
           "min": {
-            "description": "Minimum numeric value",
+            "description": "Min value",
             "type": "number"
           },
           "nullOnMiss": {
-            "description": "Return null instead of empty string when missing",
+            "description": "Null on miss",
             "type": "boolean"
           },
           "pattern": {
@@ -1080,7 +1080,7 @@ Input schema:
             "type": "string"
           },
           "range": {
-            "description": "Return this bound when a number/money value is a range: min or max",
+            "description": "Range bound",
             "enum": [
               "min",
               "max"
@@ -1088,38 +1088,38 @@ Input schema:
             "type": "string"
           },
           "ref": {
-            "description": "Bind matched element in window.__kite_refs and return eN ref",
+            "description": "Bind ref eN",
             "type": "boolean"
           },
           "regex": {
-            "description": "Go regexp to extract value before type coercion",
+            "description": "Go regexp",
             "type": "string"
           },
           "regexGroup": {
-            "description": "Capture group index (default 1 if present)",
+            "description": "Capture group",
             "type": "number"
           },
           "required": {
-            "description": "Mark field as required",
+            "description": "Required",
             "type": "boolean"
           },
           "resolveUrl": {
-            "description": "Resolve relative URLs against document baseURI",
+            "description": "Resolve relative URL",
             "type": "boolean"
           },
           "selector": {
-            "description": "CSS selector relative to container",
+            "description": "CSS selector",
             "type": "string"
           },
           "selectors": {
-            "description": "Ordered fallback CSS selectors",
+            "description": "Fallback CSS selectors",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "source": {
-            "description": "Value origin: dom (default), json (embedded/network JSON), const, template, or expr (safe expression over sibling fields)",
+            "description": "Origin",
             "enum": [
               "dom",
               "json",
@@ -1130,11 +1130,11 @@ Input schema:
             "type": "string"
           },
           "template": {
-            "description": "Template with {field} placeholders over sibling fields when source=template",
+            "description": "{field} template",
             "type": "string"
           },
           "textMode": {
-            "description": "Text extraction mode",
+            "description": "Text mode",
             "enum": [
               "inner_text",
               "text_content",
@@ -1145,18 +1145,18 @@ Input schema:
             "type": "string"
           },
           "transforms": {
-            "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, replace:\u003cold\u003e:\u003cnew\u003e, regex_replace:\u003cpattern\u003e:\u003creplacement\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e, basename, dirname, first, last",
+            "description": "trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, replace:\u003cold\u003e:\u003cnew\u003e, regex_replace:\u003cpat\u003e:\u003crep\u003e, strip_prefix, strip_suffix, basename, dirname, first, last",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "trim": {
-            "description": "Trim whitespace (default true)",
+            "description": "Trim (default true)",
             "type": "boolean"
           },
           "type": {
-            "description": "Coerce extracted value type",
+            "description": "Coerce type",
             "enum": [
               "string",
               "int",
@@ -1171,86 +1171,84 @@ Input schema:
             "type": "string"
           },
           "value": {
-            "description": "Literal value returned when source=const"
+            "description": "Literal for source=const"
           },
           "valueAttr": {
-            "description": "Attribute to read for map values instead of text",
+            "description": "Map value attr",
             "type": "string"
           },
           "valueSelector": {
-            "description": "CSS selector for the value element in map mode (default: element text minus the key)",
+            "description": "Map value selector",
             "type": "string"
           },
           "when": {
             "additionalProperties": false,
-            "description": "Conditional emission: all set operators must hold against pass-1 sibling values or a container selector",
+            "description": "Conditional emit",
             "properties": {
               "else": {
-                "description": "Value emitted when the condition is false (default: omit the key)"
+                "description": "Else value"
               },
               "equals": {
-                "description": "Field must equal this value"
+                "description": "Equals"
               },
               "field": {
-                "description": "Sibling field name to test",
+                "description": "Sibling field",
                 "type": "string"
               },
               "gt": {
-                "description": "Field numeric value must be greater than this",
+                "description": "Greater than",
                 "type": "number"
               },
               "in": {
-                "description": "Field value must equal/contain one of these values",
-                "items": {
-                  "description": "Allowed value"
-                },
+                "description": "Allowed list",
+                "items": {},
                 "type": "array"
               },
               "lt": {
-                "description": "Field numeric value must be less than this",
+                "description": "Less than",
                 "type": "number"
               },
               "matches": {
-                "description": "Go regexp the field value must match",
+                "description": "Regexp",
                 "type": "string"
               },
               "notEquals": {
-                "description": "Alias for not_equals"
+                "description": "Alias of not_equals"
               },
               "not_equals": {
-                "description": "Field must not equal this value"
+                "description": "Not equals"
               },
               "present": {
-                "description": "Field must be present/non-empty (true) or missing/empty (false)",
+                "description": "Non-empty check",
                 "type": "boolean"
               },
               "whenSelector": {
-                "description": "Alias for when_selector",
+                "description": "Alias of when_selector",
                 "type": "string"
               },
               "when_selector": {
-                "description": "CSS selector that must match a visible element in the container",
+                "description": "Visible selector",
                 "type": "string"
               }
             },
             "type": "object"
           },
           "whenSelector": {
-            "description": "Alias for when_selector",
+            "description": "Alias of when_selector",
             "type": "string"
           },
           "when_selector": {
-            "description": "CSS selector that must match a visible element in the container (alias for when.when_selector)",
+            "description": "Visible selector (alias)",
             "type": "string"
           },
           "xpath": {
-            "description": "Relative XPath expression",
+            "description": "Relative XPath",
             "type": "string"
           }
         },
         "type": "object"
       },
-      "description": "Map of output field names to extraction rules",
+      "description": "Output field name -\u003e extraction rule",
       "type": "object"
     },
     "follow": {
@@ -1262,258 +1260,9 @@ Input schema:
         },
         "fields": {
           "additionalProperties": {
-            "properties": {
-              "all": {
-                "description": "Return all matching values as an array",
-                "type": "boolean"
-              },
-              "attr": {
-                "description": "Attribute name to read instead of text",
-                "type": "string"
-              },
-              "default": {
-                "description": "Fallback value when element is missing or empty"
-              },
-              "else": {
-                "description": "Value emitted when the condition is false (default: omit the key)"
-              },
-              "enum": {
-                "description": "Allowed enum values",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "expr": {
-                "description": "Safe expression over sibling fields when source=expr (e.g. price * qty, name + \" (\" + sku + \")\", x \u003e 10 ? \"high\" : \"low\")",
-                "type": "string"
-              },
-              "fields": {
-                "additionalProperties": {
-                  "type": "object"
-                },
-                "description": "Nested field definitions",
-                "type": "object"
-              },
-              "itemSelector": {
-                "description": "CSS selector for nested repeating sub-items",
-                "type": "string"
-              },
-              "jsonPath": {
-                "description": "Dot/bracket JSONPath into embedded/network JSON when source=json (supports a.b[0].c and items[*].name)",
-                "type": "string"
-              },
-              "jsonSource": {
-                "description": "Filter embedded JSON source by kind/id/source substring when source=json (e.g. application_json, window_state, network_json)",
-                "type": "string"
-              },
-              "keyAttr": {
-                "description": "Attribute to read for map keys instead of text",
-                "type": "string"
-              },
-              "keyNormalize": {
-                "description": "Normalize dynamic map keys and dedupe_by values: case_ascii",
-                "enum": [
-                  "case_ascii"
-                ],
-                "type": "string"
-              },
-              "keySelector": {
-                "description": "CSS selector for the key element in map mode (default: element text)",
-                "type": "string"
-              },
-              "map": {
-                "description": "Turn repeating elements (itemSelector or selector) into an object with dynamic keys",
-                "type": "boolean"
-              },
-              "max": {
-                "description": "Maximum numeric value",
-                "type": "number"
-              },
-              "min": {
-                "description": "Minimum numeric value",
-                "type": "number"
-              },
-              "nullOnMiss": {
-                "description": "Return null instead of empty string when missing",
-                "type": "boolean"
-              },
-              "pattern": {
-                "description": "Validation regexp",
-                "type": "string"
-              },
-              "range": {
-                "description": "Return this bound when a number/money value is a range: min or max",
-                "enum": [
-                  "min",
-                  "max"
-                ],
-                "type": "string"
-              },
-              "ref": {
-                "description": "Bind matched element in window.__kite_refs and return eN ref",
-                "type": "boolean"
-              },
-              "regex": {
-                "description": "Go regexp to extract value before type coercion",
-                "type": "string"
-              },
-              "regexGroup": {
-                "description": "Capture group index (default 1 if present)",
-                "type": "number"
-              },
-              "required": {
-                "description": "Mark field as required",
-                "type": "boolean"
-              },
-              "resolveUrl": {
-                "description": "Resolve relative URLs against document baseURI",
-                "type": "boolean"
-              },
-              "selector": {
-                "description": "CSS selector relative to container",
-                "type": "string"
-              },
-              "selectors": {
-                "description": "Ordered fallback CSS selectors",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "source": {
-                "description": "Value origin: dom (default), json (embedded/network JSON), const, template, or expr (safe expression over sibling fields)",
-                "enum": [
-                  "dom",
-                  "json",
-                  "const",
-                  "template",
-                  "expr"
-                ],
-                "type": "string"
-              },
-              "template": {
-                "description": "Template with {field} placeholders over sibling fields when source=template",
-                "type": "string"
-              },
-              "textMode": {
-                "description": "Text extraction mode",
-                "enum": [
-                  "inner_text",
-                  "text_content",
-                  "inner_html",
-                  "outer_html",
-                  "src_lazy"
-                ],
-                "type": "string"
-              },
-              "transforms": {
-                "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, replace:\u003cold\u003e:\u003cnew\u003e, regex_replace:\u003cpattern\u003e:\u003creplacement\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e, basename, dirname, first, last",
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              "trim": {
-                "description": "Trim whitespace (default true)",
-                "type": "boolean"
-              },
-              "type": {
-                "description": "Coerce extracted value type",
-                "enum": [
-                  "string",
-                  "int",
-                  "number",
-                  "bool",
-                  "money",
-                  "date",
-                  "url",
-                  "html",
-                  "json"
-                ],
-                "type": "string"
-              },
-              "value": {
-                "description": "Literal value returned when source=const"
-              },
-              "valueAttr": {
-                "description": "Attribute to read for map values instead of text",
-                "type": "string"
-              },
-              "valueSelector": {
-                "description": "CSS selector for the value element in map mode (default: element text minus the key)",
-                "type": "string"
-              },
-              "when": {
-                "additionalProperties": false,
-                "description": "Conditional emission: all set operators must hold against pass-1 sibling values or a container selector",
-                "properties": {
-                  "else": {
-                    "description": "Value emitted when the condition is false (default: omit the key)"
-                  },
-                  "equals": {
-                    "description": "Field must equal this value"
-                  },
-                  "field": {
-                    "description": "Sibling field name to test",
-                    "type": "string"
-                  },
-                  "gt": {
-                    "description": "Field numeric value must be greater than this",
-                    "type": "number"
-                  },
-                  "in": {
-                    "description": "Field value must equal/contain one of these values",
-                    "items": {
-                      "description": "Allowed value"
-                    },
-                    "type": "array"
-                  },
-                  "lt": {
-                    "description": "Field numeric value must be less than this",
-                    "type": "number"
-                  },
-                  "matches": {
-                    "description": "Go regexp the field value must match",
-                    "type": "string"
-                  },
-                  "notEquals": {
-                    "description": "Alias for not_equals"
-                  },
-                  "not_equals": {
-                    "description": "Field must not equal this value"
-                  },
-                  "present": {
-                    "description": "Field must be present/non-empty (true) or missing/empty (false)",
-                    "type": "boolean"
-                  },
-                  "whenSelector": {
-                    "description": "Alias for when_selector",
-                    "type": "string"
-                  },
-                  "when_selector": {
-                    "description": "CSS selector that must match a visible element in the container",
-                    "type": "string"
-                  }
-                },
-                "type": "object"
-              },
-              "whenSelector": {
-                "description": "Alias for when_selector",
-                "type": "string"
-              },
-              "when_selector": {
-                "description": "CSS selector that must match a visible element in the container (alias for when.when_selector)",
-                "type": "string"
-              },
-              "xpath": {
-                "description": "Relative XPath expression",
-                "type": "string"
-              }
-            },
             "type": "object"
           },
-          "description": "Map of output field names to extraction rules",
+          "description": "Field extraction rules (same schema as extract.fields)",
           "type": "object"
         },
         "on_error": {
@@ -1610,12 +1359,12 @@ Input schema:
       "type": "number"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
@@ -1654,7 +1403,7 @@ Input schema:
       "type": "string"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
@@ -1747,7 +1496,7 @@ Input schema:
       "type": "string"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "schema_map": {
@@ -1888,12 +1637,12 @@ Input schema:
       "type": "number"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
@@ -1903,7 +1652,7 @@ Input schema:
       "type": "boolean"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
@@ -1925,7 +1674,7 @@ Input schema:
       "type": "boolean"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "with_line_numbers": {
@@ -2120,12 +1869,12 @@ Input schema:
       "type": "string"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
@@ -2135,12 +1884,12 @@ Input schema:
       "type": "boolean"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "url": {
@@ -2177,12 +1926,12 @@ Input schema:
       "type": "string"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
@@ -2192,12 +1941,12 @@ Input schema:
       "type": "string"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "url": {
@@ -2269,23 +2018,23 @@ Input schema:
       "type": "string"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "value": {
@@ -2322,23 +2071,23 @@ Input schema:
       "type": "string"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "value": {
@@ -2561,23 +2310,23 @@ Input schema:
 {
   "properties": {
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     }
   },
@@ -2762,18 +2511,18 @@ Input schema:
 {
   "properties": {
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
@@ -2782,7 +2531,7 @@ Input schema:
       "type": "string"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     }
   },
@@ -3025,12 +2774,12 @@ Input schema:
       "type": "number"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
@@ -3040,7 +2789,7 @@ Input schema:
       "type": "string"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
@@ -3049,7 +2798,7 @@ Input schema:
       "type": "string"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "since_seq": {
@@ -3111,23 +2860,23 @@ Input schema:
       "type": "string"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     }
   },
@@ -3174,23 +2923,23 @@ Input schema:
       "type": "number"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "since_seq": {
@@ -3453,16 +3202,16 @@ Input schema:
       "type": "number"
     },
     "hold_ms": {
-      "description": "Mouse press-to-release hold duration in ms (profile defaults: natural 70, slow 90, careful 120)",
+      "description": "Press-hold ms",
       "minimum": 0,
       "type": "number"
     },
     "human": {
-      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "description": "Human-like motion override",
       "type": "boolean"
     },
     "human_profile": {
-      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "description": "Speed: natural, slow, careful",
       "enum": [
         "natural",
         "slow",
@@ -3478,12 +3227,12 @@ Input schema:
       "type": "array"
     },
     "move_ms": {
-      "description": "Override the total glide duration in milliseconds for this call",
+      "description": "Glide ms",
       "minimum": 0,
       "type": "number"
     },
     "pre_click_dwell_ms": {
-      "description": "Pre-click hover pause before mousePressed in ms (profile defaults: natural 70, slow 110, careful 150)",
+      "description": "Pre-click hover ms",
       "minimum": 0,
       "type": "number"
     },
@@ -3628,11 +3377,11 @@ Input schema:
       "type": "boolean"
     },
     "human": {
-      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "description": "Human-like motion override",
       "type": "boolean"
     },
     "human_profile": {
-      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "description": "Speed: natural, slow, careful",
       "enum": [
         "natural",
         "slow",
@@ -3641,7 +3390,7 @@ Input schema:
       "type": "string"
     },
     "move_ms": {
-      "description": "Override the total glide duration in milliseconds for this call",
+      "description": "Glide ms",
       "minimum": 0,
       "type": "number"
     },
@@ -3682,16 +3431,16 @@ Input schema:
 {
   "properties": {
     "duration_ms": {
-      "description": "Total human inertial wheel burst duration in ms (profile defaults: natural 420, slow 720, careful 1100)",
+      "description": "Wheel burst ms",
       "minimum": 0,
       "type": "number"
     },
     "human": {
-      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "description": "Human-like motion override",
       "type": "boolean"
     },
     "human_profile": {
-      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "description": "Speed: natural, slow, careful",
       "enum": [
         "natural",
         "slow",
@@ -3700,7 +3449,7 @@ Input schema:
       "type": "string"
     },
     "move_ms": {
-      "description": "Override the total glide duration in milliseconds for this call",
+      "description": "Glide ms",
       "minimum": 0,
       "type": "number"
     },
@@ -3750,16 +3499,16 @@ Input schema:
       "type": "string"
     },
     "grab_dwell_ms": {
-      "description": "Pause after mousePressed before the drag path starts in ms (profile defaults: natural 70, slow 110, careful 150)",
+      "description": "Grab dwell ms",
       "minimum": 0,
       "type": "number"
     },
     "human": {
-      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "description": "Human-like motion override",
       "type": "boolean"
     },
     "human_profile": {
-      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "description": "Speed: natural, slow, careful",
       "enum": [
         "natural",
         "slow",
@@ -3768,12 +3517,12 @@ Input schema:
       "type": "string"
     },
     "move_ms": {
-      "description": "Override the total glide duration in milliseconds for this call",
+      "description": "Glide ms",
       "minimum": 0,
       "type": "number"
     },
     "release_dwell_ms": {
-      "description": "Pause after the drag path before mouseReleased in ms (profile defaults: natural 70, slow 100, careful 140)",
+      "description": "Release dwell ms",
       "minimum": 0,
       "type": "number"
     },
@@ -3913,18 +3662,18 @@ Input schema:
 {
   "properties": {
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
@@ -3933,7 +3682,7 @@ Input schema:
       "type": "string"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     }
   },
@@ -4047,11 +3796,11 @@ Input schema:
       ]
     },
     "human": {
-      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "description": "Human-like motion override",
       "type": "boolean"
     },
     "human_profile": {
-      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "description": "Speed: natural, slow, careful",
       "enum": [
         "natural",
         "slow",
@@ -4060,7 +3809,7 @@ Input schema:
       "type": "string"
     },
     "move_ms": {
-      "description": "Override the total glide duration in milliseconds for this call",
+      "description": "Glide ms",
       "minimum": 0,
       "type": "number"
     },
@@ -4069,7 +3818,7 @@ Input schema:
       "type": "boolean"
     },
     "typo_rate": {
-      "description": "Probability (0-1) per character of a simulated typo self-corrected with Backspace; default 0 (off)",
+      "description": "Typo probability (0-1)",
       "maximum": 1,
       "minimum": 0,
       "type": "number"
@@ -4302,23 +4051,23 @@ Input schema:
       "type": "string"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "text": {
@@ -4358,23 +4107,23 @@ Input schema:
       "type": "boolean"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "since_seq": {
@@ -4531,16 +4280,16 @@ Input schema:
       "type": "boolean"
     },
     "hold_ms": {
-      "description": "Mouse press-to-release hold duration in ms (profile defaults: natural 70, slow 90, careful 120)",
+      "description": "Press-hold ms",
       "minimum": 0,
       "type": "number"
     },
     "human": {
-      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "description": "Human-like motion override",
       "type": "boolean"
     },
     "human_profile": {
-      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "description": "Speed: natural, slow, careful",
       "enum": [
         "natural",
         "slow",
@@ -4559,12 +4308,12 @@ Input schema:
       "type": "number"
     },
     "move_ms": {
-      "description": "Override the total glide duration in milliseconds for this call",
+      "description": "Glide ms",
       "minimum": 0,
       "type": "number"
     },
     "pre_click_dwell_ms": {
-      "description": "Pre-click hover pause before mousePressed in ms (profile defaults: natural 70, slow 110, careful 150)",
+      "description": "Pre-click hover ms",
       "minimum": 0,
       "type": "number"
     },
@@ -4600,7 +4349,7 @@ Input schema:
       "type": "number"
     },
     "typo_rate": {
-      "description": "Probability (0-1) per character of a simulated typo self-corrected with Backspace; default 0 (off)",
+      "description": "Typo probability (0-1)",
       "maximum": 1,
       "minimum": 0,
       "type": "number"
@@ -4762,18 +4511,18 @@ Input schema:
 {
   "properties": {
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
@@ -4782,7 +4531,7 @@ Input schema:
       "type": "string"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     }
   },
@@ -4847,23 +4596,23 @@ Input schema:
 {
   "properties": {
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     }
   },
@@ -4914,23 +4663,23 @@ Input schema:
       "type": "string"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "timeout_ms": {
@@ -4966,23 +4715,23 @@ Input schema:
 {
   "properties": {
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     }
   },
@@ -5232,23 +4981,23 @@ Input schema:
 {
   "properties": {
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     }
   },
@@ -5299,18 +5048,18 @@ Input schema:
       "type": "boolean"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
@@ -5322,7 +5071,7 @@ Input schema:
       "type": "object"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "steps": {
@@ -5340,23 +5089,23 @@ Input schema:
               "properties": {
                 "args": {
                   "additionalProperties": true,
-                  "description": "Arguments for the branch step tool",
+                  "description": "Tool args",
                   "type": "object"
                 },
                 "read_dwell": {
                   "additionalProperties": false,
-                  "description": "Reading pause after this branch step",
+                  "description": "Post-step pause",
                   "properties": {
                     "drift": {
-                      "description": "Emit small bounded pointer micro-drift events during the pause",
+                      "description": "Micro-drift",
                       "type": "boolean"
                     },
                     "max_ms": {
-                      "description": "Maximum jittered pause in ms (default 800)",
+                      "description": "Max ms (800)",
                       "type": "number"
                     },
                     "min_ms": {
-                      "description": "Minimum jittered pause in ms (default 250)",
+                      "description": "Min ms (250)",
                       "type": "number"
                     }
                   },
@@ -5364,28 +5113,28 @@ Input schema:
                 },
                 "retry": {
                   "additionalProperties": false,
-                  "description": "Per-step retry policy for transient failures",
+                  "description": "Retry policy",
                   "properties": {
                     "backoff_ms": {
-                      "description": "Delay between attempts in ms (default 0, max 10000)",
+                      "description": "Backoff ms",
                       "maximum": 10000,
                       "minimum": 0,
                       "type": "number"
                     },
                     "max": {
-                      "description": "Total attempts including the first (max 5)",
+                      "description": "Attempts (max 5)",
                       "maximum": 5,
                       "minimum": 1,
                       "type": "number"
                     },
                     "max_attempts": {
-                      "description": "Alias of max (total attempts including the first)",
+                      "description": "Alias of max",
                       "maximum": 5,
                       "minimum": 1,
                       "type": "number"
                     },
                     "on_codes": {
-                      "description": "Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)",
+                      "description": "Retry error codes",
                       "items": {
                         "type": "string"
                       },
@@ -5402,7 +5151,7 @@ Input schema:
                   "type": "object"
                 },
                 "tool": {
-                  "description": "Target MCP tool name",
+                  "description": "Tool name",
                   "type": "string"
                 }
               },
@@ -5415,23 +5164,23 @@ Input schema:
           },
           "if": {
             "additionalProperties": true,
-            "description": "Safe declarative predicate over a prior step output, current URL, or current diagnose state (no JS eval)",
+            "description": "Predicate over prior step output, url, or diagnose state",
             "properties": {
               "contains": {
-                "description": "Shorthand contains operand"
+                "description": "Contains operand"
               },
               "equals": {
-                "description": "Shorthand equals operand"
+                "description": "Equals operand"
               },
               "exists": {
-                "description": "Shorthand exists boolean"
+                "description": "Exists boolean"
               },
               "field": {
                 "description": "Alias of source",
                 "type": "string"
               },
               "op": {
-                "description": "Predicate operator",
+                "description": "Operator",
                 "enum": [
                   "equals",
                   "contains",
@@ -5454,16 +5203,16 @@ Input schema:
                 "type": "string"
               },
               "source": {
-                "description": "Source: steps.N.path, steps.last.path, url[.path|hostname|path|query|...], or diagnose[.state|.confidence|.evidence]",
+                "description": "steps.N.path, steps.last.path, url[.*], or diagnose[.*]",
                 "type": "string"
               },
               "state_in": {
-                "description": "Shorthand state_in list",
+                "description": "Allowed states",
                 "items": {},
                 "type": "array"
               },
               "value": {
-                "description": "Operand for equals, contains, exists, or state_in"
+                "description": "Operand"
               }
             },
             "type": "object"
@@ -5553,23 +5302,23 @@ Input schema:
               "properties": {
                 "args": {
                   "additionalProperties": true,
-                  "description": "Arguments for the branch step tool",
+                  "description": "Tool args",
                   "type": "object"
                 },
                 "read_dwell": {
                   "additionalProperties": false,
-                  "description": "Reading pause after this branch step",
+                  "description": "Post-step pause",
                   "properties": {
                     "drift": {
-                      "description": "Emit small bounded pointer micro-drift events during the pause",
+                      "description": "Micro-drift",
                       "type": "boolean"
                     },
                     "max_ms": {
-                      "description": "Maximum jittered pause in ms (default 800)",
+                      "description": "Max ms (800)",
                       "type": "number"
                     },
                     "min_ms": {
-                      "description": "Minimum jittered pause in ms (default 250)",
+                      "description": "Min ms (250)",
                       "type": "number"
                     }
                   },
@@ -5577,28 +5326,28 @@ Input schema:
                 },
                 "retry": {
                   "additionalProperties": false,
-                  "description": "Per-step retry policy for transient failures",
+                  "description": "Retry policy",
                   "properties": {
                     "backoff_ms": {
-                      "description": "Delay between attempts in ms (default 0, max 10000)",
+                      "description": "Backoff ms",
                       "maximum": 10000,
                       "minimum": 0,
                       "type": "number"
                     },
                     "max": {
-                      "description": "Total attempts including the first (max 5)",
+                      "description": "Attempts (max 5)",
                       "maximum": 5,
                       "minimum": 1,
                       "type": "number"
                     },
                     "max_attempts": {
-                      "description": "Alias of max (total attempts including the first)",
+                      "description": "Alias of max",
                       "maximum": 5,
                       "minimum": 1,
                       "type": "number"
                     },
                     "on_codes": {
-                      "description": "Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)",
+                      "description": "Retry error codes",
                       "items": {
                         "type": "string"
                       },
@@ -5615,7 +5364,7 @@ Input schema:
                   "type": "object"
                 },
                 "tool": {
-                  "description": "Target MCP tool name",
+                  "description": "Tool name",
                   "type": "string"
                 }
               },
@@ -5672,23 +5421,23 @@ Input schema:
       "type": "boolean"
     },
     "max_chars": {
-      "description": "Max runes in this chunk (0 = no limit)",
+      "description": "Max runes (0=all)",
       "minimum": 0,
       "type": "integer"
     },
     "max_inline": {
-      "description": "Auto-save when output exceeds this many bytes: range [1024, 4194304], default 65536",
+      "description": "Auto-save threshold bytes (65536)",
       "maximum": 4194304,
       "minimum": 1024,
       "type": "number"
     },
     "offset": {
-      "description": "Rune offset into the output (default 0)",
+      "description": "Rune offset",
       "minimum": 0,
       "type": "integer"
     },
     "save_to": {
-      "description": "Write full output to this path (relative to --output-dir)",
+      "description": "Save path under --output-dir",
       "type": "string"
     },
     "snapshot": {
@@ -5888,258 +5637,9 @@ Input schema:
         "properties": {
           "fields": {
             "additionalProperties": {
-              "properties": {
-                "all": {
-                  "description": "Return all matching values as an array",
-                  "type": "boolean"
-                },
-                "attr": {
-                  "description": "Attribute name to read instead of text",
-                  "type": "string"
-                },
-                "default": {
-                  "description": "Fallback value when element is missing or empty"
-                },
-                "else": {
-                  "description": "Value emitted when the condition is false (default: omit the key)"
-                },
-                "enum": {
-                  "description": "Allowed enum values",
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                "expr": {
-                  "description": "Safe expression over sibling fields when source=expr (e.g. price * qty, name + \" (\" + sku + \")\", x \u003e 10 ? \"high\" : \"low\")",
-                  "type": "string"
-                },
-                "fields": {
-                  "additionalProperties": {
-                    "type": "object"
-                  },
-                  "description": "Nested field definitions",
-                  "type": "object"
-                },
-                "itemSelector": {
-                  "description": "CSS selector for nested repeating sub-items",
-                  "type": "string"
-                },
-                "jsonPath": {
-                  "description": "Dot/bracket JSONPath into embedded/network JSON when source=json (supports a.b[0].c and items[*].name)",
-                  "type": "string"
-                },
-                "jsonSource": {
-                  "description": "Filter embedded JSON source by kind/id/source substring when source=json (e.g. application_json, window_state, network_json)",
-                  "type": "string"
-                },
-                "keyAttr": {
-                  "description": "Attribute to read for map keys instead of text",
-                  "type": "string"
-                },
-                "keyNormalize": {
-                  "description": "Normalize dynamic map keys and dedupe_by values: case_ascii",
-                  "enum": [
-                    "case_ascii"
-                  ],
-                  "type": "string"
-                },
-                "keySelector": {
-                  "description": "CSS selector for the key element in map mode (default: element text)",
-                  "type": "string"
-                },
-                "map": {
-                  "description": "Turn repeating elements (itemSelector or selector) into an object with dynamic keys",
-                  "type": "boolean"
-                },
-                "max": {
-                  "description": "Maximum numeric value",
-                  "type": "number"
-                },
-                "min": {
-                  "description": "Minimum numeric value",
-                  "type": "number"
-                },
-                "nullOnMiss": {
-                  "description": "Return null instead of empty string when missing",
-                  "type": "boolean"
-                },
-                "pattern": {
-                  "description": "Validation regexp",
-                  "type": "string"
-                },
-                "range": {
-                  "description": "Return this bound when a number/money value is a range: min or max",
-                  "enum": [
-                    "min",
-                    "max"
-                  ],
-                  "type": "string"
-                },
-                "ref": {
-                  "description": "Bind matched element in window.__kite_refs and return eN ref",
-                  "type": "boolean"
-                },
-                "regex": {
-                  "description": "Go regexp to extract value before type coercion",
-                  "type": "string"
-                },
-                "regexGroup": {
-                  "description": "Capture group index (default 1 if present)",
-                  "type": "number"
-                },
-                "required": {
-                  "description": "Mark field as required",
-                  "type": "boolean"
-                },
-                "resolveUrl": {
-                  "description": "Resolve relative URLs against document baseURI",
-                  "type": "boolean"
-                },
-                "selector": {
-                  "description": "CSS selector relative to container",
-                  "type": "string"
-                },
-                "selectors": {
-                  "description": "Ordered fallback CSS selectors",
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                "source": {
-                  "description": "Value origin: dom (default), json (embedded/network JSON), const, template, or expr (safe expression over sibling fields)",
-                  "enum": [
-                    "dom",
-                    "json",
-                    "const",
-                    "template",
-                    "expr"
-                  ],
-                  "type": "string"
-                },
-                "template": {
-                  "description": "Template with {field} placeholders over sibling fields when source=template",
-                  "type": "string"
-                },
-                "textMode": {
-                  "description": "Text extraction mode",
-                  "enum": [
-                    "inner_text",
-                    "text_content",
-                    "inner_html",
-                    "outer_html",
-                    "src_lazy"
-                  ],
-                  "type": "string"
-                },
-                "transforms": {
-                  "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, replace:\u003cold\u003e:\u003cnew\u003e, regex_replace:\u003cpattern\u003e:\u003creplacement\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e, basename, dirname, first, last",
-                  "items": {
-                    "type": "string"
-                  },
-                  "type": "array"
-                },
-                "trim": {
-                  "description": "Trim whitespace (default true)",
-                  "type": "boolean"
-                },
-                "type": {
-                  "description": "Coerce extracted value type",
-                  "enum": [
-                    "string",
-                    "int",
-                    "number",
-                    "bool",
-                    "money",
-                    "date",
-                    "url",
-                    "html",
-                    "json"
-                  ],
-                  "type": "string"
-                },
-                "value": {
-                  "description": "Literal value returned when source=const"
-                },
-                "valueAttr": {
-                  "description": "Attribute to read for map values instead of text",
-                  "type": "string"
-                },
-                "valueSelector": {
-                  "description": "CSS selector for the value element in map mode (default: element text minus the key)",
-                  "type": "string"
-                },
-                "when": {
-                  "additionalProperties": false,
-                  "description": "Conditional emission: all set operators must hold against pass-1 sibling values or a container selector",
-                  "properties": {
-                    "else": {
-                      "description": "Value emitted when the condition is false (default: omit the key)"
-                    },
-                    "equals": {
-                      "description": "Field must equal this value"
-                    },
-                    "field": {
-                      "description": "Sibling field name to test",
-                      "type": "string"
-                    },
-                    "gt": {
-                      "description": "Field numeric value must be greater than this",
-                      "type": "number"
-                    },
-                    "in": {
-                      "description": "Field value must equal/contain one of these values",
-                      "items": {
-                        "description": "Allowed value"
-                      },
-                      "type": "array"
-                    },
-                    "lt": {
-                      "description": "Field numeric value must be less than this",
-                      "type": "number"
-                    },
-                    "matches": {
-                      "description": "Go regexp the field value must match",
-                      "type": "string"
-                    },
-                    "notEquals": {
-                      "description": "Alias for not_equals"
-                    },
-                    "not_equals": {
-                      "description": "Field must not equal this value"
-                    },
-                    "present": {
-                      "description": "Field must be present/non-empty (true) or missing/empty (false)",
-                      "type": "boolean"
-                    },
-                    "whenSelector": {
-                      "description": "Alias for when_selector",
-                      "type": "string"
-                    },
-                    "when_selector": {
-                      "description": "CSS selector that must match a visible element in the container",
-                      "type": "string"
-                    }
-                  },
-                  "type": "object"
-                },
-                "whenSelector": {
-                  "description": "Alias for when_selector",
-                  "type": "string"
-                },
-                "when_selector": {
-                  "description": "CSS selector that must match a visible element in the container (alias for when.when_selector)",
-                  "type": "string"
-                },
-                "xpath": {
-                  "description": "Relative XPath expression",
-                  "type": "string"
-                }
-              },
               "type": "object"
             },
-            "description": "Map of output field names to extraction rules",
+            "description": "Field extraction rules (same schema as extract.fields)",
             "type": "object"
           },
           "mode": {
@@ -6217,264 +5717,15 @@ Input schema:
       "type": "array"
     },
     "duration_ms": {
-      "description": "Total human inertial wheel burst duration in ms (profile defaults: natural 420, slow 720, careful 1100)",
+      "description": "Wheel burst ms",
       "minimum": 0,
       "type": "number"
     },
     "fields": {
       "additionalProperties": {
-        "properties": {
-          "all": {
-            "description": "Return all matching values as an array",
-            "type": "boolean"
-          },
-          "attr": {
-            "description": "Attribute name to read instead of text",
-            "type": "string"
-          },
-          "default": {
-            "description": "Fallback value when element is missing or empty"
-          },
-          "else": {
-            "description": "Value emitted when the condition is false (default: omit the key)"
-          },
-          "enum": {
-            "description": "Allowed enum values",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "expr": {
-            "description": "Safe expression over sibling fields when source=expr (e.g. price * qty, name + \" (\" + sku + \")\", x \u003e 10 ? \"high\" : \"low\")",
-            "type": "string"
-          },
-          "fields": {
-            "additionalProperties": {
-              "type": "object"
-            },
-            "description": "Nested field definitions",
-            "type": "object"
-          },
-          "itemSelector": {
-            "description": "CSS selector for nested repeating sub-items",
-            "type": "string"
-          },
-          "jsonPath": {
-            "description": "Dot/bracket JSONPath into embedded/network JSON when source=json (supports a.b[0].c and items[*].name)",
-            "type": "string"
-          },
-          "jsonSource": {
-            "description": "Filter embedded JSON source by kind/id/source substring when source=json (e.g. application_json, window_state, network_json)",
-            "type": "string"
-          },
-          "keyAttr": {
-            "description": "Attribute to read for map keys instead of text",
-            "type": "string"
-          },
-          "keyNormalize": {
-            "description": "Normalize dynamic map keys and dedupe_by values: case_ascii",
-            "enum": [
-              "case_ascii"
-            ],
-            "type": "string"
-          },
-          "keySelector": {
-            "description": "CSS selector for the key element in map mode (default: element text)",
-            "type": "string"
-          },
-          "map": {
-            "description": "Turn repeating elements (itemSelector or selector) into an object with dynamic keys",
-            "type": "boolean"
-          },
-          "max": {
-            "description": "Maximum numeric value",
-            "type": "number"
-          },
-          "min": {
-            "description": "Minimum numeric value",
-            "type": "number"
-          },
-          "nullOnMiss": {
-            "description": "Return null instead of empty string when missing",
-            "type": "boolean"
-          },
-          "pattern": {
-            "description": "Validation regexp",
-            "type": "string"
-          },
-          "range": {
-            "description": "Return this bound when a number/money value is a range: min or max",
-            "enum": [
-              "min",
-              "max"
-            ],
-            "type": "string"
-          },
-          "ref": {
-            "description": "Bind matched element in window.__kite_refs and return eN ref",
-            "type": "boolean"
-          },
-          "regex": {
-            "description": "Go regexp to extract value before type coercion",
-            "type": "string"
-          },
-          "regexGroup": {
-            "description": "Capture group index (default 1 if present)",
-            "type": "number"
-          },
-          "required": {
-            "description": "Mark field as required",
-            "type": "boolean"
-          },
-          "resolveUrl": {
-            "description": "Resolve relative URLs against document baseURI",
-            "type": "boolean"
-          },
-          "selector": {
-            "description": "CSS selector relative to container",
-            "type": "string"
-          },
-          "selectors": {
-            "description": "Ordered fallback CSS selectors",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "source": {
-            "description": "Value origin: dom (default), json (embedded/network JSON), const, template, or expr (safe expression over sibling fields)",
-            "enum": [
-              "dom",
-              "json",
-              "const",
-              "template",
-              "expr"
-            ],
-            "type": "string"
-          },
-          "template": {
-            "description": "Template with {field} placeholders over sibling fields when source=template",
-            "type": "string"
-          },
-          "textMode": {
-            "description": "Text extraction mode",
-            "enum": [
-              "inner_text",
-              "text_content",
-              "inner_html",
-              "outer_html",
-              "src_lazy"
-            ],
-            "type": "string"
-          },
-          "transforms": {
-            "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, replace:\u003cold\u003e:\u003cnew\u003e, regex_replace:\u003cpattern\u003e:\u003creplacement\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e, basename, dirname, first, last",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "trim": {
-            "description": "Trim whitespace (default true)",
-            "type": "boolean"
-          },
-          "type": {
-            "description": "Coerce extracted value type",
-            "enum": [
-              "string",
-              "int",
-              "number",
-              "bool",
-              "money",
-              "date",
-              "url",
-              "html",
-              "json"
-            ],
-            "type": "string"
-          },
-          "value": {
-            "description": "Literal value returned when source=const"
-          },
-          "valueAttr": {
-            "description": "Attribute to read for map values instead of text",
-            "type": "string"
-          },
-          "valueSelector": {
-            "description": "CSS selector for the value element in map mode (default: element text minus the key)",
-            "type": "string"
-          },
-          "when": {
-            "additionalProperties": false,
-            "description": "Conditional emission: all set operators must hold against pass-1 sibling values or a container selector",
-            "properties": {
-              "else": {
-                "description": "Value emitted when the condition is false (default: omit the key)"
-              },
-              "equals": {
-                "description": "Field must equal this value"
-              },
-              "field": {
-                "description": "Sibling field name to test",
-                "type": "string"
-              },
-              "gt": {
-                "description": "Field numeric value must be greater than this",
-                "type": "number"
-              },
-              "in": {
-                "description": "Field value must equal/contain one of these values",
-                "items": {
-                  "description": "Allowed value"
-                },
-                "type": "array"
-              },
-              "lt": {
-                "description": "Field numeric value must be less than this",
-                "type": "number"
-              },
-              "matches": {
-                "description": "Go regexp the field value must match",
-                "type": "string"
-              },
-              "notEquals": {
-                "description": "Alias for not_equals"
-              },
-              "not_equals": {
-                "description": "Field must not equal this value"
-              },
-              "present": {
-                "description": "Field must be present/non-empty (true) or missing/empty (false)",
-                "type": "boolean"
-              },
-              "whenSelector": {
-                "description": "Alias for when_selector",
-                "type": "string"
-              },
-              "when_selector": {
-                "description": "CSS selector that must match a visible element in the container",
-                "type": "string"
-              }
-            },
-            "type": "object"
-          },
-          "whenSelector": {
-            "description": "Alias for when_selector",
-            "type": "string"
-          },
-          "when_selector": {
-            "description": "CSS selector that must match a visible element in the container (alias for when.when_selector)",
-            "type": "string"
-          },
-          "xpath": {
-            "description": "Relative XPath expression",
-            "type": "string"
-          }
-        },
         "type": "object"
       },
-      "description": "Map of output field names to extraction rules",
+      "description": "Field extraction rules (same schema as extract.fields)",
       "type": "object"
     },
     "frame": {
@@ -6482,11 +5733,11 @@ Input schema:
       "type": "string"
     },
     "human": {
-      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "description": "Human-like motion override",
       "type": "boolean"
     },
     "human_profile": {
-      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "description": "Speed: natural, slow, careful",
       "enum": [
         "natural",
         "slow",
@@ -6503,7 +5754,7 @@ Input schema:
       "type": "number"
     },
     "move_ms": {
-      "description": "Override the total glide duration in milliseconds for this call",
+      "description": "Glide ms",
       "minimum": 0,
       "type": "number"
     },
@@ -6549,258 +5800,9 @@ Input schema:
     },
     "fields": {
       "additionalProperties": {
-        "properties": {
-          "all": {
-            "description": "Return all matching values as an array",
-            "type": "boolean"
-          },
-          "attr": {
-            "description": "Attribute name to read instead of text",
-            "type": "string"
-          },
-          "default": {
-            "description": "Fallback value when element is missing or empty"
-          },
-          "else": {
-            "description": "Value emitted when the condition is false (default: omit the key)"
-          },
-          "enum": {
-            "description": "Allowed enum values",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "expr": {
-            "description": "Safe expression over sibling fields when source=expr (e.g. price * qty, name + \" (\" + sku + \")\", x \u003e 10 ? \"high\" : \"low\")",
-            "type": "string"
-          },
-          "fields": {
-            "additionalProperties": {
-              "type": "object"
-            },
-            "description": "Nested field definitions",
-            "type": "object"
-          },
-          "itemSelector": {
-            "description": "CSS selector for nested repeating sub-items",
-            "type": "string"
-          },
-          "jsonPath": {
-            "description": "Dot/bracket JSONPath into embedded/network JSON when source=json (supports a.b[0].c and items[*].name)",
-            "type": "string"
-          },
-          "jsonSource": {
-            "description": "Filter embedded JSON source by kind/id/source substring when source=json (e.g. application_json, window_state, network_json)",
-            "type": "string"
-          },
-          "keyAttr": {
-            "description": "Attribute to read for map keys instead of text",
-            "type": "string"
-          },
-          "keyNormalize": {
-            "description": "Normalize dynamic map keys and dedupe_by values: case_ascii",
-            "enum": [
-              "case_ascii"
-            ],
-            "type": "string"
-          },
-          "keySelector": {
-            "description": "CSS selector for the key element in map mode (default: element text)",
-            "type": "string"
-          },
-          "map": {
-            "description": "Turn repeating elements (itemSelector or selector) into an object with dynamic keys",
-            "type": "boolean"
-          },
-          "max": {
-            "description": "Maximum numeric value",
-            "type": "number"
-          },
-          "min": {
-            "description": "Minimum numeric value",
-            "type": "number"
-          },
-          "nullOnMiss": {
-            "description": "Return null instead of empty string when missing",
-            "type": "boolean"
-          },
-          "pattern": {
-            "description": "Validation regexp",
-            "type": "string"
-          },
-          "range": {
-            "description": "Return this bound when a number/money value is a range: min or max",
-            "enum": [
-              "min",
-              "max"
-            ],
-            "type": "string"
-          },
-          "ref": {
-            "description": "Bind matched element in window.__kite_refs and return eN ref",
-            "type": "boolean"
-          },
-          "regex": {
-            "description": "Go regexp to extract value before type coercion",
-            "type": "string"
-          },
-          "regexGroup": {
-            "description": "Capture group index (default 1 if present)",
-            "type": "number"
-          },
-          "required": {
-            "description": "Mark field as required",
-            "type": "boolean"
-          },
-          "resolveUrl": {
-            "description": "Resolve relative URLs against document baseURI",
-            "type": "boolean"
-          },
-          "selector": {
-            "description": "CSS selector relative to container",
-            "type": "string"
-          },
-          "selectors": {
-            "description": "Ordered fallback CSS selectors",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "source": {
-            "description": "Value origin: dom (default), json (embedded/network JSON), const, template, or expr (safe expression over sibling fields)",
-            "enum": [
-              "dom",
-              "json",
-              "const",
-              "template",
-              "expr"
-            ],
-            "type": "string"
-          },
-          "template": {
-            "description": "Template with {field} placeholders over sibling fields when source=template",
-            "type": "string"
-          },
-          "textMode": {
-            "description": "Text extraction mode",
-            "enum": [
-              "inner_text",
-              "text_content",
-              "inner_html",
-              "outer_html",
-              "src_lazy"
-            ],
-            "type": "string"
-          },
-          "transforms": {
-            "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, replace:\u003cold\u003e:\u003cnew\u003e, regex_replace:\u003cpattern\u003e:\u003creplacement\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e, basename, dirname, first, last",
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "trim": {
-            "description": "Trim whitespace (default true)",
-            "type": "boolean"
-          },
-          "type": {
-            "description": "Coerce extracted value type",
-            "enum": [
-              "string",
-              "int",
-              "number",
-              "bool",
-              "money",
-              "date",
-              "url",
-              "html",
-              "json"
-            ],
-            "type": "string"
-          },
-          "value": {
-            "description": "Literal value returned when source=const"
-          },
-          "valueAttr": {
-            "description": "Attribute to read for map values instead of text",
-            "type": "string"
-          },
-          "valueSelector": {
-            "description": "CSS selector for the value element in map mode (default: element text minus the key)",
-            "type": "string"
-          },
-          "when": {
-            "additionalProperties": false,
-            "description": "Conditional emission: all set operators must hold against pass-1 sibling values or a container selector",
-            "properties": {
-              "else": {
-                "description": "Value emitted when the condition is false (default: omit the key)"
-              },
-              "equals": {
-                "description": "Field must equal this value"
-              },
-              "field": {
-                "description": "Sibling field name to test",
-                "type": "string"
-              },
-              "gt": {
-                "description": "Field numeric value must be greater than this",
-                "type": "number"
-              },
-              "in": {
-                "description": "Field value must equal/contain one of these values",
-                "items": {
-                  "description": "Allowed value"
-                },
-                "type": "array"
-              },
-              "lt": {
-                "description": "Field numeric value must be less than this",
-                "type": "number"
-              },
-              "matches": {
-                "description": "Go regexp the field value must match",
-                "type": "string"
-              },
-              "notEquals": {
-                "description": "Alias for not_equals"
-              },
-              "not_equals": {
-                "description": "Field must not equal this value"
-              },
-              "present": {
-                "description": "Field must be present/non-empty (true) or missing/empty (false)",
-                "type": "boolean"
-              },
-              "whenSelector": {
-                "description": "Alias for when_selector",
-                "type": "string"
-              },
-              "when_selector": {
-                "description": "CSS selector that must match a visible element in the container",
-                "type": "string"
-              }
-            },
-            "type": "object"
-          },
-          "whenSelector": {
-            "description": "Alias for when_selector",
-            "type": "string"
-          },
-          "when_selector": {
-            "description": "CSS selector that must match a visible element in the container (alias for when.when_selector)",
-            "type": "string"
-          },
-          "xpath": {
-            "description": "Relative XPath expression",
-            "type": "string"
-          }
-        },
         "type": "object"
       },
-      "description": "Map of output field names to extraction rules",
+      "description": "Field extraction rules (same schema as extract.fields)",
       "type": "object"
     },
     "key_field": {

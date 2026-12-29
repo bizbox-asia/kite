@@ -95,7 +95,8 @@ func (s *Server) recordBudgetAfter(name string, res ToolResult) {
 	case "kite_capabilities", "close_browser":
 		return
 	}
-	if s.effectiveMaxCalls() <= 0 && s.effectiveMaxBytesOut() <= 0 && s.effectiveMaxWallMs() <= 0 {
+	maxBytes := s.effectiveMaxBytesOut()
+	if maxBytes <= 0 {
 		return
 	}
 	size := 0

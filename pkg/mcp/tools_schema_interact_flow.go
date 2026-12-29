@@ -426,7 +426,7 @@ func interactFlowToolDefs() []Tool {
 							"url":       stringProp("Target http(s) URL"),
 							"mode":      enumProp("Task mode", "read", "extract", "diagnose", "metadata"),
 							"selector":  stringProp("CSS selector for extract mode"),
-							"fields":    extractFieldsSchema(),
+							"fields":    extractFieldsRefSchema(),
 							"read_mode": enumProp("Read mode", "full", "main", "article"),
 						},
 						"required": []string{"url"},
@@ -442,7 +442,7 @@ func interactFlowToolDefs() []Tool {
 			OutputSchema: genericOutputSchema("Collected deduplicated items and stop reason"),
 			InputSchema: objectSchema(mergeProps(map[string]any{
 				"selector":        stringProp("CSS selector for repeating item containers"),
-				"fields":          extractFieldsSchema(),
+				"fields":          extractFieldsRefSchema(),
 				"dedupe_by":       stringsArrayProp("Field names to deduplicate items by (default ['*'])"),
 				"max_scrolls":     numberProp("Max scroll cycles (default 10, max 100)"),
 				"max_items":       numberProp("Stop once this many unique items are collected (0 = unlimited)"),
@@ -460,7 +460,7 @@ func interactFlowToolDefs() []Tool {
 				"update_baseline": boolProp("Atomically update the baseline file with current items (default false)"),
 				"mode":            enumProp("Extraction mode (default schema)", "schema", "tables", "cards", "links", "auto"),
 				"selector":        stringProp("CSS selector for item containers"),
-				"fields":          extractFieldsSchema(),
+				"fields":          extractFieldsRefSchema(),
 			}, "baseline_path", "key_field"),
 		},
 		{

@@ -413,7 +413,16 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 			continue
 		}
 		if req.Method == "tools/list" && len(s.toolsListRaw) > 0 {
-			write(response{JSONRPC: "2.0", ID: req.ID, Result: s.toolsListRaw})
+			idRaw := bytes.TrimSpace(req.ID)
+			buf := make([]byte, 0, len(s.toolsListRaw)+len(idRaw)+48)
+			buf = append(buf, `{"jsonrpc":"2.0","id":`...)
+			buf = append(buf, idRaw...)
+			buf = append(buf, `,"result":`...)
+			buf = append(buf, s.toolsListRaw...)
+			buf = append(buf, '}', '\n')
+			writeMu.Lock()
+			_, _ = w.Write(buf)
+			writeMu.Unlock()
 			continue
 		}
 		if req.Method == "tools/call" {
