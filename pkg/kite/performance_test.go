@@ -3,6 +3,8 @@ package kite
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -156,5 +158,143 @@ func TestHeapSnapshot(t *testing.T) {
 	}
 	if len(snap.Snapshot.Meta.NodeFields) == 0 {
 		t.Fatal("heap snapshot missing node_fields")
+	}
+}
+
+func TestHeapSnapshotByteCapAndDisconnect(t *testing.T) {
+	t.Run("byte cap", func(t *testing.T) {
+		conn := newEventMockCDP(t, func(send func(any), method string, n int) map[string]any {
+			if method == "HeapProfiler.takeHeapSnapshot" {
+				send(map[string]any{
+					"method":    "HeapProfiler.addHeapSnapshotChunk",
+					"sessionId": "s1",
+					"params":    map[string]any{"chunk": "0123456789abcdef0123456789"},
+				})
+				send(map[string]any{
+					"method":    "HeapProfiler.reportHeapSnapshotProgress",
+					"sessionId": "s1",
+					"params":    map[string]any{"finished": true},
+				})
+			}
+			return map[string]any{}
+		})
+		b := newBrowser(conn)
+		p := &Page{b: b, SessionID: "s1", heapMaxBytes: 16}
+		b.pages["t1"] = p
+		b.sessionTargets["s1"] = "t1"
+		if _, err := p.HeapSnapshot(context.Background()); err == nil || !strings.Contains(err.Error(), "exceeded 16 byte cap") {
+			t.Fatalf("HeapSnapshot err = %v, want byte cap error", err)
+		}
+	})
+
+	t.Run("conn done", func(t *testing.T) {
+		called := make(chan struct{}, 1)
+		conn := newEventMockCDP(t, func(send func(any), method string, n int) map[string]any {
+			if method == "HeapProfiler.takeHeapSnapshot" {
+				select {
+				case called <- struct{}{}:
+				default:
+				}
+			}
+			return map[string]any{}
+		})
+		b := newBrowser(conn)
+		p := &Page{b: b, SessionID: "s1"}
+		b.pages["t1"] = p
+		b.sessionTargets["s1"] = "t1"
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := p.HeapSnapshot(context.Background())
+			errCh <- err
+		}()
+		select {
+		case <-called:
+		case <-time.After(3 * time.Second):
+			t.Fatal("takeHeapSnapshot was not called")
+		}
+		if err := b.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		select {
+		case err := <-errCh:
+			if err == nil {
+				t.Fatal("HeapSnapshot should fail when the connection closes")
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("HeapSnapshot did not abort on conn.Done()")
+		}
+	})
+
+	t.Run("page closed", func(t *testing.T) {
+		called := make(chan struct{}, 1)
+		conn := newEventMockCDP(t, func(send func(any), method string, n int) map[string]any {
+			if method == "HeapProfiler.takeHeapSnapshot" {
+				select {
+				case called <- struct{}{}:
+				default:
+				}
+			}
+			return map[string]any{}
+		})
+		b := newBrowser(conn)
+		p := &Page{b: b, SessionID: "s1"}
+		b.pages["t1"] = p
+		b.sessionTargets["s1"] = "t1"
+		errCh := make(chan error, 1)
+		go func() {
+			_, err := p.HeapSnapshot(context.Background())
+			errCh <- err
+		}()
+		select {
+		case <-called:
+		case <-time.After(3 * time.Second):
+			t.Fatal("takeHeapSnapshot was not called")
+		}
+		p.setClosed()
+		select {
+		case err := <-errCh:
+			if !errors.Is(err, ErrPageClosed) {
+				t.Fatalf("HeapSnapshot err = %v, want ErrPageClosed", err)
+			}
+		case <-time.After(3 * time.Second):
+			t.Fatal("HeapSnapshot did not abort on page close")
+		}
+	})
+}
+
+func TestStopTraceAfterEarlyTracingComplete(t *testing.T) {
+	conn := newMockCDPConn(t, nil)
+	b := &Browser{conn: conn}
+	if err := b.StartTrace(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b.collectTrace(json.RawMessage(`{"value":[{"name":"evt1"}]}`))
+	b.finishTrace()
+	data, err := b.StopTrace(context.Background())
+	if err != nil {
+		t.Fatalf("StopTrace after early finishTrace failed: %v", err)
+	}
+	if !strings.Contains(string(data), "evt1") {
+		t.Fatalf("unexpected trace data: %s", string(data))
+	}
+
+	// Heap chunk byte cap
+	pg := &Page{b: b, SessionID: "s1", heapOn: true}
+	b.pages = map[string]*Page{"t1": pg}
+	b.sessionTargets = map[string]string{"s1": "t1"}
+	pg.heapBytes = maxHeapSnapshotBytes - 4
+	raw, _ := json.Marshal(map[string]any{"chunk": "12345678"})
+	b.collectHeapChunk("s1", raw)
+	if !pg.heapTruncated {
+		t.Fatalf("expected heapTruncated=true when exceeding maxHeapSnapshotBytes")
+	}
+}
+
+func TestCheckCDPAcceptsHTTP(t *testing.T) {
+	chk := checkCDP(context.Background(), "http://127.0.0.1:9222", 1, func(ctx context.Context, ep string) (*Browser, error) {
+		return nil, ErrPageClosed
+	})
+	if strings.Contains(chk.Message, "must start with ws://") {
+		t.Fatalf("checkCDP should accept http://, got %+v", chk)
 	}
 }
