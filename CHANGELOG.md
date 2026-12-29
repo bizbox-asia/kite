@@ -5,10 +5,15 @@ Releases are automated via [`.github/workflows/release.yml`](.github/workflows/r
 
 ## [Unreleased]
 
-### Planned
-- **Roadmap (`docs/ROADMAP.md`, `#127`–`#135`)**:
-  - **Agent Flow & Smart Form (`#127`–`#130`)**: `dismiss_consent`, `wait_idle`, session budget guardrails, and `parallel_tabs` worker pool.
-  - **Extract, Follow & Watch (`#131`–`#135`)**: `scroll_collect`, `follow` detail-page enrichment, `watch_extract` baseline diffing, `download_assets` bulk downloader, and safe `expr` computed field transforms.
+## [0.1.7] - 2026-12-30
+
+### Added
+- **Agent Flow, Budget & Parallelism (`pkg/kite`, `pkg/mcp`, #127–#130)**: Added `dismiss_consent` cookie/overlay auto-dismissal, `wait_idle` combined network + DOM quiet wait, per-session budget guardrails (`max_calls`, `max_bytes_out`, `max_wall_ms`), and `parallel_tabs` bounded multi-tab worker pool (87 MCP tools total).
+- **Extraction Pipelines & Computed Transforms (`pkg/kite`, `pkg/mcp`, #131–#135)**: Added `scroll_collect` infinite/virtualized list collector, `follow` detail-page enrichment, `watch_extract` baseline diffing, `download_assets` bulk downloader with SSRF + `PathPolicy` + SHA-256 deduplication, and safe `expr` mini-DSL for computed field transforms.
+
+### Performance & Refactoring
+- **MCP & Browser Hot-Path Optimizations**: Coalesced attach init scripts/evals and parallelized UA/header setup in `Browser.attachOnce`; pre-serialized `tools/list` JSON and deduplicated nested extract schemas; eliminated fast-path `validateToolArgs` slice allocations/sorts; and guarded `audit`/`policy` overhead in `tools/call`.
+- **Architecture & Tests**: Added `AGENTS.md` conventions, O(1) `toolHandlers` dispatch map, shared `mutProbe` cache helper, domain-split MCP/Kite files, and consolidated domain test files.
 
 ## [0.1.6] - 2026-12-29
 
