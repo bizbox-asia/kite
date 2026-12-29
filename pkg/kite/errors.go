@@ -30,6 +30,7 @@ const (
 	ErrCodeSchemaMismatch       ErrorCode = "schema_mismatch"
 	ErrCodeRateLimited          ErrorCode = "rate_limited"
 	ErrCodeOptionNotFound       ErrorCode = "option_not_found"
+	ErrCodeBudgetExceeded       ErrorCode = "budget_exceeded"
 	ErrCodeCDPError             ErrorCode = "cdp_error"
 	ErrCodeInternal             ErrorCode = "internal"
 )
@@ -57,6 +58,7 @@ func AllErrorCodes() []ErrorCode {
 		ErrCodeSchemaMismatch,
 		ErrCodeRateLimited,
 		ErrCodeOptionNotFound,
+		ErrCodeBudgetExceeded,
 		ErrCodeCDPError,
 		ErrCodeInternal,
 	}

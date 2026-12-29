@@ -24,7 +24,10 @@
 //	act.go              Observe-act-verify composite action
 //	choose.go           Dropdown/combobox option selection helper
 //	ref_recovery.go     Stale ref recovery across snapshots
-//	extract*.go         Structured extraction, Schema.org, bind, expr, pagination
+//	extract*.go         Structured extraction, Schema.org, bind, expr, pagination, diff, follow
+//	scroll_collect.go   Infinite scroll and virtualized list collector
+//	assets.go           SSRF-checked, os.Root-confined bulk asset downloader
+//	consent.go          Cookie/consent/newsletter banner detection and dismissal
 //	snapshot.go         Snapshot, ref cache, Find, GetAttribute, ComputedStyle
 //	snapshot_scripts.go DOM scripts for snapshot traversal
 //	read.go             Read markdown extraction, pagination, diff

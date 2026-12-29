@@ -155,6 +155,9 @@ type ExtractOptions struct {
 	// ItemsFrom makes a JSON array (embedded state, captured network JSON or
 	// JSON-LD @graph) the record source instead of DOM containers.
 	ItemsFrom *ExtractItemSource `json:"itemsFrom,omitempty"`
+	// Follow enriches each extracted item by fetching a detail URL from
+	// Follow.URLField and merging extracted Follow.Fields.
+	Follow *FollowOptions `json:"follow,omitempty"`
 }
 
 // ExtractedTable is one HTML table parsed into headers, rows, and optional records.
@@ -470,7 +473,14 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 			}
 		}
 	}
-	if cacheable && extractKey != "" && out.Mut >= 0 {
+	if opts.Follow != nil && len(res.Items) > 0 {
+		enriched, fErr := p.enrichItemsWithFollow(ctx, out.URL, res.Items, opts.Follow)
+		if fErr != nil {
+			return ExtractResult{}, fErr
+		}
+		res.Items = enriched
+	}
+	if cacheable && extractKey != "" && out.Mut >= 0 && opts.Follow == nil {
 		p.mu.Lock()
 		p.hasLastExtract = true
 		p.lastExtractKey = extractKey

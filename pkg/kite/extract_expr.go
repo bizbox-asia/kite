@@ -32,10 +32,64 @@ func evalExtractExpression(expr string, item map[string]any) (any, bool) {
 func validateExtractExpression(expr string) error {
 	p, err := newExprParser(expr)
 	if err != nil {
-		return err
+		return &KiteError{Code: ErrCodeInvalidArg, Message: err.Error(), Err: err}
 	}
-	_, err = p.parse()
-	return err
+	node, err := p.parse()
+	if err != nil {
+		return &KiteError{Code: ErrCodeInvalidArg, Message: err.Error(), Err: err}
+	}
+	return validateExprNode(node)
+}
+
+func validateExprNode(n exprNode) error {
+	switch tv := n.(type) {
+	case *unaryNode:
+		return validateExprNode(tv.child)
+	case *binaryNode:
+		if err := validateExprNode(tv.left); err != nil {
+			return err
+		}
+		return validateExprNode(tv.right)
+	case *ternaryNode:
+		if err := validateExprNode(tv.cond); err != nil {
+			return err
+		}
+		if err := validateExprNode(tv.yes); err != nil {
+			return err
+		}
+		return validateExprNode(tv.no)
+	case *callNode:
+		for _, arg := range tv.args {
+			if err := validateExprNode(arg); err != nil {
+				return err
+			}
+		}
+		switch tv.name {
+		case "round", "floor", "ceil", "abs", "min", "max", "len", "lower", "upper", "trim", "concat", "coalesce", "fallback":
+			return nil
+		case "split":
+			if len(tv.args) < 2 || len(tv.args) > 3 {
+				return &KiteError{Code: ErrCodeInvalidArg, Message: "expr: split expects 2 or 3 arguments"}
+			}
+			return nil
+		case "regex_replace":
+			if len(tv.args) != 3 {
+				return &KiteError{Code: ErrCodeInvalidArg, Message: "expr: regex_replace expects 3 arguments"}
+			}
+			if lit, ok := tv.args[1].(*literalNode); ok {
+				if pat, ok := lit.val.(string); ok {
+					if _, err := compileExtractRegex(pat); err != nil {
+						return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("expr: regex_replace invalid pattern: %v", err), Err: err}
+					}
+				}
+			}
+			return nil
+		default:
+			return &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("expr: unknown function %q", tv.name)}
+		}
+	default:
+		return nil
+	}
 }
 
 type exprToken struct {
@@ -630,15 +684,44 @@ func (n *callNode) eval(item map[string]any) (any, error) {
 			b.WriteString(exprString(v))
 		}
 		return b.String(), nil
-	case "coalesce":
+	case "coalesce", "fallback":
 		for _, v := range vals {
 			if v != nil && exprString(v) != "" {
 				return v, nil
 			}
 		}
 		return "", nil
+	case "split":
+		if len(vals) < 2 || len(vals) > 3 {
+			return nil, &KiteError{Code: ErrCodeInvalidArg, Message: "expr: split expects 2 or 3 arguments"}
+		}
+		parts := strings.Split(exprString(vals[0]), exprString(vals[1]))
+		if len(vals) == 2 {
+			return parts, nil
+		}
+		idxF, ok := exprNumber(vals[2])
+		if !ok {
+			return nil, &KiteError{Code: ErrCodeInvalidArg, Message: "expr: split index must be a number"}
+		}
+		idx := int(idxF)
+		if idx < 0 {
+			idx = len(parts) + idx
+		}
+		if idx < 0 || idx >= len(parts) {
+			return "", nil
+		}
+		return parts[idx], nil
+	case "regex_replace":
+		if len(vals) != 3 {
+			return nil, &KiteError{Code: ErrCodeInvalidArg, Message: "expr: regex_replace expects 3 arguments"}
+		}
+		re, err := compileExtractRegex(exprString(vals[1]))
+		if err != nil {
+			return nil, &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("expr: regex_replace invalid pattern: %v", err), Err: err}
+		}
+		return re.ReplaceAllString(exprString(vals[0]), exprString(vals[2])), nil
 	default:
-		return nil, fmt.Errorf("expr: unknown function %q", n.name)
+		return nil, &KiteError{Code: ErrCodeInvalidArg, Message: fmt.Sprintf("expr: unknown function %q", n.name)}
 	}
 }
 

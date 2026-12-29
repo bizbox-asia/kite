@@ -623,6 +623,76 @@ func (p *Page) WaitFor(ctx context.Context, selector, text string, timeout time.
 	return p.Wait(ctx, WaitOptions{Selector: selector, Text: text, Timeout: timeout})
 }
 
+// WaitIdleOptions configures Page.WaitIdle.
+type WaitIdleOptions struct {
+	// IdleMs is the quiet window in milliseconds (default 300).
+	IdleMs int
+	// Timeout bounds the wait (default 30s).
+	Timeout time.Duration
+	// MaxInflight allows up to this many active requests during the quiet window (default 0).
+	MaxInflight int
+}
+
+// WaitIdle waits until both active network requests for this page's session are
+// <= MaxInflight and the page DOM mutation counter (__kite_mut) has remained
+// unchanged for IdleMs continuously.
+func (p *Page) WaitIdle(ctx context.Context, opts WaitIdleOptions) error {
+	if opts.IdleMs < 0 {
+		return &KiteError{Code: ErrCodeInvalidArg, Message: "wait_idle: idle_ms must be >= 0"}
+	}
+	if opts.MaxInflight < 0 {
+		return &KiteError{Code: ErrCodeInvalidArg, Message: "wait_idle: max_inflight must be >= 0"}
+	}
+	idle := time.Duration(opts.IdleMs) * time.Millisecond
+	if idle == 0 {
+		idle = 300 * time.Millisecond
+	}
+	timeout := opts.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	deadline := time.Now().Add(timeout)
+	var quietSince time.Time
+	var lastMut int64 = -1
+	var lastTime float64
+	haveBaseline := false
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		inflight := 0
+		if p.b != nil && p.b.log != nil {
+			inflight = p.b.log.InflightForSession(p.SessionID)
+		}
+		st, ok := p.probeMutState(ctx, "")
+		now := time.Now()
+		if inflight <= opts.MaxInflight && ok {
+			if !haveBaseline || st.N != lastMut || !sameTimeOrigin(st.T, lastTime) {
+				haveBaseline = true
+				lastMut = st.N
+				lastTime = st.T
+				quietSince = now
+			} else if now.Sub(quietSince) >= idle {
+				return nil
+			}
+		} else {
+			haveBaseline = false
+			quietSince = time.Time{}
+		}
+		if now.After(deadline) {
+			return &KiteError{
+				Code:      ErrCodeTimeout,
+				Message:   fmt.Sprintf("wait_idle timed out after %s (inflight=%d, max_inflight=%d)", timeout, inflight, opts.MaxInflight),
+				Retryable: true,
+			}
+		}
+		if err := Sleep(ctx, 25*time.Millisecond); err != nil {
+			return err
+		}
+	}
+}
+
 // Sleep pauses for d or until the context is done.
 func Sleep(ctx context.Context, d time.Duration) error {
 	if d <= 0 {
