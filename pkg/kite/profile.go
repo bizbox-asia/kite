@@ -249,10 +249,13 @@ func resolveProfileForLaunch(cfg *config) (*ProfileIdentity, error) {
 	hasExplicit := cfg.proxy != "" || cfg.timezone != "" || cfg.locale != "" ||
 		cfg.acceptLanguage != "" || cfg.userAgent != "" || cfg.viewportW > 0 || cfg.viewportH > 0
 	if !hasExplicit {
-		if cfg.identityOverride {
+		if cfg.identityOverride || cfg.useInstalledProfile || cfg.profileDir != "" {
 			return nil, nil
 		}
 		return nil, fmt.Errorf("profile: %s is missing (kite-profile.json); pass explicit identity options or WithIdentityOverride(true)", path)
+	}
+	if cfg.useInstalledProfile {
+		return nil, nil
 	}
 	now := time.Now().UTC()
 	created := ProfileIdentity{
