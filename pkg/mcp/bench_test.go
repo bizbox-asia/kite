@@ -32,6 +32,7 @@ func newMCPBench(b *testing.B, opts Options) *mcpBench {
 	if opts.OutputDir == "" {
 		opts.OutputDir = b.TempDir()
 	}
+	opts.AllowPrivateNet = true
 	if opts.BrowserOptions == nil {
 		opts.BrowserOptions = []kite.Option{
 			kite.WithHeadless(true),
