@@ -6,14 +6,17 @@ Releases are automated via [`.github/workflows/release.yml`](.github/workflows/r
 ## [Unreleased]
 
 ### Added
+- **Existing Installed Browser Profiles (`internal/launcher`, `pkg/kite`, `pkg/mcp`, `cmd/kite-mcp`)**: Added `DiscoverInstalledProfiles`, `ResolveInstalledProfile`, `DiscoverProfilesInDir`, and `CloneProfile` (Chrome, Edge, Brave, Chromium on Windows/macOS/Linux); `WithProfileDirectory`, `WithCloneProfile`, and `WithInstalledProfile` Go options; `--profile-dir`, `--installed-browser`, and `--clone-profile` CLI flags; MCP `session` `action: "list_installed_profiles"` and `installed_browser`/`profile_directory`/`clone_profile` on `open`; and docs in `docs/EXISTING_PROFILES.md` / `docs/EXISTING_PROFILES.vi.md`.
 - **Human input simulation (`pkg/kite`, `pkg/mcp`, #116–#121)**: Profile-driven `natural`/`slow`/`careful` human input (`--human-profile`) with Fitts's-law Bezier pointer glide, overshoot and pre-click dwell, press-hold click cadence, curved drag/grab/release timing, inertial wheel bursts, variable typing cadence with opt-in typo self-correction, and `human_pause` / `run_flow` `read_dwell` reading pauses with pointer micro-drift. Per-call MCP overrides (`human`, `move_ms`, `pre_click_dwell_ms`, `hold_ms`, `grab_dwell_ms`, `release_dwell_ms`, `typo_rate`).
 - **Stealth coherence & behavior probe (`pkg/kite`, `pkg/mcp`, #122–#123)**: Deterministic per-session/profile-seed Canvas/WebGL/Audio/ClientRects noise aligned with `locale`, `timezone`, `Intl`, and `Accept-Language`; `behavior_probe` MCP tool and `FingerprintReport.Behavior` telemetry inspecting `isTrusted`, pointer velocity/curvature variance, and timing entropy with synthetic-automation warnings.
 - **Flow retry policy & fallback (`pkg/mcp`, #124)**: `run_flow` per-step `retry: {max, backoff_ms, on_codes}` (legacy `max_attempts`/`retry_on` aliases retained) with bounded backoff, code-matched retries, and `on_error` fallback steps plus dry-run validation; matching alias support in `batch`.
+- **Conditional flow branching (`pkg/mcp`, #125)**: `run_flow` `if`/`then`/`else` steps with declarative predicates (`equals`, `contains`, `exists`, `state_in`) over prior step outputs (`steps.N.path` / `steps.last.path`), current URL, or current `diagnose` state; no arbitrary JS eval; dry-run validates conditions, branch steps, and schemas statically.
+- **Smart form filler (`pkg/kite`, `pkg/mcp`, #126)**: `fill_form` accepts a key-value object (`fields`/`values`) mapped to controls by label, placeholder, aria-label, or name, supports text inputs, checkboxes, radios, selects, ARIA comboboxes, optional `submit` and `human`, and returns `{filled, unmatched, validation_errors}` from HTML5 constraint validation and ARIA `aria-invalid` state.
 - **MCP surface**: `human_pause` and `behavior_probe` tools added (81 tools total); README and `docs/TOOLS.md` regenerated.
 
 ### Planned
 - **Roadmap (`docs/ROADMAP.md`, `#116`–`#135`)**:
-  - **Agent Flow & Smart Form (`#125`–`#130`)**: `if`/`else` branching, `fill_form` smart label/ARIA filler, `dismiss_consent`, `wait_idle`, session budget guardrails, and `parallel_tabs` worker pool.
+  - **Agent Flow & Smart Form (`#127`–`#130`)**: `dismiss_consent`, `wait_idle`, session budget guardrails, and `parallel_tabs` worker pool.
   - **Extract, Follow & Watch (`#131`–`#135`)**: `scroll_collect`, `follow` detail-page enrichment, `watch_extract` baseline diffing, `download_assets` bulk downloader, and safe `expr` computed field transforms.
 
 ## [0.1.5] - 2026-12-28

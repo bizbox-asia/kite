@@ -647,25 +647,34 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "fill_form",
-			Description: "Fill several form fields (by ref, name, label, or selector) in one call.",
-			InputSchema: objectSchema(map[string]any{
+			Description: "Fill form controls by label, placeholder, aria-label, or name using a key-value object (or by ref/name/label/placeholder/aria-label/selector field list), supporting text inputs, checkboxes, radios, selects and ARIA comboboxes; returns filled/unmatched/validation_errors.",
+			InputSchema: objectSchema(mergeProps(map[string]any{
 				"fields": map[string]any{
-					"type":        "array",
-					"description": "Array of {ref|name|label|selector, value}",
+					"type":        []string{"array", "object"},
+					"description": "Array of {ref|name|label|placeholder|aria_label|selector|key, value} OR a key-value object mapping control labels/placeholders/aria-labels/names to values",
 					"items": map[string]any{
 						"type": "object",
 						"properties": map[string]any{
-							"ref":      stringProp("Ref from snapshot"),
-							"name":     stringProp("Form field name attribute"),
-							"label":    stringProp("Associated <label> text"),
-							"selector": stringProp("CSS selector"),
-							"value":    stringProp("Value to fill/select/toggle"),
+							"ref":         stringProp("Ref from snapshot"),
+							"name":        stringProp("Form field name attribute"),
+							"label":       stringProp("Associated <label> text"),
+							"placeholder": stringProp("Placeholder text"),
+							"aria_label":  stringProp("ARIA label text"),
+							"selector":    stringProp("CSS selector"),
+							"key":         stringProp("Control lookup key matched by label, placeholder, aria-label, or name"),
+							"value":       stringProp("Value to fill/select/toggle"),
 						},
 						"required": []string{"value"},
 					},
+					"additionalProperties": true,
 				},
-				"submit": boolProp("Submit the enclosing form after filling"),
-			}, "fields"),
+				"values": map[string]any{
+					"type":                 "object",
+					"description":          "Key-value object mapping control labels, placeholders, aria-labels, or names to values",
+					"additionalProperties": true,
+				},
+				"submit": boolProp("Submit the enclosing form after filling when validation passes"),
+			}, humanTypingArgsProps())),
 		},
 		{
 			Name:        "resize",
@@ -848,11 +857,14 @@ func toolDefs() []Tool {
 		},
 		{
 			Name:        "session",
-			Description: "Manage isolated multi-profile browser sessions: open, switch, list, or close.",
+			Description: "Manage isolated multi-profile browser sessions: open, switch, list, close, or list_installed_profiles.",
 			InputSchema: objectSchema(map[string]any{
-				"action":            enumProp("Session action", "open", "switch", "list", "close"),
+				"action":            enumProp("Session action", "open", "switch", "list", "close", "list_installed_profiles"),
 				"id":                stringProp("Session ID for open/switch/close"),
 				"profile_dir":       stringProp("User data directory for action=open"),
+				"profile_directory": stringProp("Chromium profile subdirectory inside profile_dir or installed_browser (e.g. Default, Profile 1)"),
+				"installed_browser": stringProp("Use an existing installed browser profile (chrome, edge, brave, chromium) for action=open"),
+				"clone_profile":     boolProp("Clone the selected profile into an isolated temporary directory before launch (default true when installed_browser is set)"),
 				"identity_override": boolProp("Allow overriding existing kite-profile.json identity fields"),
 				"proxy":             stringProp("Proxy URL for action=open"),
 				"timezone":          stringProp("Timezone override for action=open"),
@@ -948,8 +960,18 @@ func toolDefs() []Tool {
 									"required": []string{"tool"},
 								},
 							},
+							"if": flowConditionSchema(),
+							"then": map[string]any{
+								"type":        "array",
+								"description": "Steps executed when the if predicate matches",
+								"items":       flowBranchStepItemSchema(),
+							},
+							"else": map[string]any{
+								"type":        "array",
+								"description": "Steps executed when the if predicate does not match",
+								"items":       flowBranchStepItemSchema(),
+							},
 						},
-						"required": []string{"tool"},
 					},
 				},
 				"stop_on_error": boolProp("Stop immediately when a step fails (default true)"),
@@ -1023,6 +1045,64 @@ func ToolDefs() []Tool {
 	out := make([]Tool, len(defs))
 	copy(out, defs)
 	return out
+}
+
+func flowConditionSchema() map[string]any {
+	return map[string]any{
+		"type":                 "object",
+		"description":          "Safe declarative predicate over a prior step output, current URL, or current diagnose state (no JS eval)",
+		"additionalProperties": true,
+		"properties": map[string]any{
+			"source":   stringProp("Source: steps.N.path, steps.last.path, url[.path|hostname|path|query|...], or diagnose[.state|.confidence|.evidence]"),
+			"field":    stringProp("Alias of source"),
+			"ref":      stringProp("Alias of source"),
+			"path":     stringProp("Alias of source"),
+			"op":       enumProp("Predicate operator", "equals", "contains", "exists", "state_in", "not_equals"),
+			"operator": stringProp("Alias of op"),
+			"value":    map[string]any{"description": "Operand for equals, contains, exists, or state_in"},
+			"equals":   map[string]any{"description": "Shorthand equals operand"},
+			"contains": map[string]any{"description": "Shorthand contains operand"},
+			"exists":   map[string]any{"description": "Shorthand exists boolean"},
+			"state_in": map[string]any{
+				"type":        "array",
+				"description": "Shorthand state_in list",
+				"items":       map[string]any{},
+			},
+		},
+	}
+}
+
+func flowBranchStepItemSchema() map[string]any {
+	return map[string]any{
+		"type": "object",
+		"properties": map[string]any{
+			"tool": stringProp("Target MCP tool name"),
+			"args": map[string]any{"type": "object", "additionalProperties": true, "description": "Arguments for the branch step tool"},
+			"read_dwell": map[string]any{
+				"type":                 "object",
+				"description":          "Reading pause after this branch step",
+				"additionalProperties": false,
+				"properties": map[string]any{
+					"min_ms": numberProp("Minimum jittered pause in ms (default 250)"),
+					"max_ms": numberProp("Maximum jittered pause in ms (default 800)"),
+					"drift":  boolProp("Emit small bounded pointer micro-drift events during the pause"),
+				},
+			},
+			"retry": map[string]any{
+				"type":                 "object",
+				"description":          "Per-step retry policy for transient failures",
+				"additionalProperties": false,
+				"properties": map[string]any{
+					"max":          map[string]any{"type": "number", "minimum": 1, "maximum": 5, "description": "Total attempts including the first (max 5)"},
+					"max_attempts": map[string]any{"type": "number", "minimum": 1, "maximum": 5, "description": "Alias of max (total attempts including the first)"},
+					"backoff_ms":   map[string]any{"type": "number", "minimum": 0, "maximum": 10000, "description": "Delay between attempts in ms (default 0, max 10000)"},
+					"on_codes":     stringsArrayProp("Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)"),
+					"retry_on":     stringsArrayProp("Alias of on_codes"),
+				},
+			},
+		},
+		"required": []string{"tool"},
+	}
 }
 
 func objectSchema(props map[string]any, required ...string) map[string]any {

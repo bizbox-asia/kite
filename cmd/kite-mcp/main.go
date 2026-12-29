@@ -42,6 +42,9 @@ func registerMainFlags() func() mainCLI {
 		return nil
 	})
 	userDataDir := flag.String("user-data-dir", "", "reuse this browser profile directory")
+	profileDir := flag.String("profile-dir", "", "Chromium profile subdirectory inside --user-data-dir (e.g. Default or Profile 1)")
+	installedBrowser := flag.String("installed-browser", "", "discover and use an existing installed browser profile (chrome, edge, brave, chromium)")
+	cloneProfile := flag.Bool("clone-profile", false, "clone the selected profile into an isolated temporary directory before launch")
 	keepProfile := flag.Bool("keep-profile", false, "keep the profile directory after the browser closes")
 	timezone := flag.String("timezone", "", "page time zone, e.g. Asia/Ho_Chi_Minh (match your proxy exit)")
 	locale := flag.String("locale", "", "browser language, e.g. vi-VN")
@@ -104,8 +107,18 @@ func registerMainFlags() func() mainCLI {
 		if humanProfile != "" {
 			opts = append(opts, kite.WithHumanProfile(humanProfile))
 		}
-		if *userDataDir != "" {
-			opts = append(opts, kite.WithUserDataDir(*userDataDir))
+		if *installedBrowser != "" {
+			opts = append(opts, kite.WithInstalledProfile(*installedBrowser, *profileDir))
+		} else {
+			if *userDataDir != "" {
+				opts = append(opts, kite.WithUserDataDir(*userDataDir))
+			}
+			if *profileDir != "" {
+				opts = append(opts, kite.WithProfileDirectory(*profileDir))
+			}
+		}
+		if *cloneProfile {
+			opts = append(opts, kite.WithCloneProfile(true))
 		}
 		if *keepProfile {
 			opts = append(opts, kite.WithKeepProfile(true))

@@ -10,36 +10,40 @@ import (
 type Option func(*config)
 
 type config struct {
-	binPath          string
-	headless         bool
-	noSandbox        bool
-	proxy            string
-	proxyRules       []proxyfwd.OriginRule
-	proxyBypass      []string
-	userDataDir      string
-	keepProfile      bool
-	pipe             bool
-	extraArgs        []string
-	allowUnsafeArgs  bool
-	userAgent        string
-	viewportW        int
-	viewportH        int
-	runtimeEvents    bool
-	humanInput       bool
-	humanProfile     string
-	timezone         string
-	locale           string
-	acceptLanguage   string
-	fingerprintSeed  string
-	extraHeaders     map[string]string
-	uploadRoots      []string
-	navigateSettle   bool
-	identityOverride bool
-	maxBodyBytes     int
-	urlPolicy        func(string) error
-	verifyExitIP     bool
-	exitIPEndpoint   string
-	runWarmup        bool
+	binPath             string
+	headless            bool
+	noSandbox           bool
+	proxy               string
+	proxyRules          []proxyfwd.OriginRule
+	proxyBypass         []string
+	userDataDir         string
+	profileDir          string
+	cloneProfile        bool
+	installedBrowser    string
+	useInstalledProfile bool
+	keepProfile         bool
+	pipe                bool
+	extraArgs           []string
+	allowUnsafeArgs     bool
+	userAgent           string
+	viewportW           int
+	viewportH           int
+	runtimeEvents       bool
+	humanInput          bool
+	humanProfile        string
+	timezone            string
+	locale              string
+	acceptLanguage      string
+	fingerprintSeed     string
+	extraHeaders        map[string]string
+	uploadRoots         []string
+	navigateSettle      bool
+	identityOverride    bool
+	maxBodyBytes        int
+	urlPolicy           func(string) error
+	verifyExitIP        bool
+	exitIPEndpoint      string
+	runWarmup           bool
 
 	autoBypass        bool
 	bypassStrategies  []BypassStrategy
@@ -72,6 +76,25 @@ func WithProxyBypass(hosts ...string) Option {
 
 // WithUserDataDir reuses a profile directory.
 func WithUserDataDir(dir string) Option { return func(c *config) { c.userDataDir = dir } }
+
+// WithProfileDirectory selects a Chromium profile subdirectory (such as "Default"
+// or "Profile 1") inside UserDataDir.
+func WithProfileDirectory(name string) Option { return func(c *config) { c.profileDir = name } }
+
+// WithCloneProfile clones the target profile into an isolated temporary directory
+// before launch, leaving the source profile untouched and avoiding lock conflicts
+// when the source browser is already running.
+func WithCloneProfile(v bool) Option { return func(c *config) { c.cloneProfile = v } }
+
+// WithInstalledProfile discovers and uses an existing installed Chromium-family
+// browser profile (e.g. browser="chrome", profileDir="Default" or "Profile 1").
+func WithInstalledProfile(browser, profileDir string) Option {
+	return func(c *config) {
+		c.useInstalledProfile = true
+		c.installedBrowser = browser
+		c.profileDir = profileDir
+	}
+}
 
 // WithKeepProfile keeps the profile directory when the browser closes.
 func WithKeepProfile(v bool) Option { return func(c *config) { c.keepProfile = v } }

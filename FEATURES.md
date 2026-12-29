@@ -25,6 +25,7 @@ Kite is a browser automation and web data engine built for AI agents and automat
 ### Multi-Session, Profiles & Anti-Detect
 - **Isolated Browser Sessions:** Runs multiple independent browser sessions concurrently, each with separate cookies, storage, and configuration.
 - **Portable Auth State:** Saves and restores session state (cookies and web storage) so authenticated workflows resume without re-logging in.
+- **Existing Installed Browser Profiles:** Discovers Chrome, Edge, Brave, and Chromium profiles on the host and launches them via `--profile-directory` or safe isolated profile cloning (`WithInstalledProfile`, `WithCloneProfile`, MCP `session` `list_installed_profiles`; see [docs/EXISTING_PROFILES.md](docs/EXISTING_PROFILES.md)).
 - **Device & Geolocation Profiles:** Configures reusable profiles with viewport presets, mobile/touch emulation, locale, timezone, geolocation, and dedicated proxies.
 - **Stealth Hygiene & Challenge Detection:** Reduces automation fingerprints, verifies device/WebRTC leak posture, and detects human-verification gates (CAPTCHA / anti-bot challenges) early.
 

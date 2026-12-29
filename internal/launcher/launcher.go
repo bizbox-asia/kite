@@ -25,6 +25,8 @@ import (
 type Options struct {
 	BinPath         string
 	UserDataDir     string
+	ProfileDir      string
+	CloneProfile    bool
 	Headless        bool
 	NoSandbox       bool
 	Proxy           string
@@ -117,6 +119,7 @@ func ValidateExtraArgs(args []string, allowUnsafe bool) error {
 		"--remote-debugging-address",
 		"--remote-debugging-pipe",
 		"--user-data-dir",
+		"--profile-directory",
 		"--disable-web-security",
 		"--allow-running-insecure-content",
 		"--load-extension",
@@ -200,9 +203,28 @@ func Launch(ctx context.Context, opts Options) (*Browser, error) {
 		}
 	}
 
+	if err := ValidateProfileDir(opts.ProfileDir); err != nil {
+		return nil, err
+	}
+
 	dir := opts.UserDataDir
 	ownDir := false
-	if dir == "" {
+	if opts.CloneProfile && dir != "" {
+		cloneDir, err := os.MkdirTemp("", "kite-profile-clone-")
+		if err != nil {
+			return nil, err
+		}
+		profName := opts.ProfileDir
+		if profName == "" {
+			profName = "Default"
+		}
+		if err := CloneProfile(dir, profName, cloneDir); err != nil {
+			_ = os.RemoveAll(cloneDir)
+			return nil, err
+		}
+		dir = cloneDir
+		ownDir = true
+	} else if dir == "" {
 		var err error
 		dir, err = os.MkdirTemp("", "kite-profile-")
 		if err != nil {
@@ -496,6 +518,9 @@ func launchArgs(opts Options, dir string, debugPort int) []string {
 		"--disable-features=CalculateNativeWinOcclusion,HttpsUpgrades",
 		"--disable-dev-shm-usage",
 		"--mute-audio",
+	}
+	if opts.ProfileDir != "" {
+		args = append(args, "--profile-directory="+opts.ProfileDir)
 	}
 	if debugPort != 0 {
 		args = append(args, fmt.Sprintf("--remote-debugging-port=%d", debugPort))

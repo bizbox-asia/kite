@@ -58,26 +58,48 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 			return toolError(err)
 		}
 		profileDir, _ := args["profile_dir"].(string)
+		profileDirectory, _ := args["profile_directory"].(string)
+		installedBrowser, _ := args["installed_browser"].(string)
+		cloneProfile, hasClone := args["clone_profile"].(bool)
 		proxy, _ := args["proxy"].(string)
 		tz, _ := args["timezone"].(string)
 		loc, _ := args["locale"].(string)
 		ua, _ := args["user_agent"].(string)
-		if s.opts.CDPEndpoint != "" && (profileDir != "" || proxy != "" || tz != "" || loc != "" || ua != "") {
+		if s.opts.CDPEndpoint != "" && (profileDir != "" || profileDirectory != "" || installedBrowser != "" || proxy != "" || tz != "" || loc != "" || ua != "") {
 			return toolError(&kite.KiteError{
 				Code:    kite.ErrCodeInvalidArg,
-				Message: "session open: profile_dir/proxy/timezone/locale/user_agent are not supported in attach mode",
+				Message: "session open: profile_dir/profile_directory/installed_browser/proxy/timezone/locale/user_agent are not supported in attach mode",
+			})
+		}
+		if profileDir != "" && installedBrowser != "" {
+			return toolError(&kite.KiteError{
+				Code:    kite.ErrCodeInvalidArg,
+				Message: "session open: pass either profile_dir or installed_browser, not both",
 			})
 		}
 		opts := append([]kite.Option(nil), s.opts.BrowserOptions...)
-		if profileDir != "" {
-			resolved, err := s.profilePathPolicy().EnsureDir(profileDir)
-			if err != nil {
-				return toolError(err)
+		if installedBrowser != "" {
+			opts = append(opts, kite.WithInstalledProfile(installedBrowser, profileDirectory))
+			if !hasClone || cloneProfile {
+				opts = append(opts, kite.WithCloneProfile(true))
 			}
-			profileDir = resolved
-			opts = append(opts, kite.WithUserDataDir(profileDir))
-			if idOv, _ := args["identity_override"].(bool); idOv {
-				opts = append(opts, kite.WithIdentityOverride(true))
+		} else {
+			if profileDir != "" {
+				resolved, err := s.profilePathPolicy().EnsureDir(profileDir)
+				if err != nil {
+					return toolError(err)
+				}
+				profileDir = resolved
+				opts = append(opts, kite.WithUserDataDir(profileDir))
+				if idOv, _ := args["identity_override"].(bool); idOv {
+					opts = append(opts, kite.WithIdentityOverride(true))
+				}
+			}
+			if profileDirectory != "" {
+				opts = append(opts, kite.WithProfileDirectory(profileDirectory))
+			}
+			if cloneProfile {
+				opts = append(opts, kite.WithCloneProfile(true))
 			}
 		}
 		if proxy != "" {
@@ -123,6 +145,21 @@ func (s *Server) sessionTool(ctx context.Context, args map[string]any) ToolResul
 		}
 		s.activeSession = sess.id
 		return toolText("Active session: " + id)
+
+	case "list_installed_profiles":
+		profs, err := kite.DiscoverInstalledProfiles()
+		if err != nil {
+			return toolError(err)
+		}
+		res := jsonText(map[string]any{
+			"profiles": profs,
+			"count":    len(profs),
+		})
+		res.StructuredContent = map[string]any{
+			"profiles": profs,
+			"count":    len(profs),
+		}
+		return res
 
 	case "switch":
 		id, err := argString(args, "id")

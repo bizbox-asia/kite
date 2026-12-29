@@ -25,6 +25,7 @@ Kite là nền tảng tự động hóa trình duyệt và trích xuất dữ li
 ### Đa phiên, Hồ sơ & Hạn chế nhận diện
 - **Nhiều phiên trình duyệt độc lập:** Chạy song song nhiều phiên tách biệt, mỗi phiên giữ riêng cookie, bộ nhớ trình duyệt và cấu hình.
 - **Lưu & khôi phục trạng thái đăng nhập:** Xuất cookie và bộ nhớ phiên ra tệp để khôi phục nhanh ở các lần chạy sau mà không cần đăng nhập lại.
+- **Dùng Profile trình duyệt có sẵn:** Tự động quét profile Chrome, Edge, Brave, Chromium trên máy và khởi chạy qua `--profile-directory` hoặc nhân bản cô lập an toàn (`WithInstalledProfile`, `WithCloneProfile`, MCP `session` `list_installed_profiles`; xem [docs/EXISTING_PROFILES.vi.md](docs/EXISTING_PROFILES.vi.md)).
 - **Hồ sơ thiết bị & vị trí địa lý:** Cấu hình sẵn kích thước màn hình, giả lập thiết bị di động/cảm ứng, ngôn ngữ, múi giờ, tọa độ địa lý và proxy riêng cho từng hồ sơ.
 - **Giảm dấu vết tự động & phát hiện xác minh:** Hạn chế dấu hiệu tự động hóa, kiểm tra nguy cơ rò rỉ thông số thiết bị/IP (như WebRTC) và phát hiện sớm các cổng xác minh con người (CAPTCHA / anti-bot).
 

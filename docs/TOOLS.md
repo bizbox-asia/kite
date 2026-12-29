@@ -3696,7 +3696,7 @@ Output schema:
 ### `fill_form`
 
 - Title: Fill form
-- Description: Fill several form fields (by ref, name, label, or selector) in one call.
+- Description: Fill form controls by label, placeholder, aria-label, or name using a key-value object (or by ref/name/label/placeholder/aria-label/selector field list), supporting text inputs, checkboxes, radios, selects and ARIA comboboxes; returns filled/unmatched/validation_errors.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
 
 Input schema:
@@ -3705,15 +3705,28 @@ Input schema:
 {
   "properties": {
     "fields": {
-      "description": "Array of {ref|name|label|selector, value}",
+      "additionalProperties": true,
+      "description": "Array of {ref|name|label|placeholder|aria_label|selector|key, value} OR a key-value object mapping control labels/placeholders/aria-labels/names to values",
       "items": {
         "properties": {
+          "aria_label": {
+            "description": "ARIA label text",
+            "type": "string"
+          },
+          "key": {
+            "description": "Control lookup key matched by label, placeholder, aria-label, or name",
+            "type": "string"
+          },
           "label": {
             "description": "Associated \u003clabel\u003e text",
             "type": "string"
           },
           "name": {
             "description": "Form field name attribute",
+            "type": "string"
+          },
+          "placeholder": {
+            "description": "Placeholder text",
             "type": "string"
           },
           "ref": {
@@ -3734,16 +3747,45 @@ Input schema:
         ],
         "type": "object"
       },
-      "type": "array"
+      "type": [
+        "array",
+        "object"
+      ]
+    },
+    "human": {
+      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "type": "boolean"
+    },
+    "human_profile": {
+      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "enum": [
+        "natural",
+        "slow",
+        "careful"
+      ],
+      "type": "string"
+    },
+    "move_ms": {
+      "description": "Override the total glide duration in milliseconds for this call",
+      "minimum": 0,
+      "type": "number"
     },
     "submit": {
-      "description": "Submit the enclosing form after filling",
+      "description": "Submit the enclosing form after filling when validation passes",
       "type": "boolean"
+    },
+    "typo_rate": {
+      "description": "Probability (0-1) per character of a simulated typo self-corrected with Backspace; default 0 (off)",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "values": {
+      "additionalProperties": true,
+      "description": "Key-value object mapping control labels, placeholders, aria-labels, or names to values",
+      "type": "object"
     }
   },
-  "required": [
-    "fields"
-  ],
   "type": "object"
 }
 ```
@@ -4691,7 +4733,7 @@ Output schema:
 ### `session`
 
 - Title: Manage browser sessions
-- Description: Manage isolated multi-profile browser sessions: open, switch, list, or close.
+- Description: Manage isolated multi-profile browser sessions: open, switch, list, close, or list_installed_profiles.
 - Annotations: `{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":false,"openWorldHint":false}`
 
 Input schema:
@@ -4705,9 +4747,14 @@ Input schema:
         "open",
         "switch",
         "list",
-        "close"
+        "close",
+        "list_installed_profiles"
       ],
       "type": "string"
+    },
+    "clone_profile": {
+      "description": "Clone the selected profile into an isolated temporary directory before launch (default true when installed_browser is set)",
+      "type": "boolean"
     },
     "id": {
       "description": "Session ID for open/switch/close",
@@ -4717,12 +4764,20 @@ Input schema:
       "description": "Allow overriding existing kite-profile.json identity fields",
       "type": "boolean"
     },
+    "installed_browser": {
+      "description": "Use an existing installed browser profile (chrome, edge, brave, chromium) for action=open",
+      "type": "string"
+    },
     "locale": {
       "description": "Locale override for action=open",
       "type": "string"
     },
     "profile_dir": {
       "description": "User data directory for action=open",
+      "type": "string"
+    },
+    "profile_directory": {
+      "description": "Chromium profile subdirectory inside profile_dir or installed_browser (e.g. Default, Profile 1)",
       "type": "string"
     },
     "proxy": {
@@ -4981,6 +5036,140 @@ Input schema:
             "description": "Arguments for the tool",
             "type": "object"
           },
+          "else": {
+            "description": "Steps executed when the if predicate does not match",
+            "items": {
+              "properties": {
+                "args": {
+                  "additionalProperties": true,
+                  "description": "Arguments for the branch step tool",
+                  "type": "object"
+                },
+                "read_dwell": {
+                  "additionalProperties": false,
+                  "description": "Reading pause after this branch step",
+                  "properties": {
+                    "drift": {
+                      "description": "Emit small bounded pointer micro-drift events during the pause",
+                      "type": "boolean"
+                    },
+                    "max_ms": {
+                      "description": "Maximum jittered pause in ms (default 800)",
+                      "type": "number"
+                    },
+                    "min_ms": {
+                      "description": "Minimum jittered pause in ms (default 250)",
+                      "type": "number"
+                    }
+                  },
+                  "type": "object"
+                },
+                "retry": {
+                  "additionalProperties": false,
+                  "description": "Per-step retry policy for transient failures",
+                  "properties": {
+                    "backoff_ms": {
+                      "description": "Delay between attempts in ms (default 0, max 10000)",
+                      "maximum": 10000,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "max": {
+                      "description": "Total attempts including the first (max 5)",
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "number"
+                    },
+                    "max_attempts": {
+                      "description": "Alias of max (total attempts including the first)",
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "number"
+                    },
+                    "on_codes": {
+                      "description": "Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "retry_on": {
+                      "description": "Alias of on_codes",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                },
+                "tool": {
+                  "description": "Target MCP tool name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tool"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "if": {
+            "additionalProperties": true,
+            "description": "Safe declarative predicate over a prior step output, current URL, or current diagnose state (no JS eval)",
+            "properties": {
+              "contains": {
+                "description": "Shorthand contains operand"
+              },
+              "equals": {
+                "description": "Shorthand equals operand"
+              },
+              "exists": {
+                "description": "Shorthand exists boolean"
+              },
+              "field": {
+                "description": "Alias of source",
+                "type": "string"
+              },
+              "op": {
+                "description": "Predicate operator",
+                "enum": [
+                  "equals",
+                  "contains",
+                  "exists",
+                  "state_in",
+                  "not_equals"
+                ],
+                "type": "string"
+              },
+              "operator": {
+                "description": "Alias of op",
+                "type": "string"
+              },
+              "path": {
+                "description": "Alias of source",
+                "type": "string"
+              },
+              "ref": {
+                "description": "Alias of source",
+                "type": "string"
+              },
+              "source": {
+                "description": "Source: steps.N.path, steps.last.path, url[.path|hostname|path|query|...], or diagnose[.state|.confidence|.evidence]",
+                "type": "string"
+              },
+              "state_in": {
+                "description": "Shorthand state_in list",
+                "items": {},
+                "type": "array"
+              },
+              "value": {
+                "description": "Operand for equals, contains, exists, or state_in"
+              }
+            },
+            "type": "object"
+          },
           "on_error": {
             "description": "Fallback step(s) executed when retries are exhausted or the error code is not retryable",
             "items": {
@@ -5060,14 +5249,90 @@ Input schema:
             },
             "type": "object"
           },
+          "then": {
+            "description": "Steps executed when the if predicate matches",
+            "items": {
+              "properties": {
+                "args": {
+                  "additionalProperties": true,
+                  "description": "Arguments for the branch step tool",
+                  "type": "object"
+                },
+                "read_dwell": {
+                  "additionalProperties": false,
+                  "description": "Reading pause after this branch step",
+                  "properties": {
+                    "drift": {
+                      "description": "Emit small bounded pointer micro-drift events during the pause",
+                      "type": "boolean"
+                    },
+                    "max_ms": {
+                      "description": "Maximum jittered pause in ms (default 800)",
+                      "type": "number"
+                    },
+                    "min_ms": {
+                      "description": "Minimum jittered pause in ms (default 250)",
+                      "type": "number"
+                    }
+                  },
+                  "type": "object"
+                },
+                "retry": {
+                  "additionalProperties": false,
+                  "description": "Per-step retry policy for transient failures",
+                  "properties": {
+                    "backoff_ms": {
+                      "description": "Delay between attempts in ms (default 0, max 10000)",
+                      "maximum": 10000,
+                      "minimum": 0,
+                      "type": "number"
+                    },
+                    "max": {
+                      "description": "Total attempts including the first (max 5)",
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "number"
+                    },
+                    "max_attempts": {
+                      "description": "Alias of max (total attempts including the first)",
+                      "maximum": 5,
+                      "minimum": 1,
+                      "type": "number"
+                    },
+                    "on_codes": {
+                      "description": "Error codes to retry (default transient: timeout, element_not_actionable, cdp_error, navigation_failed, rate_limited)",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "retry_on": {
+                      "description": "Alias of on_codes",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                },
+                "tool": {
+                  "description": "Target MCP tool name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "tool"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
           "tool": {
             "description": "Target MCP tool name",
             "type": "string"
           }
         },
-        "required": [
-          "tool"
-        ],
         "type": "object"
       },
       "type": "array"

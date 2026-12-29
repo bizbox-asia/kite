@@ -113,6 +113,19 @@ func (b *Browser) FingerprintSeed() string {
 
 // DialogPolicy controls how JavaScript dialogs are answered.
 
+// InstalledBrowserProfile describes an existing Chromium-family profile on this host.
+type InstalledBrowserProfile = launcher.InstalledBrowserProfile
+
+// DiscoverInstalledProfiles scans standard browser user-data directories on this host.
+func DiscoverInstalledProfiles() ([]InstalledBrowserProfile, error) {
+	return launcher.DiscoverInstalledProfiles()
+}
+
+// ResolveInstalledProfile finds an installed browser profile by browser name and profile directory or display name.
+func ResolveInstalledProfile(browser, profileDir string) (InstalledBrowserProfile, error) {
+	return launcher.ResolveInstalledProfile(browser, profileDir)
+}
+
 func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	cfg := config{navigateSettle: true}
 	for _, o := range opts {
@@ -121,9 +134,24 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	if _, err := HumanProfileSpecFor(cfg.humanProfile); err != nil {
 		return nil, err
 	}
-	profile, err := resolveProfileForLaunch(&cfg)
-	if err != nil {
-		return nil, err
+	if cfg.useInstalledProfile {
+		prof, err := launcher.ResolveInstalledProfile(cfg.installedBrowser, cfg.profileDir)
+		if err != nil {
+			return nil, err
+		}
+		cfg.userDataDir = prof.UserDataDir
+		cfg.profileDir = prof.ProfileDir
+		if cfg.binPath == "" && prof.BinPath != "" {
+			cfg.binPath = prof.BinPath
+		}
+	}
+	var err error
+	var profile *ProfileIdentity
+	if !cfg.cloneProfile {
+		profile, err = resolveProfileForLaunch(&cfg)
+		if err != nil {
+			return nil, err
+		}
 	}
 	proxyArg := cfg.proxy
 	var fwd *proxyfwd.Forwarder
@@ -147,6 +175,8 @@ func Launch(ctx context.Context, opts ...Option) (*Browser, error) {
 	proc, err := launcher.Launch(ctx, launcher.Options{
 		BinPath:         cfg.binPath,
 		UserDataDir:     cfg.userDataDir,
+		ProfileDir:      cfg.profileDir,
+		CloneProfile:    cfg.cloneProfile,
 		Headless:        cfg.headless,
 		NoSandbox:       cfg.noSandbox,
 		Proxy:           proxyArg,

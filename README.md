@@ -434,6 +434,9 @@ By default Kite **never auto-bypasses** challenges: `bypass_attempted=false`, `b
 | `--human-input` | `false` | Simulate human-like mouse trajectories and typing cadence (Bezier glides and curved drags, inertial wheel bursts, per-key typing cadence with opt-in `typo_rate` self-correction, `human_pause`/`read_dwell` reading pauses with optional drift, Fitts's-law timing, click/drag dwells and press-hold cadence). |
 | `--human-profile` | `natural` | Human-input speed preset: `natural` (~250-650ms), `slow` (~600-1400ms), or `careful` (~1000-2200ms with overshoot and longer dwell/hold). |
 | `--user-data-dir` | `""` | Reuse browser profile directory (enforces `kite-profile.json` identity check unless overridden). |
+| `--profile-dir` | `""` | Chromium profile subdirectory inside `--user-data-dir` or `--installed-browser` (e.g. `Default`, `Profile 1`). |
+| `--installed-browser` | `""` | Discover and use an existing installed browser profile (`chrome`, `edge`, `brave`, `chromium`; see [docs/EXISTING_PROFILES.md](docs/EXISTING_PROFILES.md)). |
+| `--clone-profile` | `false` | Clone the selected profile into an isolated temporary directory before launch (avoids `SingletonLock` and keeps source untouched). |
 | `--keep-profile` | `false` | Keep profile directory after browser closes. |
 | `--timezone` | `""` | Override browser timezone (e.g. `Asia/Ho_Chi_Minh`). |
 | `--locale` | `""` | Override browser locale (e.g. `vi-VN`). |
