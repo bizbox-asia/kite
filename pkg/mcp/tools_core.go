@@ -781,7 +781,19 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		}
 		return res, nil
 	}
-	if res, handled, rpcErr := s.callExtraTool(ctx, name, args); handled {
+	if res, handled, rpcErr := s.callExtraObserve(ctx, name, args); handled {
+		return res, rpcErr
+	}
+	if res, handled, rpcErr := s.callExtraReadExtract(ctx, name, args); handled {
+		return res, rpcErr
+	}
+	if res, handled, rpcErr := s.callExtraInteract(ctx, name, args); handled {
+		return res, rpcErr
+	}
+	if res, handled, rpcErr := s.callExtraState(ctx, name, args); handled {
+		return res, rpcErr
+	}
+	if res, handled, rpcErr := s.callExtraMedia(ctx, name, args); handled {
 		return res, rpcErr
 	}
 	return ToolResult{}, &rpcError{Code: codeInvalidParams, Message: "unknown tool: " + name}
