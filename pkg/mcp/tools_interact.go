@@ -597,6 +597,9 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 			}
 			return p.Act(ctx, action, o)
 		}
+		if dc, _ := args["dismiss_consent"].(bool); dc {
+			_, _ = p.DismissConsent(ctx)
+		}
 		res, err := runAct(oldRef)
 		var rec *kite.RefRecovery
 		if err != nil && oldRef != "" && autoRecover && isStaleRefErr(err) {

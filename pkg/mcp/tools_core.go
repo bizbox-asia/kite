@@ -153,6 +153,12 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 	if perr := s.checkToolPolicy(name); perr != nil {
 		return toolError(perr), nil
 	}
+	if berr := s.checkBudgetBefore(name); berr != nil {
+		return toolError(berr), nil
+	}
+	defer func() {
+		s.recordBudgetAfter(name, res)
+	}()
 	if isSessionManagementTool(name) {
 		release, err := s.acquireSessionToolLock(ctx)
 		if err != nil {
@@ -179,6 +185,9 @@ func (s *Server) callTool(ctx context.Context, name string, args map[string]any)
 		}
 		if err := p.Navigate(ctx, url); err != nil {
 			return toolError(err), nil
+		}
+		if dc, _ := args["dismiss_consent"].(bool); dc {
+			_, _ = p.DismissConsent(ctx)
 		}
 		msg := "Navigated to " + url
 		res := ToolResult{Content: []Content{{Type: "text", Text: msg}}}
@@ -799,6 +808,9 @@ func (s *Server) dispatchExtraTool(ctx context.Context, name string, args map[st
 	if res, handled, rpcErr := s.callExtraMedia(ctx, name, args); handled {
 		return res, rpcErr
 	}
+	if res, handled, rpcErr := s.callPipelineTool(ctx, name, args); handled {
+		return res, rpcErr
+	}
 	return ToolResult{}, &rpcError{Code: codeInvalidParams, Message: "unknown tool: " + name}
 }
 
@@ -838,6 +850,10 @@ func (s *Server) buildToolHandlers() map[string]serverToolHandler {
 		"screenshot", "pdf", "trace_start", "trace_stop", "trace_analyze", "trace_export",
 		"screencast_start", "screencast_stop", "heap_snapshot", "export_har",
 		"performance_metrics", "downloads", "lighthouse_audit",
+	)
+	register(s.callPipelineTool,
+		"dismiss_consent", "wait_idle", "parallel_tabs", "scroll_collect",
+		"watch_extract", "download_assets",
 	)
 	return m
 }

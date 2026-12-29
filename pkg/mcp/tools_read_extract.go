@@ -276,6 +276,9 @@ func (s *Server) callExtraReadExtract(ctx context.Context, name string, args map
 		} else if pgOptsPtr != nil {
 			res, err = p.ExtractPaginated(ctx, opts, *pgOptsPtr)
 		} else {
+			if opts.Follow != nil {
+				opts.Follow.URLPolicy = s.validateURLPolicy
+			}
 			res, err = p.Extract(ctx, opts)
 		}
 		if err != nil {
@@ -547,6 +550,13 @@ func parseExtractOptions(args map[string]any) (kite.ExtractOptions, error) {
 			return opts, fmt.Errorf("extract: items_from: %w", err)
 		}
 		opts.ItemsFrom = &itemSrc
+	}
+	if raw, ok := args["follow"]; ok && raw != nil {
+		followOpts, err := decodeArg[kite.FollowOptions](args, "follow")
+		if err != nil {
+			return opts, fmt.Errorf("extract: follow: %w", err)
+		}
+		opts.Follow = &followOpts
 	}
 	return opts, nil
 }

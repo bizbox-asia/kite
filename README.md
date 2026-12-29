@@ -1,14 +1,14 @@
 <div align="center">
 
-<img src="docs/assets/kite-hero.jpg" alt="Kite: Go Browser Automation & 81-Tool MCP Server" width="760" />
+<img src="docs/assets/kite-hero.jpg" alt="Kite: Go Browser Automation & 87-Tool MCP Server" width="760" />
 
-# Kite — Fast Go Browser Automation & 81-Tool MCP Server (CDP)
+# Kite — Fast Go Browser Automation & 87-Tool MCP Server (CDP)
 
-**Zero-Node.js Chrome DevTools Protocol (CDP) browser automation library and 81-Tool Model Context Protocol (MCP) server in pure Go.** Built for AI coding agents (**Claude Code, Cursor, Codex CLI, OpenCode, Antigravity**), stealth web scraping, Schema.org structured data extraction, and high-throughput end-to-end testing — **3.99× faster** end-to-end and **37.30× faster** page extraction than Rust/Node.js alternatives.
+**Zero-Node.js Chrome DevTools Protocol (CDP) browser automation library and 87-Tool Model Context Protocol (MCP) server in pure Go.** Built for AI coding agents (**Claude Code, Cursor, Codex CLI, OpenCode, Antigravity**), stealth web scraping, Schema.org structured data extraction, and high-throughput end-to-end testing — **3.99× faster** end-to-end and **37.30× faster** page extraction than Rust/Node.js alternatives.
 
-[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-81_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements) [![Schema.org](https://img.shields.io/badge/Extraction-Schema.org_%2B_JSON--LD-10B981?style=flat)](#examples)
+[![Go](https://img.shields.io/badge/Go-1.27.5%2B-00ADD8?style=flat&logo=go&logoColor=white)](go.mod) [![License](https://img.shields.io/badge/License-PolyForm--Noncommercial--1.0.0-orange?style=flat)](LICENSE) [![MCP](https://img.shields.io/badge/MCP-87_tools-8A2BE2?style=flat)](#mcp-tools-overview) [![OS](https://img.shields.io/badge/OS-Win%20%7C%20macOS%20%7C%20Linux-lightgrey?style=flat)](#requirements) [![CDP](https://img.shields.io/badge/CDP-Chromium_Family-4285F4?style=flat)](#requirements) [![Schema.org](https://img.shields.io/badge/Extraction-Schema.org_%2B_JSON--LD-10B981?style=flat)](#examples)
 
-[Why Kite](#why-kite) · [Benchmarks](#benchmarks) · [Examples](#examples) · [Capabilities](#core-capabilities) · [Quick Start](#quick-start) · [Doctor](#doctor) · [MCP Setup](#mcp-client-setup) · [Go SDK](#go-sdk) · [81 MCP Tools](#mcp-tools-overview)
+[Why Kite](#why-kite) · [Benchmarks](#benchmarks) · [Examples](#examples) · [Capabilities](#core-capabilities) · [Quick Start](#quick-start) · [Doctor](#doctor) · [MCP Setup](#mcp-client-setup) · [Go SDK](#go-sdk) · [87 MCP Tools](#mcp-tools-overview)
 
 **English** · [Tiếng Việt](docs/vi/README.md) · [简体中文](docs/zh-CN/README.md) · [日本語](docs/ja/README.md) · [한국어](docs/ko/README.md) · [Bahasa Indonesia](docs/id/README.md) · [Español](docs/es/README.md) · [Français](docs/fr/README.md) · [Deutsch](docs/de/README.md) · [Português](docs/pt-BR/README.md) · [Русский](docs/ru/README.md)
 
@@ -23,7 +23,7 @@ Kite is a single static Go binary that speaks WebSocket or Pipe CDP directly to 
 - **Stealth defaults**: CDP `Runtime` domain is disabled by default (avoiding `Runtime.enable` leaks), with coherent UA-CH/`navigator.platform` metadata, WebRTC proxy leak policy, `kite-profile.json` identity binding, deterministic per-session/profile-seed Canvas/WebGL/Audio/ClientRects noise, locale/timezone/Accept-Language alignment, `behavior_probe` input-trust/cadence telemetry, and optional `--human-input` pointer/typing curves.
 - **Performance**: 3.99× faster end-to-end (37.30× faster page `read`) than BrowserOS neo (Rust) on live pages, using Go-side snapshot caching and batched CDP evaluation (`EvalBatch`).
 - **DOM-signal settle**: Tracks in-page mutation counters instead of fixed sleeps, paired with single-call `act` (action, settle, verify, diff).
-- **Token-budget output**: Paginated `read` and `snapshot`, visibility pruning, and 81 annotated MCP tools sharing one Go core.
+- **Token-budget output**: Paginated `read` and `snapshot`, visibility pruning, and 87 annotated MCP tools sharing one Go core.
 - **Minimal dependencies**: Single external dependency (`gorilla/websocket`), `os.Root` path confinement, and non-destructive attach mode.
 
 ---
@@ -382,7 +382,7 @@ fmt.Printf("detected=%v provider=%s bypass=%s handoff=%v\n",
 
 ## MCP Tools Overview
 
-Kite exposes **81 tools** with full JSON schemas and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). See [`docs/TOOLS.md`](docs/TOOLS.md) for the complete reference.
+Kite exposes **87 tools** with full JSON schemas and MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). See [`docs/TOOLS.md`](docs/TOOLS.md) for the complete reference.
 
 | Category | Tools |
 | :--- | :--- |
@@ -466,6 +466,9 @@ By default Kite **never auto-bypasses** challenges: `bypass_attempted=false`, `b
 | `--audit-log` | `""` | Append structured JSONL audit records of every tool call and security denial to this file (mode `0600`). |
 | `--audit-max-mb` | `10` | Rotate the audit log after this many MiB, keeping 3 rotated files (`<path>.1`..`<path>.3`). |
 | `--policy` | `""` | Fail-closed operator policy JSON file (`version:1`) that can only narrow tools, hosts, paths, secrets, and limits; reloaded when its mtime changes. |
+| `--max-calls` | `0` | Maximum MCP tool calls per session (`0` = unlimited). |
+| `--max-bytes-out` | `0` | Maximum output bytes per session (`0` = unlimited). |
+| `--max-wall-ms` | `0` | Maximum wall-clock milliseconds per session (`0` = unlimited). |
 | `--warm` | `false` | Pre-launch and warm the browser on startup so the first tool call is instant. |
 | `--version` | `false` | Print `kite-mcp` version and exit. |
 
@@ -489,7 +492,7 @@ kite/
 │   └── gendocs/           # Auto-generates docs/TOOLS.md from tool definitions
 ├── pkg/
 │   ├── kite/              # Public Go browser automation core (Browser, Page, Snapshot, Read, Wait, Act...)
-│   └── mcp/               # Public 81-Tool MCP server, path confinement, annotations, doc generator
+│   └── mcp/               # Public 87-Tool MCP server, path confinement, annotations, doc generator
 ├── internal/
 │   ├── cdp/               # Low-level CDP client (WebSocket/pipe, multiplexing, session routing)
 │   └── launcher/          # Cross-platform Chromium discovery, launch, and profile lifecycle
@@ -504,7 +507,7 @@ kite/
 ## Documentation
 
 - [`docs/BENCHMARK.md`](docs/BENCHMARK.md) ([Tiếng Việt](docs/BENCHMARK.vi.md)): full benchmark suite, methodology, and reproduction commands
-- [`docs/TOOLS.md`](docs/TOOLS.md): auto-generated reference for all 81 MCP Tools (`go run ./cmd/gendocs`)
+- [`docs/TOOLS.md`](docs/TOOLS.md): auto-generated reference for all 87 MCP Tools (`go run ./cmd/gendocs`)
 - [`docs/DYNAMIC_MAPPING.md`](docs/DYNAMIC_MAPPING.md): Schema.org, JSON-LD, OpenGraph, and dynamic `BindMap` extraction guide
 - [`docs/CHANGELOG.md`](docs/CHANGELOG.md): release history
 - [`docs/CONTRIBUTING.md`](docs/CONTRIBUTING.md) ([Tiếng Việt](docs/CONTRIBUTING.vi.md)): how to report bugs, contribute, build, and run checks before opening a PR

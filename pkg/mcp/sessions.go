@@ -22,6 +22,7 @@ type browserSession struct {
 	browser    *kite.Browser
 	page       *kite.Page
 	pages      map[string]*kite.Page
+	budget     sessionBudget
 }
 
 // ensureSessionLocked returns the active session, creating it when missing.

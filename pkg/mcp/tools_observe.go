@@ -216,12 +216,26 @@ func (s *Server) callExtraObserve(ctx context.Context, name string, args map[str
 			}
 		}
 		if networkIdle {
+			maxInflight := 0
+			hasMaxInflight := false
+			if n, ok := numberArg(args, "max_inflight"); ok {
+				maxInflight = int(n)
+				hasMaxInflight = true
+			}
 			b, err := s.ensureBrowser(ctx)
 			if err != nil {
 				return toolError(err), true, nil
 			}
 			cur := s.activePage()
-			if cur != nil {
+			if cur != nil && hasMaxInflight {
+				if err := cur.WaitIdle(ctx, kite.WaitIdleOptions{
+					IdleMs:      int(idleDur / time.Millisecond),
+					Timeout:     timeout,
+					MaxInflight: maxInflight,
+				}); err != nil {
+					return toolError(err), true, nil
+				}
+			} else if cur != nil {
 				if err := cur.WaitNetworkIdle(ctx, idleDur, timeout); err != nil {
 					return toolError(err), true, nil
 				}

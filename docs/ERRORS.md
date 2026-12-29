@@ -142,6 +142,14 @@ The site or upstream returned 429 / "too many requests".
 
 **Next step:** wait for `retry_after_ms` (when present) and retry with backoff.
 
+## budget_exceeded
+
+A session budget guardrail (`--max-calls`, `--max-bytes-out`, or `--max-wall-ms`,
+or the matching `--policy` limit) was reached before dispatching the tool call.
+
+**Next step:** open a new session, raise the configured budget limit, or stop
+making further tool calls.
+
 ## cdp_error
 
 A Chrome DevTools Protocol error, often a lost execution context or session.

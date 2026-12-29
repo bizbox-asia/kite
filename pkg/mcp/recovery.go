@@ -68,6 +68,8 @@ func recoveryFor(ke *kite.KiteError) []recoveryAction {
 		return []recoveryAction{{Kind: "wait", Tool: "wait", Args: map[string]any{"time": waitSeconds}, Reason: "Back off before retrying."}}
 	case kite.ErrCodeOptionNotFound:
 		return []recoveryAction{{Kind: "inspect", Reason: "Inspect the combobox and retry with one of the visible option labels or exact:true."}}
+	case kite.ErrCodeBudgetExceeded:
+		return []recoveryAction{{Kind: "fix", Reason: "Session budget exceeded; open a new session or raise max_calls/max_bytes_out/max_wall_ms."}}
 	case kite.ErrCodeCDPError:
 		return []recoveryAction{{Kind: "refresh", Tool: "session", Args: map[string]any{"action": "list"}, Reason: "The CDP session may be unhealthy; inspect sessions and reconnect."}}
 	case kite.ErrCodeInternal:

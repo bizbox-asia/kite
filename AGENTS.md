@@ -17,7 +17,7 @@ kite/
 │   └── proxyfwd/          # Local HTTP/SOCKS5 proxy forwarder and SSRF dialer
 ├── pkg/
 │   ├── kite/              # Public Go browser automation SDK (Browser, Page, Snapshot, Read, Extract, ...)
-│   └── mcp/               # MCP stdio server (81 tools, schemas, policy, sessions, audit)
+│   └── mcp/               # MCP stdio server (87 tools, schemas, policy, sessions, audit)
 ├── examples/              # Runnable Go SDK demos
 ├── scripts/               # Build, install, npm packing, and benchmark probes
 ├── docs/                  # Bilingual docs + generated TOOLS.md

@@ -82,6 +82,9 @@ func registerMainFlags() func() mainCLI {
 	auditLog := flag.String("audit-log", "", "append structured JSONL audit records of every tool call and security denial to this file")
 	auditMaxMB := flag.Int("audit-max-mb", 10, "rotate the audit log after this many MiB (default 10, keeps 3 rotated files)")
 	policyPath := flag.String("policy", "", "fail-closed operator policy JSON file that can only narrow flags, tools, hosts, paths, secrets and limits")
+	maxCalls := flag.Int("max-calls", 0, "maximum MCP tool calls per session (0 = unlimited)")
+	maxBytesOut := flag.Int("max-bytes-out", 0, "maximum output bytes per session (0 = unlimited)")
+	maxWallMs := flag.Int("max-wall-ms", 0, "maximum wall-clock milliseconds per session (0 = unlimited)")
 	warm := flag.Bool("warm", false, "pre-launch and warm the browser on startup so the first tool call is instant")
 
 	return func() mainCLI {
@@ -175,6 +178,9 @@ func registerMainFlags() func() mainCLI {
 				AuditLog:           *auditLog,
 				AuditMaxMB:         *auditMaxMB,
 				PolicyPath:         *policyPath,
+				MaxCalls:           *maxCalls,
+				MaxBytesOut:        *maxBytesOut,
+				MaxWallMs:          *maxWallMs,
 			},
 		}
 	}

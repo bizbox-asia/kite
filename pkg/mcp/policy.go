@@ -44,6 +44,9 @@ type PolicyLimits struct {
 	MaxSessions  int `json:"max_sessions"`
 	MaxPages     int `json:"max_pages"`
 	MaxBodyBytes int `json:"max_body_bytes"`
+	MaxCalls     int `json:"max_calls"`
+	MaxBytesOut  int `json:"max_bytes_out"`
+	MaxWallMs    int `json:"max_wall_ms"`
 }
 
 type PolicySecrets struct {
@@ -76,6 +79,15 @@ func ParsePolicy(data []byte) (*Policy, error) {
 	}
 	if p.Limits.MaxBodyBytes < 0 {
 		return nil, fmt.Errorf("policy: limits.max_body_bytes must be >= 0")
+	}
+	if p.Limits.MaxCalls < 0 {
+		return nil, fmt.Errorf("policy: limits.max_calls must be >= 0")
+	}
+	if p.Limits.MaxBytesOut < 0 {
+		return nil, fmt.Errorf("policy: limits.max_bytes_out must be >= 0")
+	}
+	if p.Limits.MaxWallMs < 0 {
+		return nil, fmt.Errorf("policy: limits.max_wall_ms must be >= 0")
 	}
 	return &p, nil
 }

@@ -28,6 +28,9 @@ type capabilitiesLimits struct {
 	MaxPages     int `json:"max_pages"`
 	MaxSteps     int `json:"max_steps"`
 	MaxBodyBytes int `json:"max_body_bytes"`
+	MaxCalls     int `json:"max_calls,omitempty"`
+	MaxBytesOut  int `json:"max_bytes_out,omitempty"`
+	MaxWallMs    int `json:"max_wall_ms,omitempty"`
 }
 
 type capabilitiesPolicy struct {
@@ -119,6 +122,9 @@ func (s *Server) capabilities() capabilities {
 			MaxPages:     s.effectiveMaxPages(),
 			MaxSteps:     25,
 			MaxBodyBytes: s.effectiveMaxBodyBytes(),
+			MaxCalls:     s.effectiveMaxCalls(),
+			MaxBytesOut:  s.effectiveMaxBytesOut(),
+			MaxWallMs:    s.effectiveMaxWallMs(),
 		},
 		Policy:          capabilitiesPolicy{Active: s.policyActive()},
 		Paths:           paths,

@@ -1,6 +1,6 @@
 # Kite MCP Tools
 
-Total: 81 tools.
+Total: 87 tools.
 
 ### `navigate`
 
@@ -13,6 +13,10 @@ Input schema:
 ```json
 {
   "properties": {
+    "dismiss_consent": {
+      "description": "Best-effort dismiss cookie/consent overlay after navigation (prefers reject/necessary-only)",
+      "type": "boolean"
+    },
     "extract": {
       "description": "ExtractOptions when return=extract",
       "type": "object"
@@ -1249,6 +1253,292 @@ Input schema:
       "description": "Map of output field names to extraction rules",
       "type": "object"
     },
+    "follow": {
+      "description": "Enrich each extracted item by fetching a detail URL in bounded parallel tabs",
+      "properties": {
+        "concurrency": {
+          "description": "Concurrent detail fetches (default 2, max 8)",
+          "type": "number"
+        },
+        "fields": {
+          "additionalProperties": {
+            "properties": {
+              "all": {
+                "description": "Return all matching values as an array",
+                "type": "boolean"
+              },
+              "attr": {
+                "description": "Attribute name to read instead of text",
+                "type": "string"
+              },
+              "default": {
+                "description": "Fallback value when element is missing or empty"
+              },
+              "else": {
+                "description": "Value emitted when the condition is false (default: omit the key)"
+              },
+              "enum": {
+                "description": "Allowed enum values",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "expr": {
+                "description": "Safe expression over sibling fields when source=expr (e.g. price * qty, name + \" (\" + sku + \")\", x \u003e 10 ? \"high\" : \"low\")",
+                "type": "string"
+              },
+              "fields": {
+                "additionalProperties": {
+                  "type": "object"
+                },
+                "description": "Nested field definitions",
+                "type": "object"
+              },
+              "itemSelector": {
+                "description": "CSS selector for nested repeating sub-items",
+                "type": "string"
+              },
+              "jsonPath": {
+                "description": "Dot/bracket JSONPath into embedded/network JSON when source=json (supports a.b[0].c and items[*].name)",
+                "type": "string"
+              },
+              "jsonSource": {
+                "description": "Filter embedded JSON source by kind/id/source substring when source=json (e.g. application_json, window_state, network_json)",
+                "type": "string"
+              },
+              "keyAttr": {
+                "description": "Attribute to read for map keys instead of text",
+                "type": "string"
+              },
+              "keyNormalize": {
+                "description": "Normalize dynamic map keys and dedupe_by values: case_ascii",
+                "enum": [
+                  "case_ascii"
+                ],
+                "type": "string"
+              },
+              "keySelector": {
+                "description": "CSS selector for the key element in map mode (default: element text)",
+                "type": "string"
+              },
+              "map": {
+                "description": "Turn repeating elements (itemSelector or selector) into an object with dynamic keys",
+                "type": "boolean"
+              },
+              "max": {
+                "description": "Maximum numeric value",
+                "type": "number"
+              },
+              "min": {
+                "description": "Minimum numeric value",
+                "type": "number"
+              },
+              "nullOnMiss": {
+                "description": "Return null instead of empty string when missing",
+                "type": "boolean"
+              },
+              "pattern": {
+                "description": "Validation regexp",
+                "type": "string"
+              },
+              "range": {
+                "description": "Return this bound when a number/money value is a range: min or max",
+                "enum": [
+                  "min",
+                  "max"
+                ],
+                "type": "string"
+              },
+              "ref": {
+                "description": "Bind matched element in window.__kite_refs and return eN ref",
+                "type": "boolean"
+              },
+              "regex": {
+                "description": "Go regexp to extract value before type coercion",
+                "type": "string"
+              },
+              "regexGroup": {
+                "description": "Capture group index (default 1 if present)",
+                "type": "number"
+              },
+              "required": {
+                "description": "Mark field as required",
+                "type": "boolean"
+              },
+              "resolveUrl": {
+                "description": "Resolve relative URLs against document baseURI",
+                "type": "boolean"
+              },
+              "selector": {
+                "description": "CSS selector relative to container",
+                "type": "string"
+              },
+              "selectors": {
+                "description": "Ordered fallback CSS selectors",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "source": {
+                "description": "Value origin: dom (default), json (embedded/network JSON), const, template, or expr (safe expression over sibling fields)",
+                "enum": [
+                  "dom",
+                  "json",
+                  "const",
+                  "template",
+                  "expr"
+                ],
+                "type": "string"
+              },
+              "template": {
+                "description": "Template with {field} placeholders over sibling fields when source=template",
+                "type": "string"
+              },
+              "textMode": {
+                "description": "Text extraction mode",
+                "enum": [
+                  "inner_text",
+                  "text_content",
+                  "inner_html",
+                  "outer_html",
+                  "src_lazy"
+                ],
+                "type": "string"
+              },
+              "transforms": {
+                "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, replace:\u003cold\u003e:\u003cnew\u003e, regex_replace:\u003cpattern\u003e:\u003creplacement\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e, basename, dirname, first, last",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "trim": {
+                "description": "Trim whitespace (default true)",
+                "type": "boolean"
+              },
+              "type": {
+                "description": "Coerce extracted value type",
+                "enum": [
+                  "string",
+                  "int",
+                  "number",
+                  "bool",
+                  "money",
+                  "date",
+                  "url",
+                  "html",
+                  "json"
+                ],
+                "type": "string"
+              },
+              "value": {
+                "description": "Literal value returned when source=const"
+              },
+              "valueAttr": {
+                "description": "Attribute to read for map values instead of text",
+                "type": "string"
+              },
+              "valueSelector": {
+                "description": "CSS selector for the value element in map mode (default: element text minus the key)",
+                "type": "string"
+              },
+              "when": {
+                "additionalProperties": false,
+                "description": "Conditional emission: all set operators must hold against pass-1 sibling values or a container selector",
+                "properties": {
+                  "else": {
+                    "description": "Value emitted when the condition is false (default: omit the key)"
+                  },
+                  "equals": {
+                    "description": "Field must equal this value"
+                  },
+                  "field": {
+                    "description": "Sibling field name to test",
+                    "type": "string"
+                  },
+                  "gt": {
+                    "description": "Field numeric value must be greater than this",
+                    "type": "number"
+                  },
+                  "in": {
+                    "description": "Field value must equal/contain one of these values",
+                    "items": {
+                      "description": "Allowed value"
+                    },
+                    "type": "array"
+                  },
+                  "lt": {
+                    "description": "Field numeric value must be less than this",
+                    "type": "number"
+                  },
+                  "matches": {
+                    "description": "Go regexp the field value must match",
+                    "type": "string"
+                  },
+                  "notEquals": {
+                    "description": "Alias for not_equals"
+                  },
+                  "not_equals": {
+                    "description": "Field must not equal this value"
+                  },
+                  "present": {
+                    "description": "Field must be present/non-empty (true) or missing/empty (false)",
+                    "type": "boolean"
+                  },
+                  "whenSelector": {
+                    "description": "Alias for when_selector",
+                    "type": "string"
+                  },
+                  "when_selector": {
+                    "description": "CSS selector that must match a visible element in the container",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "whenSelector": {
+                "description": "Alias for when_selector",
+                "type": "string"
+              },
+              "when_selector": {
+                "description": "CSS selector that must match a visible element in the container (alias for when.when_selector)",
+                "type": "string"
+              },
+              "xpath": {
+                "description": "Relative XPath expression",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "description": "Map of output field names to extraction rules",
+          "type": "object"
+        },
+        "on_error": {
+          "description": "Failure handling per item: record (default) or skip",
+          "enum": [
+            "record",
+            "skip"
+          ],
+          "type": "string"
+        },
+        "per_url_timeout_ms": {
+          "description": "Per-URL fetch timeout in ms (default 15000)",
+          "type": "number"
+        },
+        "url_field": {
+          "description": "Field holding each item's detail URL",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url_field",
+        "fields"
+      ],
+      "type": "object"
+    },
     "format": {
       "description": "Output serialization format: json (default), compact, jsonl, or csv",
       "enum": [
@@ -1689,6 +1979,10 @@ Input schema:
     "js": {
       "description": "JavaScript expression that must become truthy",
       "type": "string"
+    },
+    "max_inflight": {
+      "description": "Allow up to N active network requests during idle wait (default 0)",
+      "type": "number"
     },
     "min_count": {
       "description": "Wait until at least N visible elements match selector (requires selector)",
@@ -4178,6 +4472,10 @@ Input schema:
       "description": "Re-resolve a stale ref once after re-snapshot (default true)",
       "type": "boolean"
     },
+    "dismiss_consent": {
+      "description": "Best-effort dismiss blocking cookie/consent overlay before acting (prefers reject/necessary-only)",
+      "type": "boolean"
+    },
     "exact": {
       "description": "For action=choose: require an exact normalized option match (default false)",
       "type": "boolean"
@@ -5499,6 +5797,1122 @@ Output schema:
 ```json
 {
   "description": "batch structured output",
+  "type": "object"
+}
+```
+
+### `dismiss_consent`
+
+- Title: Dismiss consent banner
+- Description: Detect and dismiss cookie/consent/newsletter overlays, preferring reject, necessary-only, and close controls without accepting tracking cookies.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "allow_accept": {
+      "description": "Fall back to clicking an accept-all button only when no reject/necessary-only/close control exists (default false)",
+      "type": "boolean"
+    }
+  },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Consent overlay detection and dismissal outcome",
+  "type": "object"
+}
+```
+
+### `wait_idle`
+
+- Title: Wait for DOM and network idle
+- Description: Wait until both active network requests <= max_inflight and DOM mutation counter (__kite_mut) stay unchanged for idle_ms continuously.
+- Annotations: `{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "idle_ms": {
+      "description": "Continuous quiet window in ms (default 300)",
+      "type": "number"
+    },
+    "max_inflight": {
+      "description": "Maximum allowed inflight network requests (default 0)",
+      "type": "number"
+    },
+    "timeout_ms": {
+      "description": "Wait timeout in ms (default 30000)",
+      "type": "number"
+    }
+  },
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "wait_idle structured output",
+  "type": "object"
+}
+```
+
+### `parallel_tabs`
+
+- Title: Run tasks across parallel tabs
+- Description: Run independent read, extract, diagnose, or metadata tasks concurrently across a bounded pool of tabs with per-task error isolation and SSRF enforcement.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "concurrency": {
+      "description": "Max concurrent tabs (default 3, max 8)",
+      "type": "number"
+    },
+    "tasks": {
+      "description": "Tasks ({url, mode?, selector?, fields?, read_mode?}), max 32",
+      "items": {
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "properties": {
+                "all": {
+                  "description": "Return all matching values as an array",
+                  "type": "boolean"
+                },
+                "attr": {
+                  "description": "Attribute name to read instead of text",
+                  "type": "string"
+                },
+                "default": {
+                  "description": "Fallback value when element is missing or empty"
+                },
+                "else": {
+                  "description": "Value emitted when the condition is false (default: omit the key)"
+                },
+                "enum": {
+                  "description": "Allowed enum values",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "expr": {
+                  "description": "Safe expression over sibling fields when source=expr (e.g. price * qty, name + \" (\" + sku + \")\", x \u003e 10 ? \"high\" : \"low\")",
+                  "type": "string"
+                },
+                "fields": {
+                  "additionalProperties": {
+                    "type": "object"
+                  },
+                  "description": "Nested field definitions",
+                  "type": "object"
+                },
+                "itemSelector": {
+                  "description": "CSS selector for nested repeating sub-items",
+                  "type": "string"
+                },
+                "jsonPath": {
+                  "description": "Dot/bracket JSONPath into embedded/network JSON when source=json (supports a.b[0].c and items[*].name)",
+                  "type": "string"
+                },
+                "jsonSource": {
+                  "description": "Filter embedded JSON source by kind/id/source substring when source=json (e.g. application_json, window_state, network_json)",
+                  "type": "string"
+                },
+                "keyAttr": {
+                  "description": "Attribute to read for map keys instead of text",
+                  "type": "string"
+                },
+                "keyNormalize": {
+                  "description": "Normalize dynamic map keys and dedupe_by values: case_ascii",
+                  "enum": [
+                    "case_ascii"
+                  ],
+                  "type": "string"
+                },
+                "keySelector": {
+                  "description": "CSS selector for the key element in map mode (default: element text)",
+                  "type": "string"
+                },
+                "map": {
+                  "description": "Turn repeating elements (itemSelector or selector) into an object with dynamic keys",
+                  "type": "boolean"
+                },
+                "max": {
+                  "description": "Maximum numeric value",
+                  "type": "number"
+                },
+                "min": {
+                  "description": "Minimum numeric value",
+                  "type": "number"
+                },
+                "nullOnMiss": {
+                  "description": "Return null instead of empty string when missing",
+                  "type": "boolean"
+                },
+                "pattern": {
+                  "description": "Validation regexp",
+                  "type": "string"
+                },
+                "range": {
+                  "description": "Return this bound when a number/money value is a range: min or max",
+                  "enum": [
+                    "min",
+                    "max"
+                  ],
+                  "type": "string"
+                },
+                "ref": {
+                  "description": "Bind matched element in window.__kite_refs and return eN ref",
+                  "type": "boolean"
+                },
+                "regex": {
+                  "description": "Go regexp to extract value before type coercion",
+                  "type": "string"
+                },
+                "regexGroup": {
+                  "description": "Capture group index (default 1 if present)",
+                  "type": "number"
+                },
+                "required": {
+                  "description": "Mark field as required",
+                  "type": "boolean"
+                },
+                "resolveUrl": {
+                  "description": "Resolve relative URLs against document baseURI",
+                  "type": "boolean"
+                },
+                "selector": {
+                  "description": "CSS selector relative to container",
+                  "type": "string"
+                },
+                "selectors": {
+                  "description": "Ordered fallback CSS selectors",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "source": {
+                  "description": "Value origin: dom (default), json (embedded/network JSON), const, template, or expr (safe expression over sibling fields)",
+                  "enum": [
+                    "dom",
+                    "json",
+                    "const",
+                    "template",
+                    "expr"
+                  ],
+                  "type": "string"
+                },
+                "template": {
+                  "description": "Template with {field} placeholders over sibling fields when source=template",
+                  "type": "string"
+                },
+                "textMode": {
+                  "description": "Text extraction mode",
+                  "enum": [
+                    "inner_text",
+                    "text_content",
+                    "inner_html",
+                    "outer_html",
+                    "src_lazy"
+                  ],
+                  "type": "string"
+                },
+                "transforms": {
+                  "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, replace:\u003cold\u003e:\u003cnew\u003e, regex_replace:\u003cpattern\u003e:\u003creplacement\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e, basename, dirname, first, last",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "trim": {
+                  "description": "Trim whitespace (default true)",
+                  "type": "boolean"
+                },
+                "type": {
+                  "description": "Coerce extracted value type",
+                  "enum": [
+                    "string",
+                    "int",
+                    "number",
+                    "bool",
+                    "money",
+                    "date",
+                    "url",
+                    "html",
+                    "json"
+                  ],
+                  "type": "string"
+                },
+                "value": {
+                  "description": "Literal value returned when source=const"
+                },
+                "valueAttr": {
+                  "description": "Attribute to read for map values instead of text",
+                  "type": "string"
+                },
+                "valueSelector": {
+                  "description": "CSS selector for the value element in map mode (default: element text minus the key)",
+                  "type": "string"
+                },
+                "when": {
+                  "additionalProperties": false,
+                  "description": "Conditional emission: all set operators must hold against pass-1 sibling values or a container selector",
+                  "properties": {
+                    "else": {
+                      "description": "Value emitted when the condition is false (default: omit the key)"
+                    },
+                    "equals": {
+                      "description": "Field must equal this value"
+                    },
+                    "field": {
+                      "description": "Sibling field name to test",
+                      "type": "string"
+                    },
+                    "gt": {
+                      "description": "Field numeric value must be greater than this",
+                      "type": "number"
+                    },
+                    "in": {
+                      "description": "Field value must equal/contain one of these values",
+                      "items": {
+                        "description": "Allowed value"
+                      },
+                      "type": "array"
+                    },
+                    "lt": {
+                      "description": "Field numeric value must be less than this",
+                      "type": "number"
+                    },
+                    "matches": {
+                      "description": "Go regexp the field value must match",
+                      "type": "string"
+                    },
+                    "notEquals": {
+                      "description": "Alias for not_equals"
+                    },
+                    "not_equals": {
+                      "description": "Field must not equal this value"
+                    },
+                    "present": {
+                      "description": "Field must be present/non-empty (true) or missing/empty (false)",
+                      "type": "boolean"
+                    },
+                    "whenSelector": {
+                      "description": "Alias for when_selector",
+                      "type": "string"
+                    },
+                    "when_selector": {
+                      "description": "CSS selector that must match a visible element in the container",
+                      "type": "string"
+                    }
+                  },
+                  "type": "object"
+                },
+                "whenSelector": {
+                  "description": "Alias for when_selector",
+                  "type": "string"
+                },
+                "when_selector": {
+                  "description": "CSS selector that must match a visible element in the container (alias for when.when_selector)",
+                  "type": "string"
+                },
+                "xpath": {
+                  "description": "Relative XPath expression",
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "description": "Map of output field names to extraction rules",
+            "type": "object"
+          },
+          "mode": {
+            "description": "Task mode",
+            "enum": [
+              "read",
+              "extract",
+              "diagnose",
+              "metadata"
+            ],
+            "type": "string"
+          },
+          "read_mode": {
+            "description": "Read mode",
+            "enum": [
+              "full",
+              "main",
+              "article"
+            ],
+            "type": "string"
+          },
+          "selector": {
+            "description": "CSS selector for extract mode",
+            "type": "string"
+          },
+          "url": {
+            "description": "Target http(s) URL",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "timeout_ms": {
+      "description": "Per-task timeout in ms (default 20000)",
+      "type": "number"
+    }
+  },
+  "required": [
+    "tasks"
+  ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Per-task parallel tab results",
+  "type": "object"
+}
+```
+
+### `scroll_collect`
+
+- Title: Collect infinite scroll list
+- Description: Incrementally scroll an infinite or virtualized feed, extract and deduplicate items across scroll cycles, and stop at end-of-feed, max_items, or max_scrolls.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "dedupe_by": {
+      "description": "Field names to deduplicate items by (default ['*'])",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "duration_ms": {
+      "description": "Total human inertial wheel burst duration in ms (profile defaults: natural 420, slow 720, careful 1100)",
+      "minimum": 0,
+      "type": "number"
+    },
+    "fields": {
+      "additionalProperties": {
+        "properties": {
+          "all": {
+            "description": "Return all matching values as an array",
+            "type": "boolean"
+          },
+          "attr": {
+            "description": "Attribute name to read instead of text",
+            "type": "string"
+          },
+          "default": {
+            "description": "Fallback value when element is missing or empty"
+          },
+          "else": {
+            "description": "Value emitted when the condition is false (default: omit the key)"
+          },
+          "enum": {
+            "description": "Allowed enum values",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "expr": {
+            "description": "Safe expression over sibling fields when source=expr (e.g. price * qty, name + \" (\" + sku + \")\", x \u003e 10 ? \"high\" : \"low\")",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "object"
+            },
+            "description": "Nested field definitions",
+            "type": "object"
+          },
+          "itemSelector": {
+            "description": "CSS selector for nested repeating sub-items",
+            "type": "string"
+          },
+          "jsonPath": {
+            "description": "Dot/bracket JSONPath into embedded/network JSON when source=json (supports a.b[0].c and items[*].name)",
+            "type": "string"
+          },
+          "jsonSource": {
+            "description": "Filter embedded JSON source by kind/id/source substring when source=json (e.g. application_json, window_state, network_json)",
+            "type": "string"
+          },
+          "keyAttr": {
+            "description": "Attribute to read for map keys instead of text",
+            "type": "string"
+          },
+          "keyNormalize": {
+            "description": "Normalize dynamic map keys and dedupe_by values: case_ascii",
+            "enum": [
+              "case_ascii"
+            ],
+            "type": "string"
+          },
+          "keySelector": {
+            "description": "CSS selector for the key element in map mode (default: element text)",
+            "type": "string"
+          },
+          "map": {
+            "description": "Turn repeating elements (itemSelector or selector) into an object with dynamic keys",
+            "type": "boolean"
+          },
+          "max": {
+            "description": "Maximum numeric value",
+            "type": "number"
+          },
+          "min": {
+            "description": "Minimum numeric value",
+            "type": "number"
+          },
+          "nullOnMiss": {
+            "description": "Return null instead of empty string when missing",
+            "type": "boolean"
+          },
+          "pattern": {
+            "description": "Validation regexp",
+            "type": "string"
+          },
+          "range": {
+            "description": "Return this bound when a number/money value is a range: min or max",
+            "enum": [
+              "min",
+              "max"
+            ],
+            "type": "string"
+          },
+          "ref": {
+            "description": "Bind matched element in window.__kite_refs and return eN ref",
+            "type": "boolean"
+          },
+          "regex": {
+            "description": "Go regexp to extract value before type coercion",
+            "type": "string"
+          },
+          "regexGroup": {
+            "description": "Capture group index (default 1 if present)",
+            "type": "number"
+          },
+          "required": {
+            "description": "Mark field as required",
+            "type": "boolean"
+          },
+          "resolveUrl": {
+            "description": "Resolve relative URLs against document baseURI",
+            "type": "boolean"
+          },
+          "selector": {
+            "description": "CSS selector relative to container",
+            "type": "string"
+          },
+          "selectors": {
+            "description": "Ordered fallback CSS selectors",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "description": "Value origin: dom (default), json (embedded/network JSON), const, template, or expr (safe expression over sibling fields)",
+            "enum": [
+              "dom",
+              "json",
+              "const",
+              "template",
+              "expr"
+            ],
+            "type": "string"
+          },
+          "template": {
+            "description": "Template with {field} placeholders over sibling fields when source=template",
+            "type": "string"
+          },
+          "textMode": {
+            "description": "Text extraction mode",
+            "enum": [
+              "inner_text",
+              "text_content",
+              "inner_html",
+              "outer_html",
+              "src_lazy"
+            ],
+            "type": "string"
+          },
+          "transforms": {
+            "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, replace:\u003cold\u003e:\u003cnew\u003e, regex_replace:\u003cpattern\u003e:\u003creplacement\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e, basename, dirname, first, last",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "trim": {
+            "description": "Trim whitespace (default true)",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "Coerce extracted value type",
+            "enum": [
+              "string",
+              "int",
+              "number",
+              "bool",
+              "money",
+              "date",
+              "url",
+              "html",
+              "json"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "Literal value returned when source=const"
+          },
+          "valueAttr": {
+            "description": "Attribute to read for map values instead of text",
+            "type": "string"
+          },
+          "valueSelector": {
+            "description": "CSS selector for the value element in map mode (default: element text minus the key)",
+            "type": "string"
+          },
+          "when": {
+            "additionalProperties": false,
+            "description": "Conditional emission: all set operators must hold against pass-1 sibling values or a container selector",
+            "properties": {
+              "else": {
+                "description": "Value emitted when the condition is false (default: omit the key)"
+              },
+              "equals": {
+                "description": "Field must equal this value"
+              },
+              "field": {
+                "description": "Sibling field name to test",
+                "type": "string"
+              },
+              "gt": {
+                "description": "Field numeric value must be greater than this",
+                "type": "number"
+              },
+              "in": {
+                "description": "Field value must equal/contain one of these values",
+                "items": {
+                  "description": "Allowed value"
+                },
+                "type": "array"
+              },
+              "lt": {
+                "description": "Field numeric value must be less than this",
+                "type": "number"
+              },
+              "matches": {
+                "description": "Go regexp the field value must match",
+                "type": "string"
+              },
+              "notEquals": {
+                "description": "Alias for not_equals"
+              },
+              "not_equals": {
+                "description": "Field must not equal this value"
+              },
+              "present": {
+                "description": "Field must be present/non-empty (true) or missing/empty (false)",
+                "type": "boolean"
+              },
+              "whenSelector": {
+                "description": "Alias for when_selector",
+                "type": "string"
+              },
+              "when_selector": {
+                "description": "CSS selector that must match a visible element in the container",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "whenSelector": {
+            "description": "Alias for when_selector",
+            "type": "string"
+          },
+          "when_selector": {
+            "description": "CSS selector that must match a visible element in the container (alias for when.when_selector)",
+            "type": "string"
+          },
+          "xpath": {
+            "description": "Relative XPath expression",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Map of output field names to extraction rules",
+      "type": "object"
+    },
+    "frame": {
+      "description": "Optional frame ref",
+      "type": "string"
+    },
+    "human": {
+      "description": "Force human-like motion for this call (true) or instant (false); default inherits --human-input",
+      "type": "boolean"
+    },
+    "human_profile": {
+      "description": "Human speed preset for this call: natural (~250-650ms), slow (~600-1400ms), or careful (~1000-2200ms with overshoot and pre-click dwell)",
+      "enum": [
+        "natural",
+        "slow",
+        "careful"
+      ],
+      "type": "string"
+    },
+    "max_items": {
+      "description": "Stop once this many unique items are collected (0 = unlimited)",
+      "type": "number"
+    },
+    "max_scrolls": {
+      "description": "Max scroll cycles (default 10, max 100)",
+      "type": "number"
+    },
+    "move_ms": {
+      "description": "Override the total glide duration in milliseconds for this call",
+      "minimum": 0,
+      "type": "number"
+    },
+    "scroll_pause_ms": {
+      "description": "Pause in ms after each scroll (default 200)",
+      "type": "number"
+    },
+    "selector": {
+      "description": "CSS selector for repeating item containers",
+      "type": "string"
+    }
+  },
+  "required": [
+    "selector"
+  ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Collected deduplicated items and stop reason",
+  "type": "object"
+}
+```
+
+### `watch_extract`
+
+- Title: Diff extract against baseline
+- Description: Extract structured items and diff them against a PathPolicy-confined baseline file, returning added, removed, and changed records.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "baseline_path": {
+      "description": "Baseline JSON path inside --output-dir",
+      "type": "string"
+    },
+    "fields": {
+      "additionalProperties": {
+        "properties": {
+          "all": {
+            "description": "Return all matching values as an array",
+            "type": "boolean"
+          },
+          "attr": {
+            "description": "Attribute name to read instead of text",
+            "type": "string"
+          },
+          "default": {
+            "description": "Fallback value when element is missing or empty"
+          },
+          "else": {
+            "description": "Value emitted when the condition is false (default: omit the key)"
+          },
+          "enum": {
+            "description": "Allowed enum values",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "expr": {
+            "description": "Safe expression over sibling fields when source=expr (e.g. price * qty, name + \" (\" + sku + \")\", x \u003e 10 ? \"high\" : \"low\")",
+            "type": "string"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "object"
+            },
+            "description": "Nested field definitions",
+            "type": "object"
+          },
+          "itemSelector": {
+            "description": "CSS selector for nested repeating sub-items",
+            "type": "string"
+          },
+          "jsonPath": {
+            "description": "Dot/bracket JSONPath into embedded/network JSON when source=json (supports a.b[0].c and items[*].name)",
+            "type": "string"
+          },
+          "jsonSource": {
+            "description": "Filter embedded JSON source by kind/id/source substring when source=json (e.g. application_json, window_state, network_json)",
+            "type": "string"
+          },
+          "keyAttr": {
+            "description": "Attribute to read for map keys instead of text",
+            "type": "string"
+          },
+          "keyNormalize": {
+            "description": "Normalize dynamic map keys and dedupe_by values: case_ascii",
+            "enum": [
+              "case_ascii"
+            ],
+            "type": "string"
+          },
+          "keySelector": {
+            "description": "CSS selector for the key element in map mode (default: element text)",
+            "type": "string"
+          },
+          "map": {
+            "description": "Turn repeating elements (itemSelector or selector) into an object with dynamic keys",
+            "type": "boolean"
+          },
+          "max": {
+            "description": "Maximum numeric value",
+            "type": "number"
+          },
+          "min": {
+            "description": "Minimum numeric value",
+            "type": "number"
+          },
+          "nullOnMiss": {
+            "description": "Return null instead of empty string when missing",
+            "type": "boolean"
+          },
+          "pattern": {
+            "description": "Validation regexp",
+            "type": "string"
+          },
+          "range": {
+            "description": "Return this bound when a number/money value is a range: min or max",
+            "enum": [
+              "min",
+              "max"
+            ],
+            "type": "string"
+          },
+          "ref": {
+            "description": "Bind matched element in window.__kite_refs and return eN ref",
+            "type": "boolean"
+          },
+          "regex": {
+            "description": "Go regexp to extract value before type coercion",
+            "type": "string"
+          },
+          "regexGroup": {
+            "description": "Capture group index (default 1 if present)",
+            "type": "number"
+          },
+          "required": {
+            "description": "Mark field as required",
+            "type": "boolean"
+          },
+          "resolveUrl": {
+            "description": "Resolve relative URLs against document baseURI",
+            "type": "boolean"
+          },
+          "selector": {
+            "description": "CSS selector relative to container",
+            "type": "string"
+          },
+          "selectors": {
+            "description": "Ordered fallback CSS selectors",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "source": {
+            "description": "Value origin: dom (default), json (embedded/network JSON), const, template, or expr (safe expression over sibling fields)",
+            "enum": [
+              "dom",
+              "json",
+              "const",
+              "template",
+              "expr"
+            ],
+            "type": "string"
+          },
+          "template": {
+            "description": "Template with {field} placeholders over sibling fields when source=template",
+            "type": "string"
+          },
+          "textMode": {
+            "description": "Text extraction mode",
+            "enum": [
+              "inner_text",
+              "text_content",
+              "inner_html",
+              "outer_html",
+              "src_lazy"
+            ],
+            "type": "string"
+          },
+          "transforms": {
+            "description": "Ordered transforms: trim, collapse_ws, lower, upper, digits, split:\u003csep\u003e, replace:\u003cold\u003e:\u003cnew\u003e, regex_replace:\u003cpattern\u003e:\u003creplacement\u003e, strip_prefix:\u003cs\u003e, strip_suffix:\u003cs\u003e, basename, dirname, first, last",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "trim": {
+            "description": "Trim whitespace (default true)",
+            "type": "boolean"
+          },
+          "type": {
+            "description": "Coerce extracted value type",
+            "enum": [
+              "string",
+              "int",
+              "number",
+              "bool",
+              "money",
+              "date",
+              "url",
+              "html",
+              "json"
+            ],
+            "type": "string"
+          },
+          "value": {
+            "description": "Literal value returned when source=const"
+          },
+          "valueAttr": {
+            "description": "Attribute to read for map values instead of text",
+            "type": "string"
+          },
+          "valueSelector": {
+            "description": "CSS selector for the value element in map mode (default: element text minus the key)",
+            "type": "string"
+          },
+          "when": {
+            "additionalProperties": false,
+            "description": "Conditional emission: all set operators must hold against pass-1 sibling values or a container selector",
+            "properties": {
+              "else": {
+                "description": "Value emitted when the condition is false (default: omit the key)"
+              },
+              "equals": {
+                "description": "Field must equal this value"
+              },
+              "field": {
+                "description": "Sibling field name to test",
+                "type": "string"
+              },
+              "gt": {
+                "description": "Field numeric value must be greater than this",
+                "type": "number"
+              },
+              "in": {
+                "description": "Field value must equal/contain one of these values",
+                "items": {
+                  "description": "Allowed value"
+                },
+                "type": "array"
+              },
+              "lt": {
+                "description": "Field numeric value must be less than this",
+                "type": "number"
+              },
+              "matches": {
+                "description": "Go regexp the field value must match",
+                "type": "string"
+              },
+              "notEquals": {
+                "description": "Alias for not_equals"
+              },
+              "not_equals": {
+                "description": "Field must not equal this value"
+              },
+              "present": {
+                "description": "Field must be present/non-empty (true) or missing/empty (false)",
+                "type": "boolean"
+              },
+              "whenSelector": {
+                "description": "Alias for when_selector",
+                "type": "string"
+              },
+              "when_selector": {
+                "description": "CSS selector that must match a visible element in the container",
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "whenSelector": {
+            "description": "Alias for when_selector",
+            "type": "string"
+          },
+          "when_selector": {
+            "description": "CSS selector that must match a visible element in the container (alias for when.when_selector)",
+            "type": "string"
+          },
+          "xpath": {
+            "description": "Relative XPath expression",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "description": "Map of output field names to extraction rules",
+      "type": "object"
+    },
+    "key_field": {
+      "description": "Unique item field used to match records",
+      "type": "string"
+    },
+    "mode": {
+      "description": "Extraction mode (default schema)",
+      "enum": [
+        "schema",
+        "tables",
+        "cards",
+        "links",
+        "auto"
+      ],
+      "type": "string"
+    },
+    "selector": {
+      "description": "CSS selector for item containers",
+      "type": "string"
+    },
+    "update_baseline": {
+      "description": "Atomically update the baseline file with current items (default false)",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "baseline_path",
+    "key_field"
+  ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Baseline diff (added, removed, changed)",
+  "type": "object"
+}
+```
+
+### `download_assets`
+
+- Title: Download media assets
+- Description: Download images, PDFs, or files from explicit URLs or extracted fields with SSRF checks, PathPolicy confinement, and SHA-256 deduplication.
+- Annotations: `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":true}`
+
+Input schema:
+
+```json
+{
+  "properties": {
+    "concurrency": {
+      "description": "Concurrent downloads (default 3, max 8)",
+      "type": "number"
+    },
+    "dedupe": {
+      "description": "Skip duplicate payloads by SHA-256 (default true)",
+      "type": "boolean"
+    },
+    "from_extract": {
+      "description": "Extract asset URLs from the current page",
+      "properties": {
+        "attr": {
+          "description": "Attribute to read (default src)",
+          "type": "string"
+        },
+        "field": {
+          "description": "Output field name",
+          "type": "string"
+        },
+        "selector": {
+          "description": "CSS selector matching elements",
+          "type": "string"
+        }
+      },
+      "required": [
+        "selector",
+        "field"
+      ],
+      "type": "object"
+    },
+    "max_bytes": {
+      "description": "Max bytes per downloaded asset (default 10 MiB)",
+      "type": "number"
+    },
+    "save_dir": {
+      "description": "Target directory inside --output-dir",
+      "type": "string"
+    },
+    "urls": {
+      "description": "Explicit http(s) asset URLs to download",
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "save_dir"
+  ],
+  "type": "object"
+}
+```
+
+Output schema:
+
+```json
+{
+  "description": "Downloaded, skipped, and failed assets",
   "type": "object"
 }
 ```

@@ -34,6 +34,7 @@ var wantRecovery = map[kite.ErrorCode]struct {
 	kite.ErrCodeSchemaMismatch:       {kind: "fix"},
 	kite.ErrCodeRateLimited:          {kind: "wait", tool: "wait"},
 	kite.ErrCodeOptionNotFound:       {kind: "inspect"},
+	kite.ErrCodeBudgetExceeded:       {kind: "fix"},
 	kite.ErrCodeCDPError:             {kind: "refresh", tool: "session"},
 	kite.ErrCodeInternal:             {kind: "retry"},
 }

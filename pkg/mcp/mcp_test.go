@@ -274,6 +274,12 @@ func TestToolNames(t *testing.T) {
 		"handoff":           true,
 		"human_pause":       true,
 		"behavior_probe":    true,
+		"dismiss_consent":   true,
+		"wait_idle":         true,
+		"parallel_tabs":     true,
+		"scroll_collect":    true,
+		"watch_extract":     true,
+		"download_assets":   true,
 	}
 
 	defs := toolDefs()

@@ -96,6 +96,11 @@ type Options struct {
 	// only narrow the effective flags, tools, hosts, paths, secrets and limits.
 	// Empty disables policy enforcement.
 	PolicyPath string
+	// MaxCalls, MaxBytesOut, and MaxWallMs set optional per-session guardrails
+	// (0 = unlimited). Exceeding a budget fails closed with budget_exceeded.
+	MaxCalls    int
+	MaxBytesOut int
+	MaxWallMs   int
 }
 
 type memArtifact struct {

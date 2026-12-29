@@ -36,21 +36,21 @@ Tài liệu này tổng hợp các cột mốc đã phát hành và lộ trình 
 - [ ] **Đồng bộ Fingerprint theo Session & Locale/Timezone** (`pkg/kite`) — Seed cố định cho Canvas/WebGL/Audio/ClientRects khớp với `locale`, `timezone`, `Intl` và `Accept-Language` ([#122](https://github.com/bizbox-asia/kite/issues/122))
 - [ ] **Đo lường Telemetry & Trust Probe** (`pkg/kite`, `pkg/mcp`) — `behavior_probe` kiểm tra `isTrusted`, phương sai `movementX/Y` và độ tự nhiên của thao tác ([#123](https://github.com/bizbox-asia/kite/issues/123))
 - [ ] **Retry theo bước & nhánh `on_error` trong `run_flow`** (`pkg/mcp`) — Chính sách `retry: {max, backoff_ms, on_codes}` và bước dự phòng ([#124](https://github.com/bizbox-asia/kite/issues/124))
-- [ ] **Rẽ nhánh có điều kiện `if`/`else` trong `run_flow`** (`pkg/mcp`) — Kiểm tra điều kiện dựa trên `diagnose`, `extract` hoặc URL, hỗ trợ kiểm tra tĩnh trong `dry_run` ([#125](https://github.com/bizbox-asia/kite/issues/125))
-- [ ] **Điền biểu mẫu thông minh (`fill_form`)** (`pkg/mcp`) — Tự khớp theo `label`, `placeholder`, `aria-label`, `name` và đọc lại lỗi validation ([#126](https://github.com/bizbox-asia/kite/issues/126))
-- [ ] **Tự đóng Banner Cookie / Consent** (`pkg/kite`, `pkg/mcp`) — `dismiss_consent` và chế độ tự đóng ưu tiên nút từ chối/chỉ dùng thiết yếu ([#127](https://github.com/bizbox-asia/kite/issues/127))
+- [x] **Rẽ nhánh có điều kiện `if`/`else` trong `run_flow`** (`pkg/mcp`) — Kiểm tra điều kiện dựa trên `diagnose`, `extract` hoặc URL, hỗ trợ kiểm tra tĩnh trong `dry_run` ([#125](https://github.com/bizbox-asia/kite/issues/125))
+- [x] **Điền biểu mẫu thông minh (`fill_form`)** (`pkg/mcp`) — Tự khớp theo `label`, `placeholder`, `aria-label`, `name` và đọc lại lỗi validation ([#126](https://github.com/bizbox-asia/kite/issues/126))
+- [x] **Tự đóng Banner Cookie / Consent** (`pkg/kite`, `pkg/mcp`) — `dismiss_consent` và chế độ tự đóng ưu tiên nút từ chối/chỉ dùng thiết yếu ([#127](https://github.com/bizbox-asia/kite/issues/127))
 
 ### Wave 3 — Độ ổn định, Quy mô & Pipeline trích xuất
-- [ ] **Chờ DOM & Network ổn định (`wait_idle`)** (`pkg/kite`, `pkg/mcp`) — Kết hợp hết request mạng đang chạy và hết biến động DOM `__kite_mut` ([#128](https://github.com/bizbox-asia/kite/issues/128))
-- [ ] **Giới hạn ngân sách Session & Token** (`pkg/mcp`) — Áp trần `max_calls`, `max_bytes_out`, `max_wall_ms` theo session trước khi thực thi ([#129](https://github.com/bizbox-asia/kite/issues/129))
-- [ ] **Worker Pool đa tab song song (`parallel_tabs`)** (`pkg/mcp`) — Chạy song song giới hạn concurrency qua nhiều tab với cô lập lỗi và SSRF guard ([#130](https://github.com/bizbox-asia/kite/issues/130))
-- [ ] **Thu thập cuộn vô hạn (`scroll_collect`)** (`pkg/kite`, `pkg/mcp`) — Tự cuộn feed/danh sách ảo, gộp và khử trùng lặp đến khi hết dữ liệu ([#131](https://github.com/bizbox-asia/kite/issues/131))
-- [ ] **Làm giàu trang chi tiết qua `follow`** (`pkg/kite`, `pkg/mcp`) — Tự mở URL chi tiết song song từ danh sách item và gộp thêm trường ([#132](https://github.com/bizbox-asia/kite/issues/132))
+- [x] **Chờ DOM & Network ổn định (`wait_idle`)** (`pkg/kite`, `pkg/mcp`) — Kết hợp hết request mạng đang chạy và hết biến động DOM `__kite_mut` ([#128](https://github.com/bizbox-asia/kite/issues/128))
+- [x] **Giới hạn ngân sách Session & Token** (`pkg/mcp`) — Áp trần `max_calls`, `max_bytes_out`, `max_wall_ms` theo session trước khi thực thi ([#129](https://github.com/bizbox-asia/kite/issues/129))
+- [x] **Worker Pool đa tab song song (`parallel_tabs`)** (`pkg/mcp`) — Chạy song song giới hạn concurrency qua nhiều tab với cô lập lỗi và SSRF guard ([#130](https://github.com/bizbox-asia/kite/issues/130))
+- [x] **Thu thập cuộn vô hạn (`scroll_collect`)** (`pkg/kite`, `pkg/mcp`) — Tự cuộn feed/danh sách ảo, gộp và khử trùng lặp đến khi hết dữ liệu ([#131](https://github.com/bizbox-asia/kite/issues/131))
+- [x] **Làm giàu trang chi tiết qua `follow`** (`pkg/kite`, `pkg/mcp`) — Tự mở URL chi tiết song song từ danh sách item và gộp thêm trường ([#132](https://github.com/bizbox-asia/kite/issues/132))
 
 ### Wave 4 — Đối chiếu, Tải tệp & Biểu thức tính toán
-- [ ] **So sánh Baseline & `watch_extract`** (`pkg/kite`, `pkg/mcp`) — Đối chiếu dữ liệu hiện tại với bản lưu qua `PathPolicy` (`added`, `removed`, `changed`) ([#133](https://github.com/bizbox-asia/kite/issues/133))
-- [ ] **Tải hàng loạt Media/Asset (`download_assets`)** (`pkg/kite`, `pkg/mcp`) — Tải ảnh/PDF qua kiểm tra SSRF + `PathPolicy` và khử trùng lặp SHA-256 ([#134](https://github.com/bizbox-asia/kite/issues/134))
-- [ ] **Mini-DSL `expr` cho trường tính toán an toàn** (`pkg/kite`) — Hỗ trợ `concat`, `split`, `math`, `fallback`, `regex_replace` không dùng `eval` JS tùy ý ([#135](https://github.com/bizbox-asia/kite/issues/135))
+- [x] **So sánh Baseline & `watch_extract`** (`pkg/kite`, `pkg/mcp`) — Đối chiếu dữ liệu hiện tại với bản lưu qua `PathPolicy` (`added`, `removed`, `changed`) ([#133](https://github.com/bizbox-asia/kite/issues/133))
+- [x] **Tải hàng loạt Media/Asset (`download_assets`)** (`pkg/kite`, `pkg/mcp`) — Tải ảnh/PDF qua kiểm tra SSRF + `PathPolicy` và khử trùng lặp SHA-256 ([#134](https://github.com/bizbox-asia/kite/issues/134))
+- [x] **Mini-DSL `expr` cho trường tính toán an toàn** (`pkg/kite`) — Hỗ trợ `concat`, `split`, `math`, `fallback`, `regex_replace` không dùng `eval` JS tùy ý ([#135](https://github.com/bizbox-asia/kite/issues/135))
 
 ---
 

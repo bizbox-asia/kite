@@ -84,11 +84,17 @@ var toolTitles = map[string]string{
 	"web_vitals":            "Get Web Vitals",
 	"run_flow":              "Run tool flow",
 	"batch":                 "Run action batch",
+	"dismiss_consent":       "Dismiss consent banner",
+	"wait_idle":             "Wait for DOM and network idle",
+	"parallel_tabs":         "Run tasks across parallel tabs",
+	"scroll_collect":        "Collect infinite scroll list",
+	"watch_extract":         "Diff extract against baseline",
+	"download_assets":       "Download media assets",
 }
 
 var readOnlyTools = map[string]bool{
 	"snapshot": true, "read": true, "extract": true, "find": true, "grep": true, "expect": true,
-	"wait": true, "get_html": true, "get_attribute": true, "get_css_styles": true,
+	"wait": true, "wait_idle": true, "get_html": true, "get_attribute": true, "get_css_styles": true,
 	"get_cookies": true, "list_frames": true, "list_routes": true,
 	"list_network_requests": true, "get_network_request": true,
 	"list_console_messages": true, "trace_analyze": true,

@@ -38,19 +38,19 @@ This document tracks Kite's shipped milestones and active feature roadmap across
 - [x] **Per-step retry policy & `on_error` fallback in `run_flow`** (`pkg/mcp`) - Step-level `retry: {max, backoff_ms, on_codes}` and fallback steps ([#124](https://github.com/bizbox-asia/kite/issues/124))
 - [x] **Conditional `if`/`else` branching in `run_flow`** (`pkg/mcp`) - Declarative predicates over `diagnose`, `extract`, or URL state, validated in `dry_run` ([#125](https://github.com/bizbox-asia/kite/issues/125))
 - [x] **Smart form filler (`fill_form`)** (`pkg/mcp`) - Match controls by `label`, `placeholder`, `aria-label`, and `name`, with validation error readback ([#126](https://github.com/bizbox-asia/kite/issues/126))
-- [ ] **Consent & cookie banner auto-dismiss** (`pkg/kite`, `pkg/mcp`) — `dismiss_consent` and optional auto-dismiss preferring reject/necessary-only controls ([#127](https://github.com/bizbox-asia/kite/issues/127))
+- [x] **Consent & cookie banner auto-dismiss** (`pkg/kite`, `pkg/mcp`) — `dismiss_consent` and optional auto-dismiss preferring reject/necessary-only controls ([#127](https://github.com/bizbox-asia/kite/issues/127))
 
 ### Wave 3 — Reliability, Scale & Extraction Pipelines
-- [ ] **DOM & network settle wait (`wait_idle`)** (`pkg/kite`, `pkg/mcp`) — Combined inflight network quiet and `__kite_mut` DOM quiet window ([#128](https://github.com/bizbox-asia/kite/issues/128))
-- [ ] **Session budget & token guardrails** (`pkg/mcp`) — Per-session `max_calls`, `max_bytes_out`, and `max_wall_ms` enforced before dispatch ([#129](https://github.com/bizbox-asia/kite/issues/129))
-- [ ] **Multi-tab parallel worker pool** (`pkg/mcp`) — Bounded `parallel_tabs` execution with per-task error isolation and SSRF enforcement ([#130](https://github.com/bizbox-asia/kite/issues/130))
-- [ ] **Infinite scroll & virtualized list collector (`scroll_collect`)** (`pkg/kite`, `pkg/mcp`) — Incremental scroll, extract, and deduplication until end-of-feed ([#131](https://github.com/bizbox-asia/kite/issues/131))
-- [ ] **Detail-page enrichment via `follow`** (`pkg/kite`, `pkg/mcp`) — Concurrent detail-URL fetching and field merging per item ([#132](https://github.com/bizbox-asia/kite/issues/132))
+- [x] **DOM & network settle wait (`wait_idle`)** (`pkg/kite`, `pkg/mcp`) — Combined inflight network quiet and `__kite_mut` DOM quiet window ([#128](https://github.com/bizbox-asia/kite/issues/128))
+- [x] **Session budget & token guardrails** (`pkg/mcp`) — Per-session `max_calls`, `max_bytes_out`, and `max_wall_ms` enforced before dispatch ([#129](https://github.com/bizbox-asia/kite/issues/129))
+- [x] **Multi-tab parallel worker pool** (`pkg/mcp`) — Bounded `parallel_tabs` execution with per-task error isolation and SSRF enforcement ([#130](https://github.com/bizbox-asia/kite/issues/130))
+- [x] **Infinite scroll & virtualized list collector (`scroll_collect`)** (`pkg/kite`, `pkg/mcp`) — Incremental scroll, extract, and deduplication until end-of-feed ([#131](https://github.com/bizbox-asia/kite/issues/131))
+- [x] **Detail-page enrichment via `follow`** (`pkg/kite`, `pkg/mcp`) — Concurrent detail-URL fetching and field merging per item ([#132](https://github.com/bizbox-asia/kite/issues/132))
 
 ### Wave 4 — Diffing, Assets & Computed Transforms
-- [ ] **Baseline diff & `watch_extract`** (`pkg/kite`, `pkg/mcp`) — Compare extracted items against a `PathPolicy`-confined baseline (`added`, `removed`, `changed`) ([#133](https://github.com/bizbox-asia/kite/issues/133))
-- [ ] **Bulk media & asset downloader (`download_assets`)** (`pkg/kite`, `pkg/mcp`) — SSRF-checked, `PathPolicy`-confined downloads with SHA-256 deduplication ([#134](https://github.com/bizbox-asia/kite/issues/134))
-- [ ] **Safe `expr` mini-DSL for computed field transforms** (`pkg/kite`) — Declarative `concat`, `split`, `math`, `fallback`, and `regex_replace` without arbitrary JS `eval` ([#135](https://github.com/bizbox-asia/kite/issues/135))
+- [x] **Baseline diff & `watch_extract`** (`pkg/kite`, `pkg/mcp`) — Compare extracted items against a `PathPolicy`-confined baseline (`added`, `removed`, `changed`) ([#133](https://github.com/bizbox-asia/kite/issues/133))
+- [x] **Bulk media & asset downloader (`download_assets`)** (`pkg/kite`, `pkg/mcp`) — SSRF-checked, `PathPolicy`-confined downloads with SHA-256 deduplication ([#134](https://github.com/bizbox-asia/kite/issues/134))
+- [x] **Safe `expr` mini-DSL for computed field transforms** (`pkg/kite`) — Declarative `concat`, `split`, `math`, `fallback`, and `regex_replace` without arbitrary JS `eval` ([#135](https://github.com/bizbox-asia/kite/issues/135))
 
 ---
 
