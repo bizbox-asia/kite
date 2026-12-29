@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -42,10 +43,11 @@ const framesHTML = `<!doctype html><html><head><title>kite-frames</title></head>
 type harness struct {
 	t          *testing.T
 	enc        *json.Encoder
-	dec        *json.Decoder
+	br         *bufio.Reader
 	inW        *io.PipeWriter
 	done       chan error
 	uploadRoot string
+	outDir     string
 }
 
 func newHarness(t *testing.T) (*harness, string) {
@@ -86,7 +88,7 @@ func newHarnessWith(t *testing.T, opts Options) (*harness, string) {
 		_ = outW.Close()
 		done <- err
 	}()
-	return &harness{t: t, enc: json.NewEncoder(inW), dec: json.NewDecoder(outR), inW: inW, done: done}, srvURL
+	return &harness{t: t, enc: json.NewEncoder(inW), br: bufio.NewReader(outR), inW: inW, done: done, outDir: opts.OutputDir}, srvURL
 }
 
 func (h *harness) send(v any) {
@@ -98,8 +100,12 @@ func (h *harness) send(v any) {
 
 func (h *harness) recv() map[string]any {
 	h.t.Helper()
+	line, err := h.br.ReadBytes('\n')
+	if err != nil {
+		h.t.Fatal(err)
+	}
 	var m map[string]any
-	if err := h.dec.Decode(&m); err != nil {
+	if err := json.Unmarshal(line, &m); err != nil {
 		h.t.Fatal(err)
 	}
 	return m
@@ -337,7 +343,6 @@ func TestExtraToolsE2E(t *testing.T) {
 	if got := h.text(h.call(40, "screenshot", map[string]any{"name": "mcp-e2e-el", "format": "jpeg", "quality": 80})); !strings.Contains(got, ".jpeg") {
 		t.Fatalf("screenshot jpeg = %q", got)
 	}
-	defer func() { _ = os.Remove("tmp/screenshots/mcp-e2e-el.jpeg") }()
 
 	snap2 := h.text(h.call(41, "snapshot", map[string]any{}))
 	searchRef2 := refFor(t, snap2, `textbox "Search"`)
@@ -399,17 +404,14 @@ func TestExtraToolsE2E(t *testing.T) {
 	if !strings.HasPrefix(shot, "Saved to ") {
 		t.Fatalf("screenshot = %q", shot)
 	}
-	defer func() { _ = os.Remove("tmp/screenshots/mcp-e2e.png") }()
-	if _, err := os.Stat("tmp/screenshots/mcp-e2e.png"); err != nil {
+	if _, err := os.Stat(filepath.Join(h.outDir, "screenshots", "mcp-e2e.png")); err != nil {
 		t.Fatalf("screenshot file: %v", err)
 	}
-	defer os.RemoveAll("tmp/e2e")
-	defer os.RemoveAll("tmp/e2e-out")
 	pdfDir := "e2e-out"
 	if got := h.text(h.call(13, "pdf", map[string]any{"file_path": pdfDir, "file_name": "e2e"})); !strings.Contains(got, "e2e.pdf") {
 		t.Fatalf("pdf = %q", got)
 	}
-	if _, err := os.Stat(filepath.Join("tmp", pdfDir, "e2e.pdf")); err != nil {
+	if _, err := os.Stat(filepath.Join(h.outDir, pdfDir, "e2e.pdf")); err != nil {
 		t.Fatalf("pdf file: %v", err)
 	}
 
@@ -467,7 +469,7 @@ func TestExtraToolsE2E(t *testing.T) {
 	if got := h.text(h.call(65, "trace_stop", map[string]any{"path": tracePath})); !strings.Contains(got, "Saved trace") {
 		t.Fatalf("trace stop = %q", got)
 	}
-	traceAbs := filepath.Join("tmp", filepath.FromSlash(tracePath))
+	traceAbs := filepath.Join(h.outDir, filepath.FromSlash(tracePath))
 	if st, err := os.Stat(traceAbs); err != nil || st.Size() < 100 {
 		t.Fatalf("trace file: %v", err)
 	}
@@ -478,12 +480,12 @@ func TestExtraToolsE2E(t *testing.T) {
 	if got := h.text(h.call(75, "trace_export", map[string]any{"path": tracePath, "out": exportPath, "url": "https://example.com", "title": "Example"})); !strings.Contains(got, "Exported trace") {
 		t.Fatalf("trace export = %q", got)
 	}
-	exportAbs := filepath.Join("tmp", filepath.FromSlash(exportPath))
+	exportAbs := filepath.Join(h.outDir, filepath.FromSlash(exportPath))
 	if b, err := os.ReadFile(exportAbs); err != nil || !strings.Contains(string(b), "traceEvents") {
 		t.Fatalf("exported trace file: %v", err)
 	}
 	scDir := "e2e/screencast"
-	scAbs := filepath.Join("tmp", filepath.FromSlash(scDir))
+	scAbs := filepath.Join(h.outDir, filepath.FromSlash(scDir))
 	if got := h.text(h.call(66, "screencast_start", map[string]any{"format": "png", "max_width": 320, "max_height": 200})); !strings.Contains(got, "started") {
 		t.Fatalf("screencast start = %q", got)
 	}
@@ -511,7 +513,7 @@ func TestExtraToolsE2E(t *testing.T) {
 	if got := h.text(h.call(71, "snapshot", map[string]any{"save_to": snapPath})); !strings.Contains(got, "Snapshot saved to") {
 		t.Fatalf("saved snapshot = %q", got)
 	}
-	if st, err := os.Stat(filepath.Join("tmp", filepath.FromSlash(snapPath))); err != nil || st.Size() < 10 {
+	if st, err := os.Stat(filepath.Join(h.outDir, filepath.FromSlash(snapPath))); err != nil || st.Size() < 10 {
 		t.Fatalf("snapshot file: %v", err)
 	}
 	if resp := h.call(170, "evaluate", map[string]any{"script": "(() => { for (let i = 0; i < 80; i++) { const b = document.createElement('button'); b.textContent = 'pad-' + i + '-' + 'x'.repeat(40); document.body.appendChild(b); } return true; })()"}); h.isError(resp) {
@@ -528,14 +530,14 @@ func TestExtraToolsE2E(t *testing.T) {
 	if got := h.text(h.call(73, "heap_snapshot", map[string]any{"path": heapPath})); !strings.Contains(got, "Saved heap snapshot") {
 		t.Fatalf("heap snapshot = %q", got)
 	}
-	if st, err := os.Stat(filepath.Join("tmp", filepath.FromSlash(heapPath))); err != nil || st.Size() < 1000 {
+	if st, err := os.Stat(filepath.Join(h.outDir, filepath.FromSlash(heapPath))); err != nil || st.Size() < 1000 {
 		t.Fatalf("heap file: %v", err)
 	}
 	lhPath := "e2e/lh.json"
 	if got := h.text(h.call(76, "lighthouse_audit", map[string]any{"url": srvURL, "path": lhPath, "categories": []string{"accessibility"}})); !strings.Contains(got, "Saved Lighthouse report") {
 		t.Fatalf("lighthouse = %q", got)
 	}
-	if st, err := os.Stat(filepath.Join("tmp", filepath.FromSlash(lhPath))); err != nil || st.Size() < 1000 {
+	if st, err := os.Stat(filepath.Join(h.outDir, filepath.FromSlash(lhPath))); err != nil || st.Size() < 1000 {
 		t.Fatalf("lighthouse file: %v", err)
 	}
 	if con := h.text(h.call(16, "list_console_messages", map[string]any{})); !strings.Contains(con, "page-ready") {

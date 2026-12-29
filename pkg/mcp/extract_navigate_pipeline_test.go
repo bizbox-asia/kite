@@ -20,6 +20,7 @@ func TestNavigateReturnExtractRedactsSecrets(t *testing.T) {
 	defer srv.Close()
 
 	h, _ := newHarnessWith(t, Options{OutputDir: t.TempDir()})
+	defer h.stop()
 	h.initialize()
 
 	getOnLoad := func(resp map[string]any) map[string]any {
@@ -155,6 +156,7 @@ func TestNavigateReturnExtractSnakeCaseOptions(t *testing.T) {
 	defer srv.Close()
 
 	h, _ := newHarnessWith(t, Options{OutputDir: t.TempDir()})
+	defer h.stop()
 	h.initialize()
 
 	onLoadOf := func(resp map[string]any) map[string]any {
@@ -314,6 +316,7 @@ func TestNavigateOnLoadErrorsAreReported(t *testing.T) {
 	defer srv.Close()
 
 	h, _ := newHarnessWith(t, Options{OutputDir: t.TempDir()})
+	defer h.stop()
 	h.initialize()
 
 	nav := h.call(1, "navigate", map[string]any{
@@ -364,6 +367,7 @@ func TestNavigateReturnModesAndRedirectFinalURL(t *testing.T) {
 	defer srv.Close()
 
 	h, _ := newHarnessWith(t, Options{OutputDir: t.TempDir()})
+	defer h.stop()
 	h.initialize()
 
 	navCall := func(id int, url string, extra map[string]any) map[string]any {
@@ -473,6 +477,7 @@ func TestExtractOutputSchemaValidationWarnAndStrict(t *testing.T) {
 	defer srv.Close()
 
 	h, _ := newHarnessWith(t, Options{OutputDir: t.TempDir()})
+	defer h.stop()
 	h.initialize()
 	h.call(1, "navigate", map[string]any{"url": srv.URL})
 
@@ -727,6 +732,7 @@ func TestExtractPaginationNextSelector(t *testing.T) {
 	defer srv.Close()
 
 	h, _ := newHarnessWith(t, Options{OutputDir: t.TempDir()})
+	defer h.stop()
 	h.initialize()
 	h.call(1, "navigate", map[string]any{"url": srv.URL + "/p1"})
 

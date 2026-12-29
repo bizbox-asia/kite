@@ -92,7 +92,7 @@ func TestMCPActSchemaAndValidation(t *testing.T) {
 	for _, v := range enumRaw {
 		enum = append(enum, v.(string))
 	}
-	if strings.Join(enum, ",") != "click,fill,press,select,check,uncheck,toggle" {
+	if strings.Join(enum, ",") != "click,fill,press,select,check,uncheck,toggle,choose" {
 		t.Errorf("act action enum = %v", enum)
 	}
 	expectProp, _ := props["expect"].(map[string]any)

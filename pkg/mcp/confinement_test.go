@@ -1,10 +1,17 @@
 package mcp
 
 import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bizbox-asia/kite/internal/launcher"
+	"github.com/bizbox-asia/kite/pkg/kite"
 )
 
 func TestFileToolsConfinement(t *testing.T) {
@@ -65,48 +72,70 @@ func TestFileToolsConfinement(t *testing.T) {
 }
 
 func TestDefaultOutputRoot(t *testing.T) {
-	h, srvURL := newHarnessWith(t, Options{})
+	if testing.Short() {
+		t.Skip("skipping browser integration test in -short mode")
+	}
+	if _, ok := launcher.LookPath(); !ok {
+		t.Skip("no chromium browser")
+	}
+	work := t.TempDir()
+	t.Chdir(work)
+	srvURL := newFixtureServer(t)
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	s := New(Options{
+		AllowPrivateNet: true,
+		BrowserOptions: []kite.Option{
+			kite.WithHeadless(true),
+			kite.WithNoSandbox(true),
+			kite.WithRuntimeEvents(true),
+		},
+	})
+	done := make(chan error, 1)
+	go func() {
+		err := s.Serve(context.Background(), inR, outW)
+		_ = outW.Close()
+		done <- err
+	}()
+	h := &harness{t: t, enc: json.NewEncoder(inW), br: bufio.NewReader(outR), inW: inW, done: done}
 	defer h.stop()
 	h.initialize()
 	callOKText(t, h, 1, "navigate", map[string]any{"url": srvURL})
 
 	snapRel := "snapshots/t01-default.txt"
-	defer os.Remove(filepath.FromSlash("tmp/" + snapRel))
 	if got := callOKText(t, h, 2, "snapshot", map[string]any{"save_to": snapRel}); !strings.Contains(got, "Snapshot saved to") {
 		t.Fatalf("snapshot = %q", got)
 	}
-	if _, err := os.Stat(filepath.FromSlash("tmp/" + snapRel)); err != nil {
+	if _, err := os.Stat(filepath.Join(work, "tmp", filepath.FromSlash(snapRel))); err != nil {
 		t.Fatalf("snapshot file: %v", err)
 	}
-	if _, err := os.Stat(filepath.FromSlash("tmp/tmp/" + snapRel)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(work, "tmp", "tmp", filepath.FromSlash(snapRel))); !os.IsNotExist(err) {
 		t.Fatalf("doubled tmp path exists: %v", err)
 	}
 
 	traceRel := "traces/t01-default.json"
-	defer os.Remove(filepath.FromSlash("tmp/" + traceRel))
 	callOKText(t, h, 3, "trace_start", map[string]any{})
 	callOKText(t, h, 4, "wait", map[string]any{"time": 0.05})
 	if got := callOKText(t, h, 5, "trace_stop", map[string]any{"path": traceRel}); !strings.Contains(got, "Saved trace") {
 		t.Fatalf("trace_stop = %q", got)
 	}
-	if _, err := os.Stat(filepath.FromSlash("tmp/" + traceRel)); err != nil {
+	if _, err := os.Stat(filepath.Join(work, "tmp", filepath.FromSlash(traceRel))); err != nil {
 		t.Fatalf("trace file: %v", err)
 	}
 
 	heapRel := "heap/t01-default.json"
-	defer os.Remove(filepath.FromSlash("tmp/" + heapRel))
 	if got := callOKText(t, h, 6, "heap_snapshot", map[string]any{"path": heapRel}); !strings.Contains(got, "Saved heap snapshot") {
 		t.Fatalf("heap = %q", got)
 	}
-	if _, err := os.Stat(filepath.FromSlash("tmp/" + heapRel)); err != nil {
+	if _, err := os.Stat(filepath.Join(work, "tmp", filepath.FromSlash(heapRel))); err != nil {
 		t.Fatalf("heap file: %v", err)
 	}
 
-	defer os.Remove("tmp/screenshots/t01-conf.png")
 	if got := callOKText(t, h, 7, "screenshot", map[string]any{"name": "t01-conf"}); !strings.Contains(got, "Saved to") {
 		t.Fatalf("screenshot = %q", got)
 	}
-	if _, err := os.Stat("tmp/screenshots/t01-conf.png"); err != nil {
+	if _, err := os.Stat(filepath.Join(work, "tmp", "screenshots", "t01-conf.png")); err != nil {
 		t.Fatalf("screenshot file: %v", err)
 	}
 }

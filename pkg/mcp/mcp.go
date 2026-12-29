@@ -370,12 +370,16 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 16*1024*1024)
-	enc := json.NewEncoder(w)
 	var writeMu sync.Mutex
 	write := func(v any) {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return
+		}
+		b = append(b, '\n')
 		writeMu.Lock()
 		defer writeMu.Unlock()
-		_ = enc.Encode(v)
+		_, _ = w.Write(b)
 	}
 
 	for scanner.Scan() {

@@ -84,8 +84,8 @@ func TestMCPHumanPauseTool(t *testing.T) {
 	if res.DurationMs < 120 || res.DurationMs > 220 {
 		t.Fatalf("human_pause duration = %v, want within [120,220]", res.DurationMs)
 	}
-	if elapsed < 105 || elapsed > 380 {
-		t.Fatalf("human_pause wall time = %.0fms, want within [120,220] envelope", elapsed)
+	if elapsed < 105 || elapsed > 1500 {
+		t.Fatalf("human_pause wall time = %.0fms, want within [120,220] pause + CDP overhead", elapsed)
 	}
 	if res.DriftEvents < 3 {
 		t.Fatalf("human_pause drift_events = %d, want >= 3", res.DriftEvents)

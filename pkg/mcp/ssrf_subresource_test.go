@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -135,7 +136,7 @@ func newHarnessWithNetworkPolicy(t *testing.T, opts Options) *harness {
 		_ = outW.Close()
 		done <- err
 	}()
-	return &harness{t: t, enc: json.NewEncoder(inW), dec: json.NewDecoder(outR), inW: inW, done: done}
+	return &harness{t: t, enc: json.NewEncoder(inW), br: bufio.NewReader(outR), inW: inW, done: done}
 }
 
 func TestIssue52SSRFRedirectGuardBlocksAndAllows(t *testing.T) {
