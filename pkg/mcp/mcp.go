@@ -105,9 +105,10 @@ type memArtifact struct {
 
 // Server is a minimal MCP stdio server backed by Kite.
 type Server struct {
-	opts      Options
-	tools     []Tool
-	toolIndex map[string]int
+	opts         Options
+	tools        []Tool
+	toolIndex    map[string]int
+	toolsListRaw json.RawMessage
 
 	memMu        sync.Mutex
 	memArtifacts map[string]memArtifact
@@ -179,6 +180,9 @@ func New(opts Options) *Server {
 	s.toolIndex = make(map[string]int, len(s.tools))
 	for i := range s.tools {
 		s.toolIndex[s.tools[i].Name] = i
+	}
+	if raw, err := json.Marshal(map[string]any{"tools": s.tools}); err == nil {
+		s.toolsListRaw = json.RawMessage(raw)
 	}
 	return s
 }
@@ -399,6 +403,10 @@ func (s *Server) Serve(ctx context.Context, r io.Reader, w io.Writer) error {
 					}
 				}
 			}
+			continue
+		}
+		if req.Method == "tools/list" && len(s.toolsListRaw) > 0 {
+			write(response{JSONRPC: "2.0", ID: req.ID, Result: s.toolsListRaw})
 			continue
 		}
 		if req.Method == "tools/call" {

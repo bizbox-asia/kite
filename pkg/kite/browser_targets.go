@@ -260,30 +260,43 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 			Enabled bool `json:"enabled"`
 		}{Enabled: true}},
 	}
+	var initScripts []string
 	if b.runtimeEvents {
 		cmds = append(cmds,
 			attachCmd{method: "Runtime.enable"},
 			attachCmd{method: "Log.enable"},
 		)
 	} else {
-		cmds = append(cmds,
-			attachCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
-				Source string `json:"source"`
-			}{Source: runtimeFreeCaptureScript}},
-		)
+		initScripts = append(initScripts, runtimeFreeCaptureScript)
 	}
 	if fpScript := b.fingerprintScript(); fpScript != "" {
-		cmds = append(cmds, attachCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
-			Source string `json:"source"`
-		}{Source: fpScript}})
+		initScripts = append(initScripts, fpScript)
 	}
-	cmds = append(cmds, attachCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
-		Source string `json:"source"`
-	}{Source: behaviorRecorderScript}})
+	initScripts = append(initScripts, behaviorRecorderScript)
 	if wsGuard := b.webSocketGuardScript(); wsGuard != "" {
+		initScripts = append(initScripts, wsGuard)
+	}
+	combinedInit := strings.Join(initScripts, "\n;\n")
+	if combinedInit != "" {
 		cmds = append(cmds, attachCmd{method: "Page.addScriptToEvaluateOnNewDocument", params: struct {
 			Source string `json:"source"`
-		}{Source: wsGuard}})
+		}{Source: combinedInit}})
+	}
+	acceptLang := cdpAcceptLanguage(b.locale, b.acceptLanguage)
+	ua := b.userAgent
+	if ua == "" {
+		ua = b.cachedDefaultUA(ctx)
+	}
+	if ua != "" {
+		cmds = append(cmds, attachCmd{method: "Network.setUserAgentOverride", params: userAgentOverrideParams(ua, acceptLang)})
+	} else if acceptLang != "" {
+		// Fall back to sequential setUserAgentOverride after attach if default UA wasn't cached yet.
+		cmds = append(cmds, attachCmd{method: "Network.setUserAgentOverride", params: map[string]any{"acceptLanguage": acceptLang}})
+	}
+	if len(b.extraHeaders) > 0 {
+		cmds = append(cmds, attachCmd{method: "Network.setExtraHTTPHeaders", params: map[string]any{
+			"headers": b.extraHeaders,
+		}})
 	}
 	if b.timezone != "" {
 		cmds = append(cmds, attachCmd{method: "Emulation.setTimezoneOverride", params: struct {
@@ -367,41 +380,8 @@ func (b *Browser) attachOnce(ctx context.Context, targetID string) (*Page, error
 			return nil, err
 		}
 	}
-	if !b.runtimeEvents {
-		if _, err := p.Eval(ctx, runtimeFreeCaptureScript); err != nil {
-			cleanupAttach()
-			return nil, err
-		}
-	}
-	if wsGuard := b.webSocketGuardScript(); wsGuard != "" {
-		if _, err := p.Eval(ctx, wsGuard); err != nil {
-			cleanupAttach()
-			return nil, err
-		}
-	}
-	if fpScript := b.fingerprintScript(); fpScript != "" {
-		if _, err := p.Eval(ctx, fpScript); err != nil {
-			cleanupAttach()
-			return nil, err
-		}
-	}
-	if _, err := p.Eval(ctx, behaviorRecorderScript); err != nil {
-		cleanupAttach()
-		return nil, err
-	}
-	acceptLang := cdpAcceptLanguage(b.locale, b.acceptLanguage)
-	ua := b.userAgent
-	if ua == "" {
-		ua = b.cachedDefaultUA(ctx)
-	}
-	if ua != "" || acceptLang != "" {
-		if err := p.setUserAgentOverride(ctx, ua, acceptLang); err != nil {
-			cleanupAttach()
-			return nil, err
-		}
-	}
-	if len(b.extraHeaders) > 0 {
-		if err := p.SetExtraHeaders(ctx, b.extraHeaders); err != nil {
+	if combinedInit != "" {
+		if _, err := p.Eval(ctx, combinedInit); err != nil {
 			cleanupAttach()
 			return nil, err
 		}
