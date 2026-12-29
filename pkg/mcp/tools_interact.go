@@ -455,20 +455,42 @@ func (s *Server) callExtraInteract(ctx context.Context, name string, args map[st
 		return toolText("Files set"), true, nil
 
 	case "fill_form":
-		fields, err := decodeArg[[]kite.FillField](args, "fields")
+		fields, err := decodeFillFormFields(args["fields"])
 		if err != nil {
 			return toolError(err), true, nil
 		}
+		var values map[string]any
+		if rawValues, ok := args["values"]; ok && rawValues != nil {
+			var vErr error
+			values, vErr = decodeArg[map[string]any](args, "values")
+			if vErr != nil {
+				return toolError(fmt.Errorf("fill_form: values: %w", vErr)), true, nil
+			}
+		}
+		if len(fields) == 0 && len(values) == 0 {
+			return toolError(fmt.Errorf("fill_form: fields or values is required")), true, nil
+		}
 		submit, _ := args["submit"].(bool)
+		humanOpts, err := parseHumanArgs(args)
+		if err != nil {
+			return toolError(err), true, nil
+		}
 		p, err := s.currentPage(ctx)
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		res, err := p.FillForm(ctx, kite.FillFormOptions{Fields: fields, Submit: submit})
+		res, err := p.FillForm(ctx, kite.FillFormOptions{
+			Fields: fields,
+			Values: values,
+			Submit: submit,
+			Human:  humanOpts,
+		})
 		if err != nil {
 			return toolError(err), true, nil
 		}
-		return jsonText(res), true, nil
+		out := jsonText(res)
+		out.StructuredContent = res
+		return out, true, nil
 
 	case "act":
 		action, err := argString(args, "action")

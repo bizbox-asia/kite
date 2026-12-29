@@ -19,6 +19,8 @@ type flowStepResult struct {
 	PauseMs     float64 `json:"pause_ms,omitempty"`
 	DriftEvents int     `json:"drift_events,omitempty"`
 	Fallback    bool    `json:"fallback,omitempty"`
+	Branch      string  `json:"branch,omitempty"`
+	Skipped     bool    `json:"skipped,omitempty"`
 }
 
 func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResult {
@@ -51,7 +53,16 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 	// Validate step names and all template references before executing any
 	// step so a static reference error has no side effects.
 	fallbacks := make([][]map[string]any, len(rawSteps))
+	branches := make([]*flowBranch, len(rawSteps))
 	for i, step := range rawSteps {
+		if rawIf, hasIf := step["if"]; hasIf && rawIf != nil {
+			branch, bErr := parseFlowBranch(s, step, i, len(rawSteps), false)
+			if bErr != nil {
+				return toolError(fmt.Errorf("run_flow: step %d %w", i, bErr))
+			}
+			branches[i] = branch
+			continue
+		}
 		toolName, _ := step["tool"].(string)
 		if toolName == "" {
 			return toolError(fmt.Errorf("run_flow: step %d missing tool", i))
@@ -150,6 +161,47 @@ func (s *Server) runFlowTool(ctx context.Context, args map[string]any) ToolResul
 
 	for i, step := range rawSteps {
 		if i < resumedFrom {
+			continue
+		}
+		if branches[i] != nil {
+			branch := branches[i]
+			matched, pErr := s.evalFlowPredicate(ctx, branch.Predicate, states, i, len(rawSteps))
+			if pErr != nil {
+				return toolError(fmt.Errorf("run_flow: step %d if: %w", i, pErr))
+			}
+			branchName := "else"
+			chosen := branch.Else
+			if matched {
+				branchName = "then"
+				chosen = branch.Then
+			}
+			if len(chosen) == 0 {
+				sr := flowStepResult{Index: i, Tool: "if", Text: "branch skipped: condition false", Branch: "none", Skipped: true}
+				results = append(results, sr)
+				states[i] = flowStepState{Text: sr.Text}
+				completed++
+				saveCheckpoint(i + 1)
+				continue
+			}
+			bResults, bState, ok, errText := s.runFlowBranchSteps(ctx, chosen, states, i, len(rawSteps), branchName)
+			results = append(results, bResults...)
+			if !ok {
+				states[i] = flowStepState{Text: errText}
+				failed++
+				finalText = ""
+				finalData = nil
+				if stopOnError {
+					out := jsonText(map[string]any{"completed": completed, "failed": failed, "failed_step": i, "steps": results})
+					out.IsError = true
+					return out
+				}
+				continue
+			}
+			states[i] = bState
+			completed++
+			finalText = bState.Text
+			finalData = bState.Data
+			saveCheckpoint(i + 1)
 			continue
 		}
 		toolName, _ := step["tool"].(string)

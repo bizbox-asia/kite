@@ -36,8 +36,8 @@ This document tracks Kite's shipped milestones and active feature roadmap across
 - [x] **Deterministic per-session fingerprint & locale/timezone coherence** (`pkg/kite`) - Session-seeded Canvas/WebGL/Audio/ClientRects noise aligned with `locale`, `timezone`, `Intl`, and `Accept-Language` ([#122](https://github.com/bizbox-asia/kite/issues/122))
 - [x] **Behavioral telemetry & trust probe** (`pkg/kite`, `pkg/mcp`) - `behavior_probe` inspecting `isTrusted`, `movementX/Y` variance, and input timing entropy ([#123](https://github.com/bizbox-asia/kite/issues/123))
 - [x] **Per-step retry policy & `on_error` fallback in `run_flow`** (`pkg/mcp`) - Step-level `retry: {max, backoff_ms, on_codes}` and fallback steps ([#124](https://github.com/bizbox-asia/kite/issues/124))
-- [ ] **Conditional `if`/`else` branching in `run_flow`** (`pkg/mcp`) — Declarative predicates over `diagnose`, `extract`, or URL state, validated in `dry_run` ([#125](https://github.com/bizbox-asia/kite/issues/125))
-- [ ] **Smart form filler (`fill_form`)** (`pkg/mcp`) — Match controls by `label`, `placeholder`, `aria-label`, and `name`, with validation error readback ([#126](https://github.com/bizbox-asia/kite/issues/126))
+- [x] **Conditional `if`/`else` branching in `run_flow`** (`pkg/mcp`) - Declarative predicates over `diagnose`, `extract`, or URL state, validated in `dry_run` ([#125](https://github.com/bizbox-asia/kite/issues/125))
+- [x] **Smart form filler (`fill_form`)** (`pkg/mcp`) - Match controls by `label`, `placeholder`, `aria-label`, and `name`, with validation error readback ([#126](https://github.com/bizbox-asia/kite/issues/126))
 - [ ] **Consent & cookie banner auto-dismiss** (`pkg/kite`, `pkg/mcp`) — `dismiss_consent` and optional auto-dismiss preferring reject/necessary-only controls ([#127](https://github.com/bizbox-asia/kite/issues/127))
 
 ### Wave 3 — Reliability, Scale & Extraction Pipelines

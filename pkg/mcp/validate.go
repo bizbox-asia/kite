@@ -126,6 +126,25 @@ func validatePropValue(toolName, key string, prop map[string]any, v any) error {
 	if prop == nil {
 		return nil
 	}
+	if types := schemaTypeList(prop["type"]); len(types) > 1 {
+		var lastErr error
+		for _, typ := range types {
+			clone := make(map[string]any, len(prop))
+			for k, val := range prop {
+				clone[k] = val
+			}
+			clone["type"] = typ
+			if err := validatePropValue(toolName, key, clone, v); err == nil {
+				return nil
+			} else {
+				lastErr = err
+			}
+		}
+		if lastErr != nil {
+			return lastErr
+		}
+		return nil
+	}
 	if typ, _ := prop["type"].(string); typ != "" {
 		switch typ {
 		case "string":
@@ -251,6 +270,23 @@ func validateNestedObject(toolName, prefix string, schema map[string]any, obj ma
 		}
 	}
 	return nil
+}
+
+func schemaTypeList(raw any) []string {
+	switch t := raw.(type) {
+	case []string:
+		return t
+	case []any:
+		out := make([]string, 0, len(t))
+		for _, item := range t {
+			if s, ok := item.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	default:
+		return nil
+	}
 }
 
 func toFloat64Bound(raw any) (float64, bool) {

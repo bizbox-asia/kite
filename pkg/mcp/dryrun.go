@@ -243,6 +243,13 @@ func (s *Server) runFlowDryRun(args map[string]any) ToolResult {
 		}
 		ps := previewStep{Index: i, Tool: toolName, Warnings: []string{}}
 		validated := true
+		if rawIf, hasIf := step["if"]; hasIf && rawIf != nil {
+			ps.Tool = "if"
+			validated = s.dryRunFlowBranch(step, i, total, p)
+			ps.ArgsValidated = validated
+			p.Steps = append(p.Steps, ps)
+			continue
+		}
 		switch {
 		case toolName == "":
 			p.addError(i, "tool", fmt.Sprintf("run_flow: step %d missing tool", i))
