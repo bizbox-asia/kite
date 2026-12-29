@@ -24,10 +24,12 @@
 //	act.go              Observe-act-verify composite action
 //	choose.go           Dropdown/combobox option selection helper
 //	ref_recovery.go     Stale ref recovery across snapshots
-//	snapshot.go         Snapshot, ref cache, Find, GetAttribute, ComputedStyle
-//	read.go             Read markdown extraction, pagination, diff
-//	grep.go             Grep and GetHTML
 //	extract*.go         Structured extraction, Schema.org, bind, expr, pagination
+//	snapshot.go         Snapshot, ref cache, Find, GetAttribute, ComputedStyle
+//	snapshot_scripts.go DOM scripts for snapshot traversal
+//	read.go             Read markdown extraction, pagination, diff
+//	read_scripts.go     DOM scripts for read markdown extraction
+//	grep.go             Grep and GetHTML
 //	schema_org.go       Schema.org and JSON-LD parsers
 //	wait.go             Wait predicates, Sleep, and Expect assertions
 //	diagnose.go         Read-only page state classification and signals
@@ -49,8 +51,7 @@
 //	screencast.go       Screencast capture and MP4 encoding
 //	performance.go      Tracing, trace analysis, heap snapshot
 //	lighthouse.go       Lighthouse audit and validation
-//	security.go         Secret redaction, env scrubbing, safe file helpers
-//	ws_guard.go         WebSocket endpoint validation
+//	security.go         Secret redaction, env scrubbing, WS guard, safe file helpers
 //	errors.go           KiteError taxonomy and classification
 //	doctor.go           Environment diagnostics types, DoctorReport, RunDoctor
 //	doctor_checks.go    Browser, CDP, directory, profile, and smoke checks

@@ -300,12 +300,7 @@ func (p *Page) Extract(ctx context.Context, opts ExtractOptions) (ExtractResult,
 			cached := p.lastExtractRes
 			p.mu.RUnlock()
 			if hasCache && lastMut >= 0 {
-				var cur struct {
-					N int64   `json:"n"`
-					U string  `json:"u"`
-					T float64 `json:"t"`
-				}
-				if mv, mErr := p.evalInternal(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, u: location.href, t: (typeof performance !== 'undefined' && performance.timeOrigin) || 0})"); mErr == nil && mv.Unmarshal(&cur) == nil && cur.N >= 0 && cur.N == lastMut && cur.U == lastURL && sameTimeOrigin(cur.T, lastTime) {
+				if st, ok := p.probeMutState(ctx, ""); ok && st.matchesURL(lastMut, lastTime, lastURL) {
 					cached.CacheHit = true
 					return cached, nil
 				}

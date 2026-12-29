@@ -54,12 +54,7 @@ func (p *Page) ReadStructured(ctx context.Context, opts LoadOptions) (PageLoadRe
 	p.mu.RUnlock()
 
 	if hasCache && lastMut >= 0 {
-		var cur struct {
-			N int64   `json:"n"`
-			U string  `json:"u"`
-			T float64 `json:"t"`
-		}
-		if mv, err := p.evalInternal(ctx, "({n: window.__kite_mut ? window.__kite_mut.n : -1, u: location.href, t: (typeof performance !== 'undefined' && performance.timeOrigin) || 0})"); err == nil && mv.Unmarshal(&cur) == nil && cur.N >= 0 && cur.N == lastMut && cur.U == cached.URL && sameTimeOrigin(cur.T, lastTime) {
+		if st, ok := p.probeMutState(ctx, ""); ok && st.matchesURL(lastMut, lastTime, cached.URL) {
 			cached.CacheHit = true
 			return cached, nil
 		}

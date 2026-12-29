@@ -16,10 +16,43 @@ import (
 // Tests use it to verify roundtrip optimizations.
 var evalCallCount atomic.Int64
 
-// mutTimeProbeScript returns the mutation counter, the document time origin
-// (unique per document, so same-URL reloads are not mistaken for the same
-// document), and whether refs exist.
-const mutTimeProbeScript = `({n: window.__kite_mut ? window.__kite_mut.n : -1, t: (typeof performance !== 'undefined' && performance.timeOrigin) || 0, r: Boolean(window.__kite_refs)})`
+// mutTimeProbeScript returns the mutation counter, document URL, document time
+// origin (unique per document, so same-URL reloads are not mistaken for the
+// same document), and whether refs exist.
+const mutTimeProbeScript = `({n: window.__kite_mut ? window.__kite_mut.n : -1, u: location.href, t: (typeof performance !== 'undefined' && performance.timeOrigin) || 0, r: Boolean(window.__kite_refs)})`
+
+type mutProbe struct {
+	N int64   `json:"n"`
+	U string  `json:"u"`
+	T float64 `json:"t"`
+	R bool    `json:"r"`
+}
+
+func (p *Page) probeMutState(ctx context.Context, frameWorld string) (mutProbe, bool) {
+	var v Value
+	var err error
+	if frameWorld != "" {
+		v, err = p.evalReadOnlyInFrame(ctx, frameWorld, mutTimeProbeScript)
+	} else {
+		v, err = p.evalInternal(ctx, mutTimeProbeScript)
+	}
+	if err != nil {
+		return mutProbe{}, false
+	}
+	var st mutProbe
+	if err := v.Unmarshal(&st); err != nil {
+		return mutProbe{}, false
+	}
+	return st, true
+}
+
+func (m mutProbe) matches(mut int64, lastTime float64) bool {
+	return m.N >= 0 && m.N == mut && sameTimeOrigin(m.T, lastTime)
+}
+
+func (m mutProbe) matchesURL(mut int64, lastTime float64, url string) bool {
+	return m.matches(mut, lastTime) && m.U == url
+}
 
 // sameTimeOrigin reports whether two document time origins refer to the same
 // document. A zero value (unsupported) only matches another zero.
