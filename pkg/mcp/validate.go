@@ -75,23 +75,34 @@ func validateToolArgs(tool Tool, args map[string]any) error {
 		args = map[string]any{}
 	}
 	props, _ := schema["properties"].(map[string]any)
-	reqList := stringSliceFromSchema(schema["required"])
-	for _, req := range reqList {
-		v, ok := args[req]
-		if !ok || v == nil {
-			return &kite.KiteError{
-				Code:    kite.ErrCodeInvalidArg,
-				Message: fmt.Sprintf("%s: missing required parameter %q", tool.Name, req),
-				Hint:    fmt.Sprintf("Provide %q", req),
+	switch reqRaw := schema["required"].(type) {
+	case []string:
+		for _, req := range reqRaw {
+			v, ok := args[req]
+			if !ok || v == nil {
+				return &kite.KiteError{
+					Code:    kite.ErrCodeInvalidArg,
+					Message: fmt.Sprintf("%s: missing required parameter %q", tool.Name, req),
+					Hint:    fmt.Sprintf("Provide %q", req),
+				}
+			}
+		}
+	case []any:
+		for _, item := range reqRaw {
+			req, _ := item.(string)
+			if req == "" {
+				continue
+			}
+			v, ok := args[req]
+			if !ok || v == nil {
+				return &kite.KiteError{
+					Code:    kite.ErrCodeInvalidArg,
+					Message: fmt.Sprintf("%s: missing required parameter %q", tool.Name, req),
+					Hint:    fmt.Sprintf("Provide %q", req),
+				}
 			}
 		}
 	}
-
-	validKeys := make([]string, 0, len(props))
-	for k := range props {
-		validKeys = append(validKeys, k)
-	}
-	sort.Strings(validKeys)
 
 	for k, v := range args {
 		propRaw, ok := props[k]
@@ -99,6 +110,11 @@ func validateToolArgs(tool Tool, args map[string]any) error {
 			if addl, hasAddl := schema["additionalProperties"].(bool); hasAddl && addl {
 				continue
 			}
+			validKeys := make([]string, 0, len(props))
+			for pk := range props {
+				validKeys = append(validKeys, pk)
+			}
+			sort.Strings(validKeys)
 			msg := fmt.Sprintf("%s: unknown parameter %q", tool.Name, k)
 			if sug := nearestKey(k, validKeys); sug != "" {
 				msg += fmt.Sprintf(" (did you mean %q?)", sug)

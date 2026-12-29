@@ -538,19 +538,23 @@ func (s *Server) handle(ctx context.Context, req request) (resp *response) {
 			resp.Error = &rpcError{Code: codeInvalidParams, Message: "invalid tools/call params: " + err.Error()}
 			break
 		}
-		started := time.Now()
-		auditSession := s.activeSessionName()
 		params.Name = canonicalToolName(params.Name)
-		defer func() {
-			s.auditToolCall(params.Name, auditSession, started, resp, params.Arguments)
-		}()
-		if _, perr := s.reloadPolicy(); perr != nil {
-			resp.Result = toolError(policyDeniedError("operator policy could not be loaded: %s", scrubErrorText(perr.Error())))
-			break
+		if s.audit != nil {
+			started := time.Now()
+			auditSession := s.activeSessionName()
+			defer func() {
+				s.auditToolCall(params.Name, auditSession, started, resp, params.Arguments)
+			}()
 		}
-		if perr := s.checkToolPolicy(params.Name); perr != nil {
-			resp.Result = toolError(perr)
-			break
+		if s.policyActive() {
+			if _, perr := s.reloadPolicy(); perr != nil {
+				resp.Result = toolError(policyDeniedError("operator policy could not be loaded: %s", scrubErrorText(perr.Error())))
+				break
+			}
+			if perr := s.checkToolPolicy(params.Name); perr != nil {
+				resp.Result = toolError(perr)
+				break
+			}
 		}
 		if tool, ok := s.toolByName(params.Name); ok {
 			if err := validateToolArgs(tool, params.Arguments); err != nil {
