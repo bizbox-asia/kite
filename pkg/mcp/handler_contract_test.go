@@ -177,17 +177,14 @@ func TestExpectTimeoutMsPollsUntilCondition(t *testing.T) {
 
 func TestToolHandlersCoverAllTools(t *testing.T) {
 	s := New(Options{OutputDir: t.TempDir()})
-	core := map[string]bool{
-		"run_flow": true, "kite_capabilities": true, "navigate": true, "snapshot": true,
-		"evaluate": true, "evaluate_batch": true, "click": true, "fill": true,
-		"get_attribute": true, "get_css_styles": true, "find": true, "expect": true,
-	}
 	for _, def := range s.tools {
-		if core[def.Name] {
-			continue
-		}
-		if _, ok := s.toolHandlers[def.Name]; !ok {
+		if s.toolHandlers[def.Name] == nil {
 			t.Errorf("tool %q missing from Server.toolHandlers", def.Name)
+		}
+	}
+	for name := range s.toolHandlers {
+		if _, ok := s.toolIndex[name]; !ok {
+			t.Errorf("handler %q has no tool definition", name)
 		}
 	}
 }
