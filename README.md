@@ -386,14 +386,14 @@ Kite exposes **87 tools** with full JSON schemas and MCP annotations (`readOnlyH
 
 | Category | Tools |
 | :--- | :--- |
-| **Navigation & Tabs** | `navigate`, `go_back`, `go_forward`, `reload`, `tabs`, `close_browser`, `resize` |
-| **Observation & Extraction** | `snapshot`, `read`, `find`, `grep`, `evaluate`, `get_attribute`, `get_css_styles`, `list_frames`, `get_html`, `list_console_messages` |
-| **Interaction & Forms** | `click`, `fill`, `fill_form`, `act`, `press_key`, `key_down`, `key_up`, `mouse`, `hover`, `select_option`, `scroll`, `drag`, `handle_dialog`, `upload_file`, `drop` |
-| **Waiting & Assertions** | `wait`, `expect` |
+| **Navigation & Tabs** | `navigate`, `go_back`, `go_forward`, `reload`, `tabs`, `close_browser`, `resize`, `parallel_tabs` |
+| **Observation & Extraction** | `snapshot`, `read`, `extract`, `scroll_collect`, `watch_extract`, `download_assets`, `find`, `grep`, `evaluate`, `evaluate_batch`, `get_attribute`, `get_css_styles`, `list_frames`, `get_html`, `list_console_messages`, `observe` |
+| **Interaction, Flow & Forms** | `click`, `fill`, `fill_form`, `type`, `act`, `batch`, `run_flow`, `press_key`, `key_down`, `key_up`, `mouse`, `hover`, `select_option`, `scroll`, `drag`, `human_pause`, `dismiss_consent`, `handle_dialog`, `upload_file`, `drop`, `clipboard` |
+| **Waiting, Diagnosis & Handoff** | `wait`, `wait_idle`, `expect`, `diagnose`, `check_challenge`, `handoff`, `kite_capabilities` |
 | **Storage & State** | `get_cookies`, `set_cookies`, `clear_cookies`, `local_storage`, `session_storage`, `save_state`, `load_state` |
-| **Network & Performance** | `route`, `unroute`, `list_routes`, `list_network_requests`, `get_network_request`, `trace_start`, `trace_stop`, `trace_analyze`, `trace_export`, `lighthouse_audit`, `heap_snapshot` |
+| **Network, Downloads & Performance** | `route`, `unroute`, `list_routes`, `list_network_requests`, `get_network_request`, `export_har`, `downloads`, `performance_metrics`, `web_vitals`, `trace_start`, `trace_stop`, `trace_analyze`, `trace_export`, `lighthouse_audit`, `heap_snapshot` |
 | **Media & Capture** | `screenshot`, `pdf`, `screencast_start`, `screencast_stop` |
-| **Emulation & Profiles** | `emulate`, `profile_create`, `profile_show`, `profile_export`, `profile_list` |
+| **Emulation, Sessions & Profiles** | `emulate`, `permissions`, `session`, `profile_create`, `profile_show`, `profile_export`, `profile_list`, `fingerprint_report`, `behavior_probe` |
 
 `check_challenge` reports whether the current page is a CAPTCHA/anti-bot challenge (Cloudflare Turnstile, reCAPTCHA, hCaptcha, DataDome, PerimeterX, Cloudflare block, HTTP 403) and whether `human_handoff_required` is true. `navigate` and `act` also return `structuredContent.human_handoff_required` + `structuredContent.challenge` (and append `[human_handoff_required: provider (reason)]` to the text). `navigate`, `act`, and `check_challenge` expose the bypass outcome (`bypass_attempted`, `bypass_status`, `bypass_provider`, `bypass_attempts`, `bypass_latency_ms`, `bypass_error`) both at the top level of their `structuredContent` and inside the `challenge` object.
 
