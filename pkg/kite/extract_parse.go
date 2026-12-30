@@ -477,16 +477,25 @@ func coerceTypedValueWithRange(raw string, typ string, rangeSel string) (any, bo
 }
 
 func normalizeHeaderKey(h string, idx int) string {
-	h = strings.ToLower(cleanExtractText(h, false))
+	h = cleanExtractText(h, false)
 	var b strings.Builder
+	b.Grow(len(h))
+	prevUnder := true // trim leading underscores
 	for _, r := range h {
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if r >= 'A' && r <= 'Z' {
+				r += 'a' - 'A'
+			} else if r >= 0x80 {
+				r = unicode.ToLower(r)
+			}
 			b.WriteRune(r)
-		} else {
+			prevUnder = false
+		} else if !prevUnder {
 			b.WriteByte('_')
+			prevUnder = true
 		}
 	}
-	k := strings.Trim(reNonIdent.ReplaceAllString(b.String(), "_"), "_")
+	k := strings.TrimSuffix(b.String(), "_")
 	if k == "" {
 		return "col_" + strconv.Itoa(idx+1)
 	}

@@ -9,16 +9,25 @@ import (
 	"github.com/bizbox-asia/kite/pkg/kite"
 )
 
+func isSensitiveHeader(k string) bool {
+	return strings.EqualFold(k, "authorization") ||
+		strings.EqualFold(k, "proxy-authorization") ||
+		strings.EqualFold(k, "cookie") ||
+		strings.EqualFold(k, "set-cookie") ||
+		strings.EqualFold(k, "x-api-key") ||
+		strings.EqualFold(k, "x-auth-token") ||
+		strings.EqualFold(k, "x-access-token")
+}
+
 func redactHeaders(h map[string]string) map[string]string {
 	if len(h) == 0 {
 		return h
 	}
 	out := make(map[string]string, len(h))
 	for k, v := range h {
-		switch strings.ToLower(k) {
-		case "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "x-auth-token", "x-access-token":
+		if isSensitiveHeader(k) {
 			out[k] = "[redacted]"
-		default:
+		} else {
 			out[k] = kite.RedactSecrets(v)
 		}
 	}
@@ -46,7 +55,10 @@ func redactNetworkEntry(e kite.NetworkEntry) kite.NetworkEntry {
 		if e.BodyBase64 {
 			if decoded, err := base64.StdEncoding.DecodeString(e.Body); err == nil {
 				if isTextLikeBody(e.MimeType, decoded) {
-					e.Body = base64.StdEncoding.EncodeToString([]byte(kite.RedactSecrets(string(decoded))))
+					orig := string(decoded)
+					if red := kite.RedactSecrets(orig); red != orig {
+						e.Body = base64.StdEncoding.EncodeToString([]byte(red))
+					}
 				}
 			}
 		} else {

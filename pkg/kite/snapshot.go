@@ -40,12 +40,26 @@ type cachedNode struct {
 	valueLower string
 }
 
+func writeQuoted(b *strings.Builder, s string) {
+	var buf [128]byte
+	b.Write(strconv.AppendQuote(buf[:0], s))
+}
+
+func writeBoolAttr(b *strings.Builder, prefix string, v bool) {
+	b.WriteString(prefix)
+	if v {
+		b.WriteString("true")
+	} else {
+		b.WriteString("false")
+	}
+}
+
 func (n Node) writeTo(b *strings.Builder) {
 	b.WriteString("- ")
 	b.WriteString(n.Role)
 	if n.Name != "" {
 		b.WriteByte(' ')
-		b.WriteString(strconv.Quote(n.Name))
+		writeQuoted(b, n.Name)
 	}
 	if n.Ref != "" {
 		b.WriteString(" [ref=")
@@ -54,7 +68,7 @@ func (n Node) writeTo(b *strings.Builder) {
 	}
 	if n.Value != "" {
 		b.WriteString(" value=")
-		b.WriteString(strconv.Quote(n.Value))
+		writeQuoted(b, n.Value)
 	}
 	if n.Checked {
 		b.WriteString(" checked")
@@ -65,13 +79,13 @@ func (n Node) writeTo(b *strings.Builder) {
 		b.WriteString(" disabled")
 	}
 	if n.Expanded != nil {
-		fmt.Fprintf(b, " expanded=%v", *n.Expanded)
+		writeBoolAttr(b, " expanded=", *n.Expanded)
 	}
 	if n.Selected != nil {
-		fmt.Fprintf(b, " selected=%v", *n.Selected)
+		writeBoolAttr(b, " selected=", *n.Selected)
 	}
 	if n.Pressed != nil {
-		fmt.Fprintf(b, " pressed=%v", *n.Pressed)
+		writeBoolAttr(b, " pressed=", *n.Pressed)
 	}
 	if n.Required {
 		b.WriteString(" required")
@@ -87,11 +101,11 @@ func (n Node) writeCompactTo(b *strings.Builder) {
 	b.WriteString(n.Role)
 	if n.Name != "" {
 		b.WriteByte(' ')
-		b.WriteString(strconv.Quote(n.Name))
+		writeQuoted(b, n.Name)
 	}
 	if n.Value != "" {
 		b.WriteString(" =")
-		b.WriteString(strconv.Quote(n.Value))
+		writeQuoted(b, n.Value)
 	}
 	if n.Checked {
 		b.WriteString(" checked")

@@ -147,8 +147,8 @@ func formatExtractCSV(res kite.ExtractResult, csvSafe bool) (string, error) {
 		if err := w.Write(cols); err != nil {
 			return "", err
 		}
+		row := make([]string, len(cols))
 		for _, it := range res.Items {
-			row := make([]string, len(cols))
 			for i, c := range cols {
 				row[i] = csvCell(it[c], csvSafe)
 			}
@@ -167,8 +167,13 @@ func formatExtractCSV(res kite.ExtractResult, csvSafe bool) (string, error) {
 				return "", err
 			}
 		}
+		var row []string
 		for _, r := range t.Rows {
-			row := make([]string, len(r))
+			if cap(row) < len(r) {
+				row = make([]string, len(r))
+			} else {
+				row = row[:len(r)]
+			}
 			for i, cell := range r {
 				row[i] = sanitizeCSVCell(cell, csvSafe)
 			}
