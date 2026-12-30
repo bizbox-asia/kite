@@ -126,12 +126,13 @@ type Snapshot struct {
 // String renders the snapshot in the same shape agents already expect.
 func (s Snapshot) String() string {
 	var b strings.Builder
+	b.Grow(len(s.URL) + len(s.Title) + len(s.Tree) + len(s.Diff) + 96)
 	b.WriteString("- Page URL: ")
 	b.WriteString(s.URL)
 	b.WriteString("\n- Page Title: ")
 	b.WriteString(s.Title)
 	b.WriteString("\n- Refs: ")
-	fmt.Fprintf(&b, "%d", s.RefCount)
+	b.WriteString(strconv.Itoa(s.RefCount))
 	if s.Truncated {
 		b.WriteString("\n- Truncated: true")
 	}
@@ -338,7 +339,14 @@ func (p *Page) Find(pattern string) ([]Node, error) {
 	if !hasCache {
 		return nil, ErrNoSnapshot
 	}
-	pat := strings.ToLower(pattern)
+	pat := pattern
+	for i := 0; i < len(pattern); i++ {
+		c := pattern[i]
+		if (c >= 'A' && c <= 'Z') || c >= 0x80 {
+			pat = strings.ToLower(pattern)
+			break
+		}
+	}
 	patLen := len(pat)
 	out := make([]Node, 0, 8)
 	for i := range nodes {

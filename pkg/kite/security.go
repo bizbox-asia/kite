@@ -52,13 +52,28 @@ var (
 // prefixes, JWTs, sensitive query/form parameters, and JSON secret fields from
 // error messages and telemetry.
 func RedactSecrets(s string) string {
-	s = secretURLUserPassRE.ReplaceAllString(s, "${1}[redacted]:[redacted]@")
-	s = secretURLCredsRE.ReplaceAllString(s, "${1}[redacted]@")
-	s = secretBearerRE.ReplaceAllString(s, "$1 [redacted]")
-	s = secretQueryRE.ReplaceAllString(s, "${1}${2}=[redacted]")
-	s = secretJSONRE.ReplaceAllString(s, `${1}"[redacted]"`)
-	s = secretJWTRE.ReplaceAllString(s, "[redacted-jwt]")
-	s = secretPrefixRE.ReplaceAllString(s, "[redacted]")
+	if s == "" {
+		return ""
+	}
+	if strings.Contains(s, "://") {
+		s = secretURLUserPassRE.ReplaceAllString(s, "${1}[redacted]:[redacted]@")
+		s = secretURLCredsRE.ReplaceAllString(s, "${1}[redacted]@")
+	}
+	if strings.IndexByte(s, ' ') >= 0 && (strings.IndexByte(s, 'b') >= 0 || strings.IndexByte(s, 'B') >= 0) {
+		s = secretBearerRE.ReplaceAllString(s, "$1 [redacted]")
+	}
+	if strings.IndexByte(s, '=') >= 0 {
+		s = secretQueryRE.ReplaceAllString(s, "${1}${2}=[redacted]")
+	}
+	if strings.IndexByte(s, '"') >= 0 && strings.IndexByte(s, ':') >= 0 {
+		s = secretJSONRE.ReplaceAllString(s, `${1}"[redacted]"`)
+	}
+	if strings.Contains(s, "eyJ") {
+		s = secretJWTRE.ReplaceAllString(s, "[redacted-jwt]")
+	}
+	if strings.IndexByte(s, '-') >= 0 || strings.IndexByte(s, '_') >= 0 || strings.Contains(s, "AKIA") {
+		s = secretPrefixRE.ReplaceAllString(s, "[redacted]")
+	}
 	return s
 }
 

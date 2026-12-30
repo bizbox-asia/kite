@@ -38,8 +38,37 @@ func cleanExtractText(s string, raw bool) string {
 	if raw || s == "" {
 		return s
 	}
+	if isCleanASCII(s) {
+		return s
+	}
 	s = reZeroWidth.Replace(s)
 	return strings.TrimSpace(reMultiWS.ReplaceAllString(s, " "))
+}
+
+func isCleanASCII(s string) bool {
+	n := len(s)
+	if n == 0 {
+		return true
+	}
+	if s[0] <= ' ' || s[n-1] <= ' ' {
+		return false
+	}
+	prevSpace := false
+	for i := 0; i < n; i++ {
+		c := s[i]
+		if c < ' ' || c >= 0x80 {
+			return false
+		}
+		if c == ' ' {
+			if prevSpace {
+				return false
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
+		}
+	}
+	return true
 }
 
 // applyTransforms runs ordered string transforms on an extracted scalar value.

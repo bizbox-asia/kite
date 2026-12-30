@@ -539,3 +539,37 @@ func BenchmarkLayerParallelPages(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkRedactSecrets(b *testing.B) {
+	b.Run("clean", func(b *testing.B) {
+		s := "element #submit not found after 5000ms on page checkout"
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			_ = RedactSecrets(s)
+		}
+	})
+	b.Run("secret", func(b *testing.B) {
+		s := "https://alice:hunter2@example.com/api?token=abc12345"
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			_ = RedactSecrets(s)
+		}
+	})
+}
+
+func BenchmarkCleanExtractText(b *testing.B) {
+	b.Run("clean_ascii", func(b *testing.B) {
+		s := "Widget Pro Edition 2026"
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			_ = cleanExtractText(s, false)
+		}
+	})
+	b.Run("dirty_ws", func(b *testing.B) {
+		s := "  Widget\u00a0Pro   Edition\u200b  "
+		b.ReportAllocs()
+		for i := 0; i < b.N; i++ {
+			_ = cleanExtractText(s, false)
+		}
+	})
+}

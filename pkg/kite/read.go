@@ -113,20 +113,60 @@ func diffReadLines(prev, curr string) string {
 	if prev == curr {
 		return ""
 	}
-	prevLines := strings.Split(prev, "\n")
-	currLines := strings.Split(curr, "\n")
-	// Trim common prefix and suffix in O(N+M)
-	start := 0
-	for start < len(prevLines) && start < len(currLines) && prevLines[start] == currLines[start] {
-		start++
+	// Trim identical prefix and suffix at line boundaries before splitting to
+	// avoid allocating line slices for unchanged regions of large documents.
+	minLen := len(prev)
+	if len(curr) < minLen {
+		minLen = len(curr)
 	}
-	endP, endC := len(prevLines), len(currLines)
-	for endP > start && endC > start && prevLines[endP-1] == currLines[endC-1] {
-		endP--
-		endC--
+	i := 0
+	lastNL := -1
+	for i < minLen && prev[i] == curr[i] {
+		if prev[i] == '\n' {
+			lastNL = i
+		}
+		i++
 	}
-	a := prevLines[start:endP]
-	b := currLines[start:endC]
+	switch {
+	case i == len(prev) && i < len(curr) && curr[i] == '\n':
+		prev = ""
+		curr = curr[i+1:]
+	case i == len(curr) && i < len(prev) && prev[i] == '\n':
+		prev = prev[i+1:]
+		curr = ""
+	default:
+		prev = prev[lastNL+1:]
+		curr = curr[lastNL+1:]
+	}
+
+	pi, ci := len(prev), len(curr)
+	firstNLOffset := 0
+	for pi > 0 && ci > 0 && prev[pi-1] == curr[ci-1] {
+		pi--
+		ci--
+		if prev[pi] == '\n' {
+			firstNLOffset = len(prev) - pi
+		}
+	}
+	switch {
+	case pi == 0 && ci > 0 && curr[ci-1] == '\n':
+		prev = ""
+		curr = curr[:ci-1]
+	case ci == 0 && pi > 0 && prev[pi-1] == '\n':
+		prev = prev[:pi-1]
+		curr = ""
+	case firstNLOffset > 0:
+		prev = prev[:len(prev)-firstNLOffset]
+		curr = curr[:len(curr)-firstNLOffset]
+	}
+
+	var a, b []string
+	if prev != "" {
+		a = strings.Split(prev, "\n")
+	}
+	if curr != "" {
+		b = strings.Split(curr, "\n")
+	}
 	n, m := len(a), len(b)
 	if n == 0 && m == 0 {
 		return ""
